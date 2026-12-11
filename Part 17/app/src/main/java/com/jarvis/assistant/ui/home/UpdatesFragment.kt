@@ -59,6 +59,18 @@ class UpdatesFragment : Fragment() {
         )
         val list = binding.updatesList
         list.removeAllViews()
+        list.addView(android.widget.Button(requireContext()).apply {
+            text = "View JARVIS UNIFIED AI releases"
+            isAllCaps = false
+            setOnClickListener {
+                try {
+                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/releases")))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    android.widget.Toast.makeText(requireContext(), "No browser available", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
         features.forEach { feature ->
             val card = LinearLayout(requireContext()).apply {
                 orientation = LinearLayout.VERTICAL

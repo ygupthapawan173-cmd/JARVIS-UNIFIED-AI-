@@ -138,7 +138,7 @@ class OnboardingActivity : AppCompatActivity() {
         val (scroll, col) = page()
         heading(col, "Hello! What should I call you?", "I will use this name when I talk to you.")
         val box = UiKit.card(this)
-        val input: EditText = UiKit.input(this, "Your name", JarvisApp.instance.preferences.userName.takeIf { it != "Tajim" && it.isNotBlank() } ?: "").apply { textSize = 20f }
+        val input: EditText = UiKit.input(this, "Your name", JarvisApp.instance.preferences.userName.takeIf { it != "Boss" && it.isNotBlank() } ?: "").apply { textSize = 20f }
         box.addView(input)
         col.addView(box)
         col.addView(primaryButton("Next") {

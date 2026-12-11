@@ -64,7 +64,7 @@ class SettingsFragment : Fragment() {
     }
 
     private fun loadUserData() {
-        val userName = preferences.userName.ifBlank { "Tajim" }
+        val userName = preferences.userName.ifBlank { "Boss" }
         binding.tvProfileName.text = userName
         binding.tvProfileSubtitle.text = "JARVIS OPERATOR • PRIMARY USER"
 
@@ -201,21 +201,15 @@ class SettingsFragment : Fragment() {
             startActivity(Intent(requireContext(), PrivacyShieldActivity::class.java))
         }
 
-        // Social Media Community Buttons
-        binding.btnSocialTelegram.setOnClickListener {
-            openUrl("https://t.me/jarvis52360")
-        }
-
-        binding.btnSocialInstagram.setOnClickListener {
-            openUrl("https://www.instagram.com/dev.tajim")
-        }
-
-        binding.btnSocialYoutube.setOnClickListener {
-            openUrl("https://youtube.com/@dev.tajim00")
-        }
-
         binding.tvFooterCredit.setOnClickListener {
-            openUrl("https://t.me/jarvis52360")
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Open-source attribution")
+                .setMessage("JARVIS UNIFIED AI is a modified version maintained by Y Guptha. Original upstream copyright and MIT license notices are retained in the source repository.")
+                .setPositiveButton("View licenses") { _, _ ->
+                    openUrl("https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/blob/main/LICENSE")
+                }
+                .setNegativeButton("Close", null)
+                .show()
         }
     }
 
@@ -256,7 +250,7 @@ class SettingsFragment : Fragment() {
 
     private fun showEditNameDialog() {
         val input = EditText(requireContext()).apply {
-            setText(preferences.userName.ifBlank { "Tajim" })
+            setText(preferences.userName.ifBlank { "Boss" })
             setSelection(text.length)
         }
         MaterialAlertDialogBuilder(requireContext())

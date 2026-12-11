@@ -150,7 +150,7 @@
                             android:id="@+id/tvProfileName"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Tajim"
+                            android:text="Boss"
                             android:textColor="?attr/themeTextPrimary"
                             android:textSize="18sp"
                             android:fontFamily="sans-serif-medium"
@@ -1685,50 +1685,12 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Social Community Buttons -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center"
-                android:layout_marginBottom="16dp">
-
-                <ImageButton
-                    android:id="@+id/btnSocialTelegram"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:background="@drawable/bg_jarvis_icon_square"
-                    android:src="@drawable/ic_social_telegram"
-                    app:tint="?attr/themeAccent"
-                    android:layout_marginEnd="12dp"
-                    android:contentDescription="Telegram" />
-
-                <ImageButton
-                    android:id="@+id/btnSocialInstagram"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:background="@drawable/bg_jarvis_icon_square"
-                    android:src="@drawable/ic_social_instagram"
-                    app:tint="?attr/themeAccent"
-                    android:layout_marginEnd="12dp"
-                    android:contentDescription="Instagram" />
-
-                <ImageButton
-                    android:id="@+id/btnSocialYoutube"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:background="@drawable/bg_jarvis_icon_square"
-                    android:src="@drawable/ic_social_youtube"
-                    app:tint="?attr/themeAccent"
-                    android:contentDescription="YouTube" />
-            </LinearLayout>
-
             <!-- Footer: Executive Signature -->
             <TextView
                 android:id="@+id/tvFooterCredit"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="JARVIS INTELLIGENCE OS • v3.1 PRO\nEngineered by Tajim Uddin"
+                android:text="JARVIS UNIFIED AI\nCustom version maintained by Y Guptha\nOpen-source license information"
                 android:textColor="?attr/themeTextMuted"
                 android:textSize="12sp"
                 android:fontFamily="sans-serif-medium"

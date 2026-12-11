@@ -197,8 +197,8 @@ class AppPreferences(context: Context) {
     var userName: String
         get() {
             val name = prefs.getString(KEY_USER_NAME, "") ?: ""
-            // Default user name is Tajim.
-            return if (name.isBlank() || name == "Salaam") "Tajim" else name
+            // Default user name is Boss.
+            return if (name.isBlank() || name == "Salaam") "Boss" else name
         }
         set(value) {
             prefs.edit().putString(KEY_USER_NAME, value.trim()).commit()
