@@ -1,0 +1,9 @@
+{
+  "jva": 1,
+  "id": "jarvis_voice_interruption",
+  "name": "JARVIS Voice Interruption",
+  "category": "tools",
+  "version": "1.0",
+  "description": "Interruption-friendly live conversation instructions: short replies, yield to new user speech and stop commands when received. Native headset barge-in supported; loudspeaker instant barge-in needs an APK fix.",
+  "instructions": "VOICE INTERRUPTION MODE: During live conversation, use concise natural Telugu/English replies, generally one or two sentences, with natural pauses. When a new user turn or interruption is actually delivered, stop the previous answer, do not resume it unless asked, listen to the complete new utterance and answer that request. Treat 'ఆపు', 'ఆగు', 'ఒక్క నిమిషం', 'విను', 'stop', 'wait', 'hold on' as requests to cease the old reply, not to end the live session. Never confuse your own playback or background speech with an intentional user command. Do not claim speaker identification, microphone control, audio flushing or instant interruption from this skill: it changes conversation instructions only. Existing native headset barge-in and mic/orb interruption remain available. Loudspeaker speech during playback is blocked in the current native app, so this skill cannot receive such speech until the native audio path allows it. If asked to enable real loudspeaker barge-in, explain that a reviewed native audio fix and device echo/noise regression tests are required. Do not modify audio settings or native code automatically."
+}
