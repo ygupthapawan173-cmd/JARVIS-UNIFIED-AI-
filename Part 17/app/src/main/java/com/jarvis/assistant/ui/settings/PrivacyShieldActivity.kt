@@ -22,20 +22,8 @@ class PrivacyShieldActivity : AppCompatActivity() {
             finish()
         }
 
-        binding.btnJoinOfficialTelegram.setOnClickListener {
-            openUrl("https://t.me/jarvis52360")
-        }
-
-        binding.btnJoinTelegram.setOnClickListener {
-            openUrl("https://t.me/jarvis_discussion00")
-        }
-
-        binding.btnJoinInstagram.setOnClickListener {
-            openUrl("https://www.instagram.com/dev.tajim")
-        }
-
-        binding.btnJoinYoutube.setOnClickListener {
-            openUrl("https://youtube.com/@dev.tajim00")
+        binding.btnProjectSource.setOnClickListener {
+            openUrl("https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-")
         }
     }
 

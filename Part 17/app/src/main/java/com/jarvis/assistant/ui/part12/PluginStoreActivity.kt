@@ -31,7 +31,12 @@ class PluginStoreActivity : AppCompatActivity() {
     private var filter = "all"
 
     private fun prefs() = getSharedPreferences("jarvis_plugin_store", Context.MODE_PRIVATE)
-    private fun source(): String = prefs().getString("source", "tajim879/JARVIS-Voice-Assistant/plugin-store") ?: "tajim879/JARVIS-Voice-Assistant/plugin-store"
+    private fun source(): String {
+        val own = "ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/plugin-store"
+        val saved = prefs().getString("source", own).orEmpty()
+        // Migrate only the original default; preserve explicitly configured custom sources.
+        return if (saved.isBlank() || saved.equals("tajim879/JARVIS-Voice-Assistant/plugin-store", ignoreCase = true)) own else saved
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeManager.applyTheme(this)

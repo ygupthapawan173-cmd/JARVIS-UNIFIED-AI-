@@ -79,7 +79,7 @@ class PersonaActivity : AppCompatActivity() {
         }
         selectPersona(initialPersona, updateVoiceDefault = false)
 
-        binding.etUserName.setText(preferences.userName.ifBlank { "Tajim" })
+        binding.etUserName.setText(preferences.userName.ifBlank { "Boss" })
 
         selectVoice(preferences.voice)
         updatePersonaPreview()
@@ -137,7 +137,7 @@ class PersonaActivity : AppCompatActivity() {
             GeminiConstants.PERSONALITY_BOYFRIEND -> "Kabir"
             else -> CustomPersonas.find(this, currentSelectedPersona)?.name ?: "Jarvis Pro"
         }
-        val operator = binding.etUserName.text?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: "Tajim"
+        val operator = binding.etUserName.text?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: "Boss"
         binding.tvPersonaPreview.text = "$persona · ${getSelectedVoice()}"
         binding.tvPersonaGreeting.text = "Ready to help, $operator."
     }
@@ -170,7 +170,7 @@ class PersonaActivity : AppCompatActivity() {
         if (!userName.isNullOrBlank()) {
             preferences.userName = userName
         } else {
-            preferences.userName = "Tajim"
+            preferences.userName = "Boss"
         }
 
         val voice = getSelectedVoice()

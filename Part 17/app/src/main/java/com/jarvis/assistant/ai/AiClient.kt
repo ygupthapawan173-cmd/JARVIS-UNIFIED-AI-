@@ -112,7 +112,7 @@ object AiClient {
         val builder = Request.Builder().url(base + "chat/completions").post(body.toString().toRequestBody(JSON))
         if (key.isNotEmpty()) builder.header("Authorization", "Bearer $key")
         if (provider == AiProvider.OPENROUTER) {
-            builder.header("HTTP-Referer", "https://github.com/tajim879/JARVIS-Voice-Assistant").header("X-Title", "JARVIS")
+            builder.header("HTTP-Referer", "https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-").header("X-Title", "JARVIS UNIFIED AI")
         }
         http.newCall(builder.build()).execute().use { r ->
             val raw = r.body?.string().orEmpty()
