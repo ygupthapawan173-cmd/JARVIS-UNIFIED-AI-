@@ -184,7 +184,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                     else "Automatic candidate testing disabled."
             }
         }
-        card.addView(UiKit.label(this, "Automatic testing sends bounded, twice-reviewed patches to GitHub read-only CI. Failed candidates can be repaired twice. No automatic write to main or APK installation.", 12f, muted = true))
+        card.addView(UiKit.label(this, "Automatic testing sends bounded, twice-reviewed patches to GitHub read-only CI. Rejected reviews are corrected up to twice per candidate; failed CI can be repaired twice. No automatic write to main or APK installation.", 12f, muted = true))
         val voiceOperation = intent.getStringExtra(EXTRA_VOICE_OPERATION).orEmpty().takeIf { it in NativeCandidate.voiceOperations }
         val voicePath = NativeCandidate.voicePath(intent.getStringExtra(EXTRA_VOICE_PATH).orEmpty(), voiceOperation == "read_source")
         val voiceRequest = if (voiceOperation != null) intent.getStringExtra(EXTRA_VOICE_REQUEST).orEmpty().take(6000) else ""
@@ -341,11 +341,13 @@ class PluginBuilderActivity : AppCompatActivity() {
                         }
                         repairAttempts++
                         result.text = "Preparing repair " + repairAttempts + "/2 from pinned source…"
-                        val repaired = NativeCandidate.generate(this@PluginBuilderActivity, active.targets, request,
+                        val proposed = NativeCandidate.generate(this@PluginBuilderActivity, active.targets, request,
                             active, NativeCandidate.safeRepairDiagnostics(diagnostic))
-                        require(repaired.id != active.id) { "Repair did not change candidate." }
-                        result.text = "Reviewing repaired candidate twice…"
-                        NativeCandidate.reviewTwice(this@PluginBuilderActivity, repaired, request)
+                        require(proposed.id != active.id) { "Repair did not change candidate." }
+                        val repaired = NativeCandidate.reviewAndCorrect(this@PluginBuilderActivity, proposed, request) {
+                            result.text = it
+                        }
+                        require(repaired.id != active.id) { "Repair returned to failed candidate." }
                         require(NativeCandidate.automaticTestsEnabled(this@PluginBuilderActivity) &&
                             NativeCandidate.savedAutomationToken(this@PluginBuilderActivity) == token) { "Automatic testing disabled." }
                         active = repaired
@@ -353,7 +355,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                         record("Twice-reviewed repair " + active.id)
                     }
                 } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { result.text = "Candidate check failed. Check GitHub Actions before retrying." }
+                catch (e: Exception) { result.text = NativeCandidate.safeRepairDiagnostics(e.message ?: "Candidate check failed. Check GitHub Actions before retrying.").take(1700) }
                 finally { busy = false; monitorJob = null }
             }
         }
@@ -406,9 +408,10 @@ class PluginBuilderActivity : AppCompatActivity() {
             result.text = "Reading selected source and generating patch…"
             lifecycleScope.launch {
                 try {
-                    val draft = NativeCandidate.generate(this@PluginBuilderActivity, targets, request)
-                    result.text = "Running two code review passes…"
-                    NativeCandidate.reviewTwice(this@PluginBuilderActivity, draft, request)
+                    val proposed = NativeCandidate.generate(this@PluginBuilderActivity, targets, request)
+                    val draft = NativeCandidate.reviewAndCorrect(this@PluginBuilderActivity, proposed, request) {
+                        result.text = it
+                    }
                     val saved = NativeCandidate.savedAutomationToken(this@PluginBuilderActivity)
                     if (saved != null && NativeCandidate.automaticTestsEnabled(this@PluginBuilderActivity)) {
                         candidate = draft
@@ -498,9 +501,11 @@ class PluginBuilderActivity : AppCompatActivity() {
             result.text = "Generating a repair proposal against original source…"
             lifecycleScope.launch {
                 try {
-                    val repaired = NativeCandidate.generate(this@PluginBuilderActivity, draft.targets, request, draft, NativeCandidate.safeRepairDiagnostics(diagnostics))
-                    result.text = "Running two code review passes…"
-                    NativeCandidate.reviewTwice(this@PluginBuilderActivity, repaired, request)
+                    val proposed = NativeCandidate.generate(this@PluginBuilderActivity, draft.targets, request, draft, NativeCandidate.safeRepairDiagnostics(diagnostics))
+                    val repaired = NativeCandidate.reviewAndCorrect(this@PluginBuilderActivity, proposed, request) {
+                        result.text = it
+                    }
+                    require(repaired.id != draft.id) { "Repair returned to failed candidate." }
                     reviewCandidate(repaired)
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { result.text = e.message ?: "Repair generation failed." }

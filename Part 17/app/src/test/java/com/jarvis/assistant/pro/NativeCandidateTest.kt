@@ -26,13 +26,20 @@ class NativeCandidateTest {
 
     @Test fun exactReviewVerdictAndRedaction() {
         val id = "0123456789abcdef"
-        val verdict = org.json.JSONObject().put("candidate_id", id).put("verdict", "PASS")
+        val verdict = org.json.JSONObject().put("candidate_id", id).put("verdict", "PASS").put("reason", "")
         org.junit.Assert.assertTrue(NativeCandidate.reviewPassed(verdict.toString(), id))
         org.junit.Assert.assertFalse(NativeCandidate.reviewPassed(verdict.toString(), "different"))
         org.junit.Assert.assertFalse(NativeCandidate.reviewPassed(verdict.put("verdict", "FAIL").toString(), id))
         org.junit.Assert.assertFalse(NativeCandidate.reviewPassed("PASS", id))
         org.junit.Assert.assertFalse(NativeCandidate.reviewPassed(verdict.put("verdict", "PASS").put("extra", true).toString(), id))
         assertEquals("error [REDACTED]", NativeCandidate.safeRepairDiagnostics("error github_pat_example123"))
+        val rejected = org.json.JSONObject().put("candidate_id", id).put("verdict", "FAIL")
+            .put("reason", "Missing import")
+        assertEquals(NativeCandidate.ReviewVerdict(false, "Missing import"), NativeCandidate.parseReview(rejected.toString(), id))
+        assertNull(NativeCandidate.parseReview(rejected.put("reason", "").toString(), id))
+        assertNull(NativeCandidate.parseReview(rejected.put("verdict", "PASS").put("reason", "not empty").toString(), id))
+        assertNull(NativeCandidate.parseReview(rejected.put("reason", "").toString() + " trailing", id))
+        org.junit.Assert.assertTrue(NativeCandidate.reviewPassed(rejected.toString(), id))
     }
 
     @Test fun scopedTokenFormatAndActualTestJobVerification() {
