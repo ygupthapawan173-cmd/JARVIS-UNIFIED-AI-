@@ -34,8 +34,8 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+      - name: Test and build debug APK
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
 
       - name: Name the APK
         run: cp app/build/outputs/apk/debug/app-debug.apk "JARVIS-${GITHUB_REF_NAME}.apk"
