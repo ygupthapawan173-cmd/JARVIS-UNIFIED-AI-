@@ -133,7 +133,7 @@ class PluginBuilderActivity : AppCompatActivity() {
     private fun addNativeCandidateCard(col: LinearLayout, allowAutoStart: Boolean) {
         val card = UiKit.card(this)
         card.addView(UiKit.label(this, "Source Read / Self-Upgrade / Self-Repair / Add Feature", 16f, bold = true))
-        card.addView(UiKit.label(this, "Voice-first native development (up to eight supported files). Save a repository-scoped GitHub token once to prepare voice requests automatically and test approved candidates. Only opted-in decorative palette updates can publish automatically; other changes require confirmation. Public selected source and your request go to the configured coding provider; never include secrets.", 12f, muted = true))
+        card.addView(UiKit.label(this, "Voice-first native development (up to 64 supported files across reviewed batches; 1 MiB combined candidate). Save a repository-scoped GitHub token once to prepare voice requests automatically and test approved candidates. Only opted-in decorative palette updates can publish automatically; other changes require confirmation. Public selected source and your request go to the configured coding provider; never include secrets.", 12f, muted = true))
         val tokenStatus = UiKit.label(this, "", 12f, muted = true)
         fun updateTokenStatus() {
             tokenStatus.text = if (NativeCandidate.savedAutomationToken(this) != null)
@@ -213,15 +213,15 @@ class PluginBuilderActivity : AppCompatActivity() {
             else if (voicePath == null && voiceOperation != "read_source")
                 NativeCandidate.planBatches(NativeCandidate.suggestAllPaths(voiceRequest)) else emptyList()
         val chosen = linkedSetOf<String>()
-        if (voicePath != null && voiceFeatureIds == null) chosen.add(voicePath) else if (voiceBatches.size <= 1)
-            chosen.addAll(voiceBatches.firstOrNull().orEmpty())
+        if (voicePath != null && voiceFeatureIds == null) chosen.add(voicePath) else
+            chosen.addAll(voiceBatches.flatten())
         val targetLabel = UiKit.label(this, "", 12f, muted = true)
         fun showTargets() { targetLabel.text = chosen.joinToString("\n") { path ->
             (if (NativeCandidate.isEditable(path)) "[Edit] " else if (path.startsWith("repo/")) "[Read only] " else "[Reference only] ") + path.removePrefix("repo/")
         }.ifBlank { "No files selected" } }
         showTargets()
         card.addView(targetLabel)
-        card.addView(UiKit.button(this, "Choose source files (1–8)") {
+        card.addView(UiKit.button(this, "Choose source files (1–64)") {
             if (busy) return@button
             val options = (NativeCandidate.readPaths + chosen).distinct().toTypedArray()
             val labels = options.map { path -> (if (NativeCandidate.isEditable(path)) "[Edit] " else "[Reference only] ") + path }.toTypedArray()
@@ -230,8 +230,8 @@ class PluginBuilderActivity : AppCompatActivity() {
                 .setMultiChoiceItems(labels, BooleanArray(options.size) { options[it] in selection }) { _, which, checked ->
                     if (checked) selection.add(options[which]) else selection.remove(options[which])
                 }.setPositiveButton("Use selection") { _, _ ->
-                    if (selection.size in 1..NativeCandidate.MAX_FILES) { chosen.clear(); chosen.addAll(selection); showTargets() }
-                    else android.widget.Toast.makeText(this, "Choose one to eight files", android.widget.Toast.LENGTH_SHORT).show()
+                    if (selection.size in 1..NativeCandidate.MAX_TOTAL_FILES) { chosen.clear(); chosen.addAll(selection); showTargets() }
+                    else android.widget.Toast.makeText(this, "Choose one to 64 files", android.widget.Toast.LENGTH_SHORT).show()
                 }.setNegativeButton("Cancel", null).show()
         })
         val task = UiKit.input(this, "Upgrade, repair or feature request", voiceRequest).apply { setSingleLine(false); minLines = 3 }
@@ -241,16 +241,13 @@ class PluginBuilderActivity : AppCompatActivity() {
                 android.widget.Toast.makeText(this, "No supported match; inspect public source or choose files manually", android.widget.Toast.LENGTH_SHORT).show()
                 return
             }
-            if (batches.size == 1) { chosen.clear(); chosen.addAll(batches.single()); showTargets(); return }
-            val labels = batches.mapIndexed { index, batch ->
-                "Batch " + (index + 1) + " / " + batches.size + "\n" + batch.joinToString("\n")
-            }.toTypedArray()
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Upgrade plan: " + batches.sumOf { it.size } + " supported files")
-                .setItems(labels) { _, index ->
-                    chosen.clear(); chosen.addAll(batches[index]); showTargets()
-                    android.widget.Toast.makeText(this, "One candidate selected. Other batches are not applied automatically.", android.widget.Toast.LENGTH_LONG).show()
-                }.setNegativeButton("Close", null).show()
+            val all = batches.flatten()
+            if (all.size > NativeCandidate.MAX_TOTAL_FILES) {
+                android.widget.Toast.makeText(this, "Too many supported files for a combined candidate", android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+            chosen.clear(); chosen.addAll(all); showTargets()
+            android.widget.Toast.makeText(this, "All " + all.size + " files selected for one combined test", android.widget.Toast.LENGTH_LONG).show()
         }
         card.addView(UiKit.button(this, "Plan all matching source batches") {
             if (busy) return@button
@@ -261,9 +258,9 @@ class PluginBuilderActivity : AppCompatActivity() {
         card.addView(UiKit.button(this, "Include new feature or test file") {
             if (busy) return@button
             val path = newFile.text.toString().trim()
-            if (NativeCandidate.isEditable(path) && path !in NativeCandidate.paths && chosen.size < NativeCandidate.MAX_FILES) {
+            if (NativeCandidate.isEditable(path) && path !in NativeCandidate.paths && chosen.size < NativeCandidate.MAX_TOTAL_FILES) {
                 chosen.add(path); showTargets(); newFile.text.clear()
-            } else android.widget.Toast.makeText(this, "Use a supported new feature/test path and at most eight files", android.widget.Toast.LENGTH_SHORT).show()
+            } else android.widget.Toast.makeText(this, "Use a supported new feature/test path and at most 64 files", android.widget.Toast.LENGTH_SHORT).show()
         })
         if (voiceOperation != null) {
             val hint = if (voicePath == null) "Voice request received. Saved GitHub key enables automatic candidate preparation for supported targets; otherwise use Generate native candidate."
@@ -396,10 +393,8 @@ class PluginBuilderActivity : AppCompatActivity() {
                         }
                         repairAttempts++
                         result.text = "Preparing repair " + repairAttempts + "/2 from pinned source…"
-                        val proposed = NativeCandidate.generate(this@PluginBuilderActivity, active.targets, request,
-                            active, NativeCandidate.safeRepairDiagnostics(diagnostic), referencePaths = candidateReferences)
-                        require(proposed.id != active.id) { "Repair did not change candidate." }
-                        val repaired = NativeCandidate.reviewAndCorrect(this@PluginBuilderActivity, proposed, request, referencePaths = candidateReferences) {
+                        val repaired = NativeCandidate.generateReviewedCandidate(this@PluginBuilderActivity, active.targets, request,
+                            active, NativeCandidate.safeRepairDiagnostics(diagnostic), referencePaths = candidateReferences) {
                             result.text = it
                         }
                         require(repaired.id != active.id) { "Repair returned to failed candidate." }
@@ -432,6 +427,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             if (busy) return
             val selected = chosen.toList()
             if (selected.isEmpty()) { result.text = "Select a source file first."; return }
+            if (selected.size > NativeCandidate.MAX_FILES) { result.text = "Read up to eight files at a time; combined generation supports larger selections."; return }
             busy = true
             result.text = "Reading current source…"
             lifecycleScope.launch {
@@ -476,8 +472,8 @@ class PluginBuilderActivity : AppCompatActivity() {
         card.addView(UiKit.button(this, "Include exact public file as review reference") {
             if (busy) return@button
             val path = NativeCandidate.publicSourcePath(publicPath.text.toString())
-            if (path == null || chosen.size >= NativeCandidate.MAX_FILES) {
-                result.text = "Enter a valid public source path and select at most eight files."
+            if (path == null || chosen.size >= NativeCandidate.MAX_TOTAL_FILES) {
+                result.text = "Enter a valid public source path and select at most 64 files."
                 return@button
             }
             chosen.add("repo/" + path)
@@ -521,8 +517,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             result.text = "Reading selected source and generating patch…"
             lifecycleScope.launch {
                 try {
-                    val proposed = NativeCandidate.generate(this@PluginBuilderActivity, targets, request, referencePaths = candidateReferences)
-                    val draft = NativeCandidate.reviewAndCorrect(this@PluginBuilderActivity, proposed, request, referencePaths = candidateReferences) {
+                    val draft = NativeCandidate.generateReviewedCandidate(this@PluginBuilderActivity, targets, request, referencePaths = candidateReferences) {
                         result.text = it
                     }
                     val saved = NativeCandidate.savedAutomationToken(this@PluginBuilderActivity)
@@ -614,8 +609,8 @@ class PluginBuilderActivity : AppCompatActivity() {
             result.text = "Generating a repair proposal against original source…"
             lifecycleScope.launch {
                 try {
-                    val proposed = NativeCandidate.generate(this@PluginBuilderActivity, draft.targets, request, draft, NativeCandidate.safeRepairDiagnostics(diagnostics), referencePaths = candidateReferences)
-                    val repaired = NativeCandidate.reviewAndCorrect(this@PluginBuilderActivity, proposed, request, referencePaths = candidateReferences) {
+                    val repaired = NativeCandidate.generateReviewedCandidate(this@PluginBuilderActivity, draft.targets, request,
+                        draft, NativeCandidate.safeRepairDiagnostics(diagnostics), referencePaths = candidateReferences) {
                         result.text = it
                     }
                     require(repaired.id != draft.id) { "Repair returned to failed candidate." }
@@ -687,9 +682,6 @@ class PluginBuilderActivity : AppCompatActivity() {
                 } else if (NativeCandidate.savedAutomationToken(this) != null) {
                     if (!CodingEngine.hasConfigured(this)) {
                         result.text = "Save a Kilo or NVIDIA coding key, then generate the candidate."
-                    } else if (voiceBatches.size > 1) {
-                        result.text = "Request spans " + voiceBatches.size + " candidates. No partial upgrade was started. Combined verification is required."
-                        if (voiceFeatureIds == null) showBatchPlan(voiceBatches)
                     } else if (NativeCandidate.editableSelection(chosen.toList()).isEmpty()) {
                         result.text = "Select supported source files for this request first."
                     } else {

@@ -26,7 +26,8 @@ class NativeCandidateTest {
         org.junit.Assert.assertTrue(NativeCandidate.isEditable("data/model/ConversationState.kt"))
         org.junit.Assert.assertFalse(NativeCandidate.isEditable("repo/" + manifest))
         assertEquals(8, NativeCandidate.MAX_FILES)
-        assertEquals(60_000, NativeCandidate.MAX_CANDIDATE_BYTES)
+        assertEquals(64, NativeCandidate.MAX_TOTAL_FILES)
+        assertEquals(1_048_576, NativeCandidate.MAX_CANDIDATE_BYTES)
     }
 
     @Test fun editableAndReferenceSelectionRemainSeparate() {
@@ -50,6 +51,28 @@ class NativeCandidateTest {
         assertEquals(all, batches.flatten())
         org.junit.Assert.assertTrue(batches.all { it.size in 1..NativeCandidate.MAX_FILES })
         assertEquals(all.take(NativeCandidate.MAX_FILES), NativeCandidate.suggestPaths(request))
+    }
+
+    @Test fun combinedCandidateKeepsEveryBatchAndRejectsOverlap() {
+        val base = "a".repeat(40)
+        val paths = NativeCandidate.paths.take(9)
+        val edits = paths.map { NativeCandidate.Edit(it, "b".repeat(64), "old", "new") }
+        val first = NativeCandidate.draftFromEdits(base, edits.take(8))
+        val second = NativeCandidate.draftFromEdits(base, edits.drop(8))
+        val combined = NativeCandidate.combineDrafts(base, listOf(first, second))
+        assertEquals(paths, combined.targets)
+        assertEquals(NativeCandidate.sha(combined.json).take(16), combined.id)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.combineDrafts(base, listOf(first, first)) }.isFailure)
+        val stale = NativeCandidate.draftFromEdits("c".repeat(40), edits.drop(8))
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.combineDrafts(base, listOf(first, stale)) }.isFailure)
+        val sized = NativeCandidate.sizedBatches(paths, paths.associateWith { 50_000 })
+        assertEquals(paths, sized.flatten())
+        org.junit.Assert.assertTrue(sized.all { it.size <= 2 })
+        val large = NativeCandidate.draftFromEdits(base, edits.map { it.copy(after = "x".repeat(20_000)) })
+        org.junit.Assert.assertTrue(large.json.toByteArray(Charsets.UTF_8).size > 60_000)
+        org.junit.Assert.assertTrue(runCatching {
+            NativeCandidate.draftFromEdits(base, edits.map { it.copy(after = "x".repeat(120_000)) })
+        }.isFailure)
     }
 
     @Test fun catalogRejectsNonSourceAndSymlinks() {

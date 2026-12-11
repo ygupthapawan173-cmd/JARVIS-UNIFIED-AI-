@@ -22,7 +22,9 @@ internal object NativeCandidate {
     private const val API = "https://api.github.com/repos/$REPO"
     const val CHECKS_URL = "https://github.com/$REPO/actions/workflows/candidate-check.yml"
     internal const val MAX_FILES = 8
-    internal const val MAX_CANDIDATE_BYTES = 60_000
+    internal const val MAX_TOTAL_FILES = 64
+    internal const val MAX_CANDIDATE_BYTES = 1_048_576
+    private const val INLINE_CANDIDATE_BYTES = 60_000
 
     // Separate Keystore-backed vault. SecurityActivity excludes jarvis_secure* from backups.
     private var automationVault: SharedPreferences? = null
@@ -394,7 +396,7 @@ internal object NativeCandidate {
         return updated
     }
     internal fun validateDraft(draft: Draft) {
-        require(Regex("[0-9a-f]{40}").matches(draft.base) && draft.edits.size in 1..MAX_FILES)
+        require(Regex("[0-9a-f]{40}").matches(draft.base) && draft.edits.size in 1..MAX_TOTAL_FILES)
         require(draft.targets.distinct().size == draft.edits.size && draft.targets.all(::isEditable))
         require(draft.json.toByteArray(Charsets.UTF_8).size <= MAX_CANDIDATE_BYTES && sha(draft.json).take(16) == draft.id)
         val c = JSONObject(draft.json)
@@ -444,10 +446,12 @@ internal object NativeCandidate {
     }
 
     suspend fun generate(context: Context, targets: List<String>, request: String, failed: Draft? = null,
-        diagnostics: String = "", reviewRejected: Draft? = null, referencePaths: List<String> = emptyList()): Draft = withContext(Dispatchers.IO) {
+        diagnostics: String = "", reviewRejected: Draft? = null, referencePaths: List<String> = emptyList(),
+        expectedBase: String? = null): Draft = withContext(Dispatchers.IO) {
         require(targets.size in 1..MAX_FILES && targets.distinct().size == targets.size && targets.all(::isEditable)) { "Select one to eight supported files" }
         require(request.isNotBlank() && request.length <= 6000) { "Request must be 1–6000 characters" }
         val base = mainHead()
+        require(expectedBase == null || expectedBase == base) { "Main changed; no combined candidate submitted." }
         require(failed == null || reviewRejected == null) { "Choose one repair source." }
         if (reviewRejected != null) {
             validateDraft(reviewRejected)
@@ -499,10 +503,76 @@ internal object NativeCandidate {
             Edit(path, originals[path]?.let(::sha).orEmpty(), before, after).also { applyEdit(it, originals[path]) }
         }
         require(edits.map { it.path }.distinct().size == edits.size) { "Duplicate edit path" }
+        draftFromEdits(base, edits)
+    }
+
+    internal fun draftFromEdits(base: String, edits: List<Edit>): Draft {
         val entries = org.json.JSONArray()
         for (e in edits) entries.put(JSONObject().put("path", e.path).put("sha256", e.sha256).put("before", e.before).put("after", e.after))
         val json = JSONObject().put("schema", 2).put("base", base).put("edits", entries).toString()
-        Draft(base, edits, json, sha(json).take(16)).also(::validateDraft)
+        return Draft(base, edits, json, sha(json).take(16)).also(::validateDraft)
+    }
+
+    internal fun combineDrafts(base: String, drafts: List<Draft>): Draft {
+        require(drafts.isNotEmpty() && drafts.all { it.base == base }) { "Candidate base mismatch." }
+        drafts.forEach(::validateDraft)
+        return draftFromEdits(base, drafts.flatMap { it.edits })
+    }
+
+    // Keep provider contexts bounded while giving the complete upgrade one CI identity.
+    internal fun sizedBatches(targets: List<String>, sizes: Map<String, Int>): List<List<String>> {
+        require(targets.size in 1..MAX_TOTAL_FILES && targets.distinct().size == targets.size && targets.all(::isEditable))
+        val batches = mutableListOf<List<String>>()
+        var current = mutableListOf<String>()
+        var bytes = 0
+        for (target in targets) {
+            val size = sizes[target] ?: error("Missing source size")
+            require(size in 0..72_000) { "Source exceeds per-file context limit: " + target }
+            if (current.size == MAX_FILES || bytes + size > 120_000) {
+                batches.add(current.toList())
+                current = mutableListOf()
+                bytes = 0
+            }
+            current.add(target)
+            bytes += size
+        }
+        if (current.isNotEmpty()) batches.add(current.toList())
+        return batches
+    }
+
+    suspend fun generateReviewedCandidate(context: Context, targets: List<String>, request: String,
+        failed: Draft? = null, diagnostics: String = "", referencePaths: List<String> = emptyList(),
+        onProgress: (String) -> Unit = {}): Draft {
+        val (base, batches) = withContext(Dispatchers.IO) {
+            require(targets.size in 1..MAX_TOTAL_FILES && targets.distinct().size == targets.size && targets.all(::isEditable))
+            val pinned = mainHead()
+            if (failed != null) {
+                validateDraft(failed)
+                require(failed.base == pinned && targets.toSet() == failed.targets.toSet()) { "Stale failed candidate." }
+                require(diagnostics.isNotBlank() && diagnostics.length <= 6000)
+                require(findRun(failed)?.let { it.optString("status") == "completed" && it.optString("conclusion") == "failure" } == true) { "No matching failed run." }
+            }
+            val sizes = targets.associateWith { target ->
+                val original = sourceAt(pinned, target)
+                require(original != null || newFeature.matches(target) || newTest.matches(target)) { "Missing source: " + target }
+                original?.toByteArray(Charsets.UTF_8)?.size ?: 0
+            }
+            pinned to sizedBatches(targets, sizes)
+        }
+        val reviewed = mutableListOf<Draft>()
+        for ((index, batch) in batches.withIndex()) {
+            onProgress("Preparing batch " + (index + 1) + "/" + batches.size + " against " + base.take(12))
+            val previous = failed?.let { original -> draftFromEdits(base, original.edits.filter { it.path in batch }) }
+            val proposed = generate(context, batch, request, diagnostics = diagnostics, reviewRejected = previous,
+                referencePaths = referencePaths, expectedBase = base)
+            val checked = reviewAndCorrect(context, proposed, request, referencePaths = referencePaths, onProgress = onProgress)
+            require(checked.base == base) { "Main changed during preparation." }
+            reviewed.add(checked)
+            // Validate cumulative size and uniqueness before requesting another batch.
+            combineDrafts(base, reviewed)
+        }
+        require(withContext(Dispatchers.IO) { mainHead() } == base) { "Main changed; no combined candidate submitted." }
+        return combineDrafts(base, reviewed)
     }
 
     internal data class ReviewVerdict(val passed: Boolean, val reason: String)
@@ -601,8 +671,16 @@ internal object NativeCandidate {
         require(token.isNotBlank() && token.length <= 4096 && token.none { it.isWhitespace() }) { "Invalid token" }
         validateDraft(draft)
         require(mainHead() == draft.base) { "Main changed; regenerate and retest" }
+        val candidateInput = if (draft.json.toByteArray(Charsets.UTF_8).size <= INLINE_CANDIDATE_BYTES) draft.json else {
+            // A Git blob is data only: no branch, commit, executable ref or release is created.
+            val blob = write("POST", "/git/blobs", token, JSONObject().put("content", draft.json).put("encoding", "utf-8"))
+                .getString("sha")
+            require(Regex("[0-9a-f]{40}").matches(blob)) { "Invalid candidate blob SHA." }
+            "blob:" + blob
+        }
+        require(mainHead() == draft.base) { "Main changed; regenerate and retest" }
         val payload = JSONObject().put("ref", "main").put("inputs",
-            JSONObject().put("candidate", draft.json).put("candidate_id", draft.id))
+            JSONObject().put("candidate", candidateInput).put("candidate_id", draft.id))
         val req = Request.Builder().url("$API/actions/workflows/candidate-check.yml/dispatches")
             .header("Authorization", "Bearer $token").header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")

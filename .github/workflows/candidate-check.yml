@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       candidate:
-        description: "Approved bounded multi-file candidate JSON from JARVIS"
+        description: "Approved candidate JSON or blob:<40-hex Git blob SHA>"
         required: true
         type: string
       candidate_id:
@@ -33,11 +33,28 @@ jobs:
         env:
           CANDIDATE: ${{ inputs.candidate }}
           CANDIDATE_ID: ${{ inputs.candidate_id }}
+          CANDIDATE_READ_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import hashlib, json, os, pathlib, re, subprocess
+          import base64, hashlib, json, os, pathlib, re, subprocess, urllib.request
           raw = os.environ["CANDIDATE"]
-          assert 0 < len(raw.encode("utf-8")) <= 60000
+          if raw.startswith("blob:"):
+              sha = raw[5:]
+              assert re.fullmatch(r"[0-9a-f]{40}", sha), "Invalid candidate blob"
+              req = urllib.request.Request(
+                  "https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"] + "/git/blobs/" + sha,
+                  headers={"Authorization": "Bearer " + os.environ["CANDIDATE_READ_TOKEN"],
+                           "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  payload = json.loads(response.read(1_600_001))
+              assert payload["sha"] == sha and payload["encoding"] == "base64"
+              data = base64.b64decode("".join(payload["content"].split()), validate=True)
+              assert payload["size"] == len(data)
+              assert hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest() == sha
+              raw = data.decode("utf-8")
+          else:
+              assert len(raw.encode("utf-8")) <= 60000, "Use blob transport for large candidates"
+          assert 0 < len(raw.encode("utf-8")) <= 1048576
           assert hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16] == os.environ["CANDIDATE_ID"]
           c = json.loads(raw)
           assert set(c) == {"schema", "base", "edits"} and c["schema"] == 2
@@ -49,7 +66,7 @@ jobs:
           assert "util/MathSolver.kt" in allowed and "pro/NativeCandidate.kt" not in allowed
           new_feature = re.compile(r"pro/Feature[A-Z][A-Za-z0-9]{0,40}\.kt")
           new_test = re.compile(r"test/pro/Feature[A-Z][A-Za-z0-9]{0,40}Test\.kt")
-          assert isinstance(c["edits"], list) and 1 <= len(c["edits"]) <= 8
+          assert isinstance(c["edits"], list) and 1 <= len(c["edits"]) <= 64
           changed = set()
           for e in c["edits"]:
               assert set(e) == {"path", "sha256", "before", "after"} and all(isinstance(v, str) for v in e.values())
