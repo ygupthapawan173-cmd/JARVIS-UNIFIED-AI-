@@ -46,6 +46,12 @@ android {
         }
     }
 
+    // AGP 8.7.2 / Lifecycle 2.8.6 lint crashes internally on JarvisAccessibilityService.
+    // Disable only the crashing detector; retain all other release lint checks.
+    lint {
+        disable.add("NullSafeMutableLiveData")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
