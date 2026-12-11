@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: jarvis-apk-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,6 +32,9 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Restore Gradle dependency cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
@@ -35,7 +42,19 @@ jobs:
         run: chmod +x gradlew
 
       - name: Test and build debug APK
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle-debug.log"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'Received status code (429|502|503|504)|Too Many Requests' "$RUNNER_TEMP/gradle-debug.log"; then
+              exit 1
+            fi
+            echo "::warning::Transient dependency server failure; retrying with bounded backoff"
+            sleep "$((attempt * 60))"
+          done
+          exit 1
 
       - name: Name the APK
         run: cp app/build/outputs/apk/debug/app-debug.apk "JARVIS-${GITHUB_REF_NAME}.apk"
@@ -47,30 +66,86 @@ jobs:
           path: "Part 17/JARVIS-*.apk"
           if-no-files-found: error
 
-      - name: Build permanently signed release (tag pushes only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Plan stable signed release
+        id: release_plan
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         env:
+          GH_TOKEN: ${{ github.token }}
           JARVIS_KEYSTORE_B64: ${{ secrets.JARVIS_KEYSTORE_B64 }}
           JARVIS_KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
           JARVIS_KEY_ALIAS: ${{ secrets.JARVIS_KEY_ALIAS }}
           JARVIS_KEY_PASSWORD: ${{ secrets.JARVIS_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          : "${JARVIS_KEYSTORE_B64:?Missing release keystore}"
-          : "${JARVIS_KEYSTORE_PASSWORD:?Missing keystore password}"
-          : "${JARVIS_KEY_ALIAS:?Missing key alias}"
-          : "${JARVIS_KEY_PASSWORD:?Missing key password}"
+          tag="$(python3 - <<'PY'
+          import pathlib, re
+          source = pathlib.Path("app/build.gradle.kts").read_text()
+          version = re.search(r'versionName\s*=\s*"([^"]+)"', source).group(1)
+          assert re.fullmatch(r"\d+\.\d+\.\d+", version), "Release version must be stable"
+          print("v" + version)
+          PY
+          )"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            echo "::error::Tag does not match app version"; exit 1
+          fi
+          if [ -z "$JARVIS_KEYSTORE_B64" ] || [ -z "$JARVIS_KEYSTORE_PASSWORD" ] || [ -z "$JARVIS_KEY_ALIAS" ] || [ -z "$JARVIS_KEY_PASSWORD" ]; then
+            echo "::warning::Permanent signing credentials missing; signed release not published"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then exit 1; fi
+            exit 0
+          fi
+          # Never replace an already published Android version.
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release-assets.txt" 2>/dev/null; then
+            if grep -qx "update-manifest.json" "$RUNNER_TEMP/release-assets.txt" || grep -qx "JARVIS-UNIFIED-$tag-signed.apk" "$RUNNER_TEMP/release-assets.txt"; then
+              echo "::notice::Android release assets already exist; use a higher app version for changes"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          tag_sha="$(git ls-remote origin "refs/tags/$tag^{}" | awk 'NR==1 {print $1}')"
+          if [ -z "$tag_sha" ]; then
+            tag_sha="$(git ls-remote origin "refs/tags/$tag" | awk 'NR==1 {print $1}')"
+          fi
+          if [ -n "$tag_sha" ] && [ "$tag_sha" != "$GITHUB_SHA" ]; then
+            echo "::error::Existing release tag points to a different commit"; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build permanently signed release
+        if: steps.release_plan.outputs.publish == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.release_plan.outputs.tag }}
+          JARVIS_KEYSTORE_B64: ${{ secrets.JARVIS_KEYSTORE_B64 }}
+          JARVIS_KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
+          JARVIS_KEY_ALIAS: ${{ secrets.JARVIS_KEY_ALIAS }}
+          JARVIS_KEY_PASSWORD: ${{ secrets.JARVIS_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ vars.JARVIS_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
           export JARVIS_KEYSTORE_PATH="$RUNNER_TEMP/jarvis-release.jks"
           trap 'rm -f "$JARVIS_KEYSTORE_PATH"' EXIT
           printf '%s' "$JARVIS_KEYSTORE_B64" | base64 --decode > "$JARVIS_KEYSTORE_PATH"
           ./gradlew :app:assembleRelease --no-daemon --stacktrace
-          cp app/build/outputs/apk/release/app-release.apk "JARVIS-UNIFIED-${GITHUB_REF_NAME}-signed.apk"
+          apk="JARVIS-UNIFIED-${RELEASE_TAG}-signed.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$APKSIGNER"
-          "$APKSIGNER" verify --print-certs "JARVIS-UNIFIED-${GITHUB_REF_NAME}-signed.apk"
+          "$APKSIGNER" verify --print-certs "$apk" > "$RUNNER_TEMP/jarvis-cert.txt"
+          cat "$RUNNER_TEMP/jarvis-cert.txt"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/jarvis-cert.txt" | tr '[:upper:]' '[:lower:]')"
+          [[ "$actual" =~ ^[0-9a-f]{64}$ ]]
+          if [ -n "$EXPECTED_CERT_SHA256" ]; then
+            expected="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+            [ "$actual" = "$expected" ] || { echo "::error::Release signing certificate differs from pinned certificate"; exit 1; }
+          fi
+          printf '%s' "$actual" > "$RUNNER_TEMP/jarvis-signer-sha256"
 
-      - name: Generate verified update metadata (tag pushes only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Generate verified update metadata
+        if: steps.release_plan.outputs.publish == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.release_plan.outputs.tag }}
         run: |
           python3 - <<'PY'
           import hashlib, json, os, pathlib, re
@@ -79,21 +154,47 @@ jobs:
           code = int(re.search(r'versionCode\s*=\s*(\d+)', gradle).group(1))
           minimum = int(re.search(r'minSdk\s*=\s*(\d+)', gradle).group(1))
           package = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle).group(1)
-          tag = os.environ["GITHUB_REF_NAME"]
-          assert tag == "v" + version and re.fullmatch(r"\d+\.\d+\.\d+", version), "Release tag must match stable app version"
+          tag = os.environ["RELEASE_TAG"]
+          assert tag == "v" + version
           apk = pathlib.Path("JARVIS-UNIFIED-" + tag + "-signed.apk")
           with apk.open("rb") as f:
               digest = hashlib.file_digest(f, "sha256").hexdigest()
+          signer = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "jarvis-signer-sha256").read_text()
+          assert re.fullmatch(r"[0-9a-f]{64}", signer)
           asset = {"abi": "universal", "url": "https://github.com/" + os.environ["GITHUB_REPOSITORY"] + "/releases/download/" + tag + "/" + apk.name, "size": apk.stat().st_size, "sha256": digest}
-          manifest = {"schemaVersion": 1, "versionName": version, "versionCode": code, "packageId": package, "channel": "stable", "minSdk": minimum, "title": "JARVIS UNIFIED AI " + version, "features": [], "fixes": [], "assets": [asset]}
+          manifest = {"schemaVersion": 1, "versionName": version, "versionCode": code, "packageId": package, "channel": "stable", "minSdk": minimum, "title": "JARVIS UNIFIED AI " + version, "features": [], "fixes": [], "assets": [asset], "signerSha256": signer}
           pathlib.Path("update-manifest.json").write_text(json.dumps(manifest, indent=2))
           PY
 
-      - name: Publish GitHub Release (tag pushes only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Check continuity with previous Android release
+        if: steps.release_plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release_plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          previous="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | select(any(.assets[]; .name == "update-manifest.json")) | .tag_name' | awk 'NR==1 {print}')"
+          if [ -n "$previous" ] && [ "$previous" != "$RELEASE_TAG" ]; then
+            gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern update-manifest.json --dir "$RUNNER_TEMP" --clobber
+            python3 - <<'PY'
+          import json, os, pathlib
+          old = json.loads((pathlib.Path(os.environ["RUNNER_TEMP"]) / "update-manifest.json").read_text())
+          new = json.loads(pathlib.Path("update-manifest.json").read_text())
+          assert old.get("signerSha256"), "Previous signed release has no pinned signer metadata; verify manually before publishing"
+          assert old["signerSha256"] == new["signerSha256"], "Signing certificate changed"
+          assert int(new["versionCode"]) > int(old["versionCode"]), "Version code must increase"
+          assert old["packageId"] == new["packageId"], "Package ID changed"
+          PY
+          fi
+
+      - name: Publish GitHub Release
+        if: steps.release_plan.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.release_plan.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: |
             Part 17/JARVIS-UNIFIED-*-signed.apk
             Part 17/update-manifest.json
+          fail_on_unmatched_files: true
           generate_release_notes: true
