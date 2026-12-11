@@ -1,0 +1,73 @@
+name: Check reviewed native candidate
+run-name: Native candidate ${{ inputs.candidate_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: "Approved candidate JSON from JARVIS"
+        required: true
+        type: string
+      candidate_id:
+        description: "Candidate ID (first 16 SHA-256 hex characters)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Validate and apply exact candidate in runner only
+        env:
+          CANDIDATE: ${{ inputs.candidate }}
+          CANDIDATE_ID: ${{ inputs.candidate_id }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          raw = os.environ["CANDIDATE"]
+          assert 0 < len(raw.encode("utf-8")) <= 48000, "Candidate size invalid"
+          assert hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16] == os.environ["CANDIDATE_ID"], "Candidate ID mismatch"
+          c = json.loads(raw)
+          assert set(c) == {"base", "path", "sha256", "before", "after"}, "Unexpected candidate fields"
+          assert all(isinstance(v, str) for v in c.values()), "Candidate fields must be strings"
+          assert c["base"] == subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(), "Stale source: regenerate against current main"
+          allowed = {
+              "Part 17/app/src/main/java/com/jarvis/assistant/util/MathSolver.kt",
+              "Part 17/app/src/main/java/com/jarvis/assistant/util/MathEngine.kt",
+              "Part 17/app/src/main/java/com/jarvis/assistant/util/MathHistory.kt",
+              "Part 17/app/src/main/java/com/jarvis/assistant/util/CurrencyRepository.kt",
+              "Part 17/app/src/main/java/com/jarvis/assistant/pro/Planner.kt",
+          }
+          assert c["path"] in allowed, "Protected or unsupported source path"
+          p = pathlib.Path(c["path"])
+          assert p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(pathlib.Path.cwd()), "Invalid source file"
+          original = p.read_bytes().decode("utf-8")
+          assert hashlib.sha256(original.encode("utf-8")).hexdigest() == c["sha256"], "Source hash mismatch"
+          before, after = c["before"], c["after"]
+          assert 0 < len(before) <= 16000 and len(after) <= 24000 and before != after, "Invalid replacement"
+          at = original.find(before)
+          assert at >= 0 and original.find(before, at + 1) == -1, "Source must match exactly once"
+          updated = original[:at] + after + original[at + len(before):]
+          assert len(updated.encode("utf-8")) <= 72000, "Source exceeds size limit"
+          p.write_bytes(updated.encode("utf-8"))
+          assert subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines() == [c["path"]], "Unexpected changed files"
+          subprocess.run(["git", "diff", "--check"], check=True)
+          print("Candidate validated; no repository ref changed.")
+          PY
+      - name: Test and compile candidate (no signing or release)
+        working-directory: "Part 17"
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace

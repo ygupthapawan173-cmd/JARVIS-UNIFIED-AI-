@@ -6,6 +6,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.jarvis.assistant.ai.CodingEngine
+import com.jarvis.assistant.pro.NativeCandidate
 import com.jarvis.assistant.pro.JvaPlugins
 import com.jarvis.assistant.util.ThemeManager
 import kotlinx.coroutines.CancellationException
@@ -69,6 +70,7 @@ class PluginBuilderActivity : AppCompatActivity() {
         })
         coding.addView(keyStatus)
         col.addView(coding)
+        if (revisionId == null) addNativeCandidateCard(col)
         val card = UiKit.card(this)
         val name = UiKit.input(this, "Plugin name", existing?.optString("name").orEmpty())
         val desc = UiKit.input(this, if (revisionId == null) "Describe the app or skill" else "Describe the bug or improvement").apply { setSingleLine(false); minLines = 4 }
@@ -114,6 +116,89 @@ class PluginBuilderActivity : AppCompatActivity() {
             review(o.toString())
         })
         card.addView(status)
+        col.addView(card)
+    }
+
+    private fun addNativeCandidateCard(col: LinearLayout) {
+        val card = UiKit.card(this)
+        card.addView(UiKit.label(this, "Native source candidate", 16f, bold = true))
+        card.addView(UiKit.label(this, "Create a reviewed single-file Kotlin patch against current main. GitHub tests it without changing main or publishing an APK. Only supported non-voice files can be changed. Public source and your request go to the configured coding provider; never paste secrets.", 12f, muted = true))
+        val choice = android.widget.Spinner(this)
+        choice.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, NativeCandidate.paths)
+        card.addView(choice)
+        val task = UiKit.input(this, "Upgrade, repair or feature request").apply { setSingleLine(false); minLines = 3 }
+        card.addView(task)
+        var candidate: NativeCandidate.Draft? = null
+        val result = UiKit.label(this, "No candidate generated.", 12f, muted = true)
+        card.addView(UiKit.button(this, "Generate native candidate") {
+            if (busy || task.text.isBlank()) return@button
+            val path = choice.selectedItem?.toString() ?: return@button
+            val request = task.text.toString().trim()
+            candidate = null
+            busy = true
+            result.text = "Reading current source and generating patch…"
+            lifecycleScope.launch {
+                try {
+                    val draft = NativeCandidate.generate(this@PluginBuilderActivity, path, request)
+                    val preview = android.widget.ScrollView(this@PluginBuilderActivity)
+                    preview.addView(UiKit.label(this@PluginBuilderActivity,
+                        "Base: " + draft.base + "\nFile: " + draft.path +
+                        "\n\nREMOVE:\n" + draft.before + "\n\nREPLACE WITH:\n" + draft.after, 12f).apply { setTextIsSelectable(true) })
+                    androidx.appcompat.app.AlertDialog.Builder(this@PluginBuilderActivity)
+                        .setTitle("Review source candidate").setView(preview)
+                        .setPositiveButton("Approve test candidate") { _, _ ->
+                            candidate = draft
+                            result.text = "Approved candidate " + draft.id + ". Not applied to main."
+                        }.setNegativeButton("Reject") { _, _ -> result.text = "Candidate rejected." }.show()
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { result.text = e.message ?: "Candidate generation failed." }
+                finally { busy = false }
+            }
+        })
+        card.addView(UiKit.button(this, "Copy approved candidate JSON") {
+            val draft = candidate ?: run { result.text = "Generate and approve a candidate first."; return@button }
+            val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("JARVIS source candidate", draft.json))
+            result.text = "Copied. Open Candidate checks and paste into the candidate input."
+        })
+        card.addView(UiKit.button(this, "Submit candidate test (GitHub)") {
+            if (busy) return@button
+            val draft = candidate ?: run { result.text = "Approve a candidate first."; return@button }
+            val token = UiKit.input(this, "One-time GitHub token: Actions write", secret = true)
+            token.isSaveEnabled = false
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Run read-only candidate test")
+                .setMessage("A fine-grained token for this repository with Actions write access is needed for dispatch. It is not saved or sent to the coding provider. Main and release signing are untouched.")
+                .setView(token).setPositiveButton("Run test") { _, _ ->
+                    val value = token.text.toString().trim()
+                    token.text.clear()
+                    if (value.isBlank() || busy) return@setPositiveButton
+                    busy = true
+                    result.text = "Submitting candidate test…"
+                    lifecycleScope.launch {
+                        try { result.text = NativeCandidate.dispatch(draft, value) }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { result.text = "Dispatch failed; check GitHub Actions before retrying." }
+                        finally { busy = false }
+                    }
+                }.setNegativeButton("Cancel", null).show()
+        })
+        card.addView(UiKit.button(this, "Check candidate status") {
+            if (busy) return@button
+            val draft = candidate ?: run { result.text = "No approved candidate."; return@button }
+            busy = true
+            lifecycleScope.launch {
+                try { result.text = NativeCandidate.status(draft) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { result.text = "Could not check GitHub candidate status." }
+                finally { busy = false }
+            }
+        })
+        card.addView(UiKit.button(this, "Open candidate checks") {
+            try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse(NativeCandidate.CHECKS_URL))) }
+            catch (_: Exception) { result.text = "Open GitHub Actions in your browser." }
+        })
+        card.addView(result)
         col.addView(card)
     }
 
