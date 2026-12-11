@@ -12,6 +12,7 @@ This catalog is a snapshot; the live GitHub tree and Plugin Store UI are authori
 - `daily_planner.jva` — Daily Planner (tools): Plans your day from your tasks.
 - `game_2048.jva` — 2048 (games): Swipe to merge tiles (offline).
 - `jarvis_feature_discovery.jva` — JARVIS Feature Discovery & Loader v1.1 (coding): Official skill discovery + reviewed native development routing.
+- `jarvis_knowledge_discovery.jva` — JARVIS Knowledge Discovery v1.0 (coding): Public knowledge research, scholarly metadata and source checks.
 - `jarvis_source_reader.jva` — JARVIS Source Code Reader (coding): Read-only public JARVIS repository source inspection by path o
 - `memory_match.jva` — Memory Match (games): Find the 8 animal pairs (offline).
 - `pool_clear.jva` — Pool: Clear the Table (games): Real-physics pool with aim guide: pot all 15 balls in the fewe
