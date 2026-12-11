@@ -5,6 +5,17 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NativeCandidateTest {
+    @Test fun exactReviewVerdictAndRedaction() {
+        val id = "0123456789abcdef"
+        val verdict = org.json.JSONObject().put("candidate_id", id).put("verdict", "PASS")
+        org.junit.Assert.assertTrue(NativeCandidate.reviewPassed(verdict.toString(), id))
+        org.junit.Assert.assertFalse(NativeCandidate.reviewPassed(verdict.toString(), "different"))
+        org.junit.Assert.assertFalse(NativeCandidate.reviewPassed(verdict.put("verdict", "FAIL").toString(), id))
+        org.junit.Assert.assertFalse(NativeCandidate.reviewPassed("PASS", id))
+        org.junit.Assert.assertFalse(NativeCandidate.reviewPassed(verdict.put("verdict", "PASS").put("extra", true).toString(), id))
+        assertEquals("error [REDACTED]", NativeCandidate.safeRepairDiagnostics("error github_pat_example123"))
+    }
+
     @Test fun scopedTokenFormatAndActualTestJobVerification() {
         org.junit.Assert.assertTrue(NativeCandidate.validAutomationToken("github_pat_1234567890abcdefghij"))
         org.junit.Assert.assertFalse(NativeCandidate.validAutomationToken("ghp_1234567890abcdefghij"))

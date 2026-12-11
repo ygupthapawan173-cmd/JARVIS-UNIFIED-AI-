@@ -134,7 +134,7 @@ class PluginBuilderActivity : AppCompatActivity() {
         val tokenStatus = UiKit.label(this, "", 12f, muted = true)
         fun updateTokenStatus() {
             tokenStatus.text = if (NativeCandidate.savedAutomationToken(this) != null)
-                "GitHub token saved · automatic preparation and reviewed testing enabled"
+                "GitHub token saved · automatic preparation enabled"
             else "GitHub token not saved · manual mode"
         }
         updateTokenStatus()
@@ -165,6 +165,24 @@ class PluginBuilderActivity : AppCompatActivity() {
             if (err != null) tokenStatus.text = err
         })
         card.addView(tokenStatus)
+        val autoTests = android.widget.CheckBox(this).apply {
+            text = "Automatically test twice-reviewed candidates and retry repairs (up to 2)"
+            isChecked = NativeCandidate.automaticTestsEnabled(this@PluginBuilderActivity)
+            setTextColor(UiKit.primary(this@PluginBuilderActivity))
+        }
+        card.addView(autoTests)
+        autoTests.setOnCheckedChangeListener { _, enabled ->
+            if (busy || !NativeCandidate.setAutomaticTests(this, enabled)) {
+                autoTests.setOnCheckedChangeListener(null)
+                autoTests.isChecked = NativeCandidate.automaticTestsEnabled(this)
+                autoTests.isEnabled = false
+                tokenStatus.text = "Save GitHub token first and reopen this screen to change automatic testing."
+            } else {
+                tokenStatus.text = if (enabled) "Automatic candidate tests enabled. Main promotion requires confirmation."
+                    else "Automatic candidate testing disabled."
+            }
+        }
+        card.addView(UiKit.label(this, "Automatic testing sends bounded, twice-reviewed patches to GitHub read-only CI. Failed candidates can be repaired twice. No automatic write to main or APK installation.", 12f, muted = true))
         val voiceOperation = intent.getStringExtra(EXTRA_VOICE_OPERATION).orEmpty().takeIf { it in NativeCandidate.voiceOperations }
         val voicePath = NativeCandidate.voicePath(intent.getStringExtra(EXTRA_VOICE_PATH).orEmpty(), voiceOperation == "read_source")
         val voiceRequest = if (voiceOperation != null) intent.getStringExtra(EXTRA_VOICE_REQUEST).orEmpty().take(6000) else ""
@@ -221,46 +239,69 @@ class PluginBuilderActivity : AppCompatActivity() {
         val result = UiKit.label(this, "No candidate generated.", 12f, muted = true)
         var monitorJob: Job? = null
 
-        fun runApprovedTest(draft: NativeCandidate.Draft, token: String) {
+        fun runApprovedTest(draft: NativeCandidate.Draft, token: String, autoRepair: Boolean = false) {
             if (busy) return
             busy = true
             result.text = "Checking exact approved candidate…"
             monitorJob = lifecycleScope.launch {
                 try {
-                    val existingRun = NativeCandidate.testStatus(draft)
-                    if (existingRun == null) {
-                        val submitted = NativeCandidate.dispatch(draft, token)
-                        result.text = submitted
-                        record(submitted)
-                        if (!submitted.startsWith("GitHub accepted candidate ")) return@launch
-                    }
-                    val completed = withTimeoutOrNull(28 * 60_000L) {
-                        while (true) {
-                            val run = NativeCandidate.testStatus(draft)
-                            result.text = run?.let { "Candidate " + draft.id + " · " + it.describe() }
-                                ?: "Waiting for GitHub to list the accepted candidate…"
-                            if (run?.finished == true) {
-                                record(result.text.toString())
-                                if (run.verifiedGreen) {
-                                    result.text = result.text.toString() + "\nGreen test verified. Review and authorize promotion."
-                                } else if (run.conclusion == "failure") {
-                                    result.text = result.text.toString() + "\nTest failed. Reading diagnostics…"
-                                    val diagnostic = try { NativeCandidate.diagnostics(draft) }
-                                        catch (e: CancellationException) { throw e }
-                                        catch (_: Exception) { "Diagnostics unavailable. Open candidate checks." }
-                                    errors.setText(diagnostic)
-                                    result.text = "Test failed. Open advanced test controls to review diagnostics and prepare a repair. No code applied."
-                                } else {
-                                    result.text = result.text.toString() + "\nTest not verified Green. Promotion blocked."
-                                }
-                                return@withTimeoutOrNull true
-                            }
-                            delay(15_000L)
+                    var active = draft
+                    val request = task.text.toString().trim()
+                    while (true) {
+                        val existingRun = NativeCandidate.testStatus(active)
+                        if (existingRun == null) {
+                            val submitted = NativeCandidate.dispatch(active, token)
+                            result.text = submitted
+                            record(submitted)
+                            if (!submitted.startsWith("GitHub accepted candidate ")) return@launch
                         }
-                        @Suppress("UNREACHABLE_CODE")
-                        false
+                        val completed = withTimeoutOrNull(28 * 60_000L) {
+                            var finished: NativeCandidate.TestStatus? = null
+                            while (finished == null) {
+                                val run = NativeCandidate.testStatus(active)
+                                result.text = run?.let { "Candidate " + active.id + " · " + it.describe() }
+                                    ?: "Waiting for GitHub to list the accepted candidate…"
+                                if (run?.finished == true) finished = run else delay(15_000L)
+                            }
+                            finished
+                        }
+                        if (completed == null) {
+                            result.text = "Monitoring timed out. Check candidate status; GitHub test may still be active."
+                            break
+                        }
+                        record(completed.describe())
+                        if (completed.verifiedGreen) {
+                            result.text = completed.describe() + "\nGreen test verified. Review exact patch and authorize promotion."
+                            break
+                        }
+                        if (completed.conclusion != "failure") {
+                            result.text = completed.describe() + "\nTest not verified Green. Promotion blocked."
+                            break
+                        }
+                        result.text = "Test failed. Reading diagnostics…"
+                        val diagnostic = try { NativeCandidate.diagnostics(active) }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { "Diagnostics unavailable. Open candidate checks." }
+                        errors.setText(diagnostic)
+                        if (!autoRepair || repairAttempts >= 2 || !NativeCandidate.automaticTestsEnabled(this@PluginBuilderActivity) ||
+                            NativeCandidate.savedAutomationToken(this@PluginBuilderActivity) != token ||
+                            !diagnostic.contains("Failed step: Test and compile candidate without signing credentials")) {
+                            result.text = "Test failed. Review diagnostics in advanced controls. No code applied."
+                            break
+                        }
+                        repairAttempts++
+                        result.text = "Preparing repair " + repairAttempts + "/2 from pinned source…"
+                        val repaired = NativeCandidate.generate(this@PluginBuilderActivity, active.targets, request,
+                            active, NativeCandidate.safeRepairDiagnostics(diagnostic))
+                        require(repaired.id != active.id) { "Repair did not change candidate." }
+                        result.text = "Reviewing repaired candidate twice…"
+                        NativeCandidate.reviewTwice(this@PluginBuilderActivity, repaired, request)
+                        require(NativeCandidate.automaticTestsEnabled(this@PluginBuilderActivity) &&
+                            NativeCandidate.savedAutomationToken(this@PluginBuilderActivity) == token) { "Automatic testing disabled." }
+                        active = repaired
+                        candidate = active
+                        record("Twice-reviewed repair " + active.id)
                     }
-                    if (completed != true) result.text = "Monitoring timed out. Check candidate status; the GitHub run may still be active."
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { result.text = "Candidate check failed. Check GitHub Actions before retrying." }
                 finally { busy = false; monitorJob = null }
@@ -316,7 +357,21 @@ class PluginBuilderActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 try {
                     val draft = NativeCandidate.generate(this@PluginBuilderActivity, targets, request)
-                    reviewCandidate(draft)
+                    result.text = "Running two code review passes…"
+                    NativeCandidate.reviewTwice(this@PluginBuilderActivity, draft, request)
+                    val saved = NativeCandidate.savedAutomationToken(this@PluginBuilderActivity)
+                    if (saved != null && NativeCandidate.automaticTestsEnabled(this@PluginBuilderActivity)) {
+                        candidate = draft
+                        record("Twice-reviewed candidate " + draft.id)
+                        result.text = "Both review passes approved. Starting read-only test…"
+                        card.post {
+                            if (!isFinishing && !isDestroyed && candidate?.id == draft.id &&
+                                NativeCandidate.automaticTestsEnabled(this@PluginBuilderActivity) &&
+                                NativeCandidate.savedAutomationToken(this@PluginBuilderActivity) == saved) {
+                                runApprovedTest(draft, saved, autoRepair = true)
+                            }
+                        }
+                    } else reviewCandidate(draft)
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { result.text = e.message ?: "Candidate generation failed." }
                 finally { busy = false }
@@ -393,7 +448,9 @@ class PluginBuilderActivity : AppCompatActivity() {
             result.text = "Generating a repair proposal against original source…"
             lifecycleScope.launch {
                 try {
-                    val repaired = NativeCandidate.generate(this@PluginBuilderActivity, draft.targets, request, draft, diagnostics)
+                    val repaired = NativeCandidate.generate(this@PluginBuilderActivity, draft.targets, request, draft, NativeCandidate.safeRepairDiagnostics(diagnostics))
+                    result.text = "Running two code review passes…"
+                    NativeCandidate.reviewTwice(this@PluginBuilderActivity, repaired, request)
                     reviewCandidate(repaired)
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { result.text = e.message ?: "Repair generation failed." }
@@ -410,7 +467,13 @@ class PluginBuilderActivity : AppCompatActivity() {
                 .setMessage("This changes main and increments the APK version only if the exact test job passed and the base is unchanged. Review the code first. " +
                     (if (saved != null) "Use the saved repository token." else "Enter a repository-scoped Contents write token.") +
                     " No token is sent to AI. A successful main build can publish a permanent signed release.")
-            if (saved == null) confirm.setView(token)
+            val promotionContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (saved == null) promotionContent.addView(token)
+            promotionContent.addView(UiKit.label(this, "Candidate " + draft.id + "\nBase: " + draft.base + "\n\n" +
+                draft.edits.joinToString("\n\n") { edit ->
+                    "File: " + edit.path + "\nREMOVE:\n" + edit.before + "\nREPLACE WITH:\n" + edit.after
+                }, 12f).apply { setTextIsSelectable(true) })
+            confirm.setView(android.widget.ScrollView(this).apply { addView(promotionContent) })
             confirm.setPositiveButton("Authorize promotion") { _, _ ->
                     val value = saved ?: token.text.toString().trim()
                     token.text.clear()
