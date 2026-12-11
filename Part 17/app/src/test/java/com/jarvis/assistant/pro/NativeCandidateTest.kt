@@ -278,6 +278,27 @@ class NativeCandidateTest {
         assertEquals(glow, NativeCandidate.rankExistingTargets("liquid glow", catalog).first())
     }
 
+    @Test fun generatedToolDraftValidationDoesNotChangeLocalRevisionPolicy() {
+        val tool = org.json.JSONObject().put("name", "public_lookup").put("description", "Public lookup")
+            .put("method", "GET").put("url", "https://example.com/api?q={{query}}")
+            .put("params", org.json.JSONObject().put("query", org.json.JSONObject().put("type", "string")))
+            .put("required", org.json.JSONArray(listOf("query"))).put("confirm", true)
+        val draft = org.json.JSONObject().put("jva", 1).put("id", "public_lookup").put("name", "Public lookup")
+            .put("category", "tools").put("description", "Lookup").put("version", "1")
+            .put("instructions", "Use public documentation.").put("tools", org.json.JSONArray().put(tool))
+        assertNull(JvaPlugins.validateGeneratedToolDraft(draft.toString()))
+        org.junit.Assert.assertNotNull(JvaPlugins.validateLocalRevision(draft.toString()))
+        tool.put("confirm", false)
+        org.junit.Assert.assertNotNull(JvaPlugins.validateGeneratedToolDraft(draft.toString()))
+        tool.put("confirm", true).put("url", "https://127.0.0.1/api")
+        org.junit.Assert.assertNotNull(JvaPlugins.validateGeneratedToolDraft(draft.toString()))
+        tool.put("url", "https://example.com/api?q={{missing}}")
+        org.junit.Assert.assertNotNull(JvaPlugins.validateGeneratedToolDraft(draft.toString()))
+        tool.put("url", "https://example.com/api?q={{query}}")
+        draft.put("python", "print('not allowed')")
+        org.junit.Assert.assertNotNull(JvaPlugins.validateGeneratedToolDraft(draft.toString()))
+    }
+
     @Test fun utf8Hash() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", NativeCandidate.sha("abc"))
     }

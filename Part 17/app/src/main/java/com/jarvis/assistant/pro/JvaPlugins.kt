@@ -59,6 +59,64 @@ object JvaPlugins {
         return null
     }
 
+    // A generated network plugin is a draft, never an executable installation.
+    // Keep this separate from the existing offline local-revision policy.
+    internal fun validateGeneratedToolDraft(text: String): String? = try {
+        require(text.toByteArray(Charsets.UTF_8).size <= 1_048_576) { "Plugin draft exceeds 1 MiB." }
+        val tokener = org.json.JSONTokener(text)
+        val o = tokener.nextValue() as? JSONObject ?: error("Expected a JVA object.")
+        require(tokener.nextClean() == '\u0000') { "Unexpected trailing content." }
+        require(o.keys().asSequence().toSet() == setOf("jva", "id", "name", "category", "description", "version", "instructions", "tools")) {
+            "Only documented tool-draft fields are supported."
+        }
+        require(o.optInt("jva") == 1 && ID_RE.matches(o.optString("id")) && o.optString("category") == "tools")
+        require(o.optString("name").isNotBlank() && o.optString("name").length <= 100)
+        require(o.optString("description").isNotBlank() && o.optString("description").length <= 500)
+        require(o.optString("instructions").length <= 1500)
+        val tools = o.getJSONArray("tools")
+        require(tools.length() in 1..32) { "No supported HTTPS tools in draft, or too many tools." }
+        val names = mutableSetOf<String>()
+        for (i in 0 until tools.length()) {
+            val tool = tools.getJSONObject(i)
+            require(tool.keys().asSequence().all { it in setOf("name", "description", "method", "url", "params", "required", "response_path", "confirm", "headers", "body") })
+            val parsed = PluginManager.parse(tool.toString()).first ?: error("Invalid tool #" + (i + 1))
+            require(names.add(parsed.name)) { "Duplicate tool name." }
+            require((tool.optJSONObject("params")?.length() ?: 0) <= 8)
+            require(tool.optJSONObject("headers")?.keys()?.asSequence()?.all {
+                it.equals("Accept", true) || it.equals("Content-Type", true)
+            } != false) { "Do not embed credentials or authorization headers." }
+            val template = parsed.url
+            require(template.startsWith("https://") && template.length <= 2000)
+            val authority = template.removePrefix("https://").substringBefore('/').substringBefore('?').substringBefore('#')
+            require(!authority.contains('{') && !authority.contains('}') && !authority.contains('@'))
+            val uri = java.net.URI(template.replace(Regex("\\{\\{\\w+\\}\\}"), "parameter"))
+            val host = uri.host?.lowercase(java.util.Locale.ROOT) ?: error("Invalid endpoint host.")
+            require(uri.userInfo == null && uri.fragment == null && (uri.port == -1 || uri.port == 443))
+            require(host.contains('.') && host.any { it in 'a'..'z' } && !host.endsWith('.') &&
+                !host.endsWith(".local") && !host.endsWith(".internal") && !host.endsWith(".localhost"))
+            require(Regex("\\{\\{(\\w+)\\}\\}").findAll(template + " " + parsed.body).all {
+                match -> parsed.params.any { it.name == match.groupValues[1] }
+            }) { "Undeclared template parameter." }
+            require(tool.optBoolean("confirm", false)) { "Generated executable tools require explicit execution review." }
+        }
+        null
+    } catch (e: Exception) { e.message ?: "Invalid generated plugin draft." }
+
+    fun latestGeneratedToolDraft(context: Context): File? =
+        File(context.applicationContext.filesDir, "jva_drafts").listFiles()
+            ?.filter { it.isFile && Regex("[a-z0-9_-]{2,40}-[0-9a-f]{12}\\.jva").matches(it.name) && it.length() in 1L..1_048_576L }
+            ?.maxByOrNull { it.lastModified() }
+
+    fun saveGeneratedToolDraft(context: Context, text: String): File {
+        validateGeneratedToolDraft(text)?.let { error(it) }
+        val id = JSONObject(text).getString("id")
+        val folder = File(context.applicationContext.filesDir, "jva_drafts")
+        check(folder.isDirectory || folder.mkdirs()) { "Could not create draft storage." }
+        val target = File(folder, id + "-" + digest(text).take(12) + ".jva")
+        atomicWrite(target, text)
+        return target
+    }
+
     private fun revisionHistory(context: Context) = context.applicationContext
         .getSharedPreferences("jva_local_revision_history", Context.MODE_PRIVATE)
 

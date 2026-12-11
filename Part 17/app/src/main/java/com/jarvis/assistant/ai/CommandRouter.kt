@@ -36,6 +36,7 @@ Commands (type them in chat):
 /summarize <web address>
 /pc lock | sleep | mute | volup | voldown | clip
 /plugins              list installed plugins
+/plugin-create <request>  create a documented HTTPS tool plugin draft
 /source <file>        open read-only source
 /upgrade <request>    open reviewed native upgrade
 /repair <request>     open reviewed native repair
@@ -66,6 +67,19 @@ Commands (type them in chat):
                 "translate" -> translate(c, arg)
                 "summarize" -> summarize(c, arg)
                 "pc" -> pc(c, arg)
+                "plugin-create" -> {
+                    if (arg.isBlank() || arg.length > 6000) "Describe the requested tool plugin (1–6000 characters)."
+                    else {
+                        val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
+                        val intent = android.content.Intent(c, screen)
+                            .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_PLUGIN_REQUEST, arg)
+                            .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_PLUGIN_CATEGORY, "tools")
+                        val opened = withContext(Dispatchers.Main) {
+                            com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(c, intent)
+                        }
+                        if (opened) "Plugin builder requested. No plugin installation verified." else "Open App & Skill Builder."
+                    }
+                }
                 "features" -> com.jarvis.assistant.pro.NativeCandidate.featureDiscoveryReport()
                 "feature-plan" -> com.jarvis.assistant.pro.NativeCandidate.featurePlanReport(arg)
                 "source", "upgrade", "repair", "feature" -> {

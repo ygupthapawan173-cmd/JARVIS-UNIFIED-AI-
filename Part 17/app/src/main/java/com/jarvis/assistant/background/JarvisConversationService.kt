@@ -1779,7 +1779,27 @@ class JarvisConversationService : Service() {
                         val request = currentTurnUserText.toString().trim()
                         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
                         val native = com.jarvis.assistant.pro.NativeCandidate
-                        if (operation in setOf("discover_features", "plan_features") && request.isNotBlank() && request.length <= 6000) {
+                        if (operation == "create_plugin" && request.isNotBlank() && request.length <= 6000) {
+                            if (keyguard?.isDeviceLocked == true) {
+                                result.put("success", false)
+                                result.put("message", "Unlock before creating the requested plugin.")
+                            } else {
+                                val category = args.optString("plugin_category", "tools")
+                                    .takeIf { it in setOf("tools", "apps", "games", "skills", "coding") } ?: "tools"
+                                val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
+                                val intent = Intent(this@JarvisConversationService, screen)
+                                    .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_PLUGIN_REQUEST, request)
+                                    .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_PLUGIN_CATEGORY, category)
+                                val launched = withContext(Dispatchers.Main) {
+                                    com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(this@JarvisConversationService, intent)
+                                }
+                                result.put("success", launched)
+                                result.put("verified", false)
+                                result.put("message", if (launched) "Plugin creation requested. The builder will generate the draft using configured coding keys. No plugin installation or runtime test verified."
+                                    else "Could not open Plugin Builder.")
+                                result.put("system_directive", "Do not click install or execution confirmation buttons. Do not claim the plugin was created until the builder reports that.")
+                            }
+                        } else if (operation in setOf("discover_features", "plan_features") && request.isNotBlank() && request.length <= 6000) {
                             try {
                                 val report = if (operation == "discover_features") native.featureDiscoveryReport()
                                     else native.featurePlanReport(args.optString("feature_ids", ""))
