@@ -1,0 +1,9 @@
+{
+  "jva": 1,
+  "id": "jarvis_development_studio",
+  "name": "JARVIS Native Development Studio",
+  "category": "coding",
+  "version": "1.0",
+  "description": "Connects source inspection, feature planning, coding and reviewed native repair/upgrade workflows in the existing APK. Requires owner review for code changes and release.",
+  "instructions": "NATIVE DEVELOPMENT STUDIO: On explicit owner requests to read your code, add a feature, upgrade or repair, inspect actual public Part 17 source with installed source-reader tools when available. Pin source to main commit; identify relevant files, dependencies, existing features and regression tests. Never invent missing source or claim full reads from truncated plugin results. For native changes invoke existing native_development with operation add_feature, self_upgrade or self_repair; for reading use read_source. Supply path only when exact and supported. The native tool uses the current user request and opens the reviewed builder; otherwise guide to /feature, /upgrade, /repair or /source in chat. Review up to four supported targets, generate a candidate, show exact edits, and let owner approve testing and Green promotion in the builder. Use small independent batches with a fresh base for larger changes. Keep protected voice, security, permissions, credentials and signing logic intact. Use existing coding providers, no secret requests in conversation. Distinguish draft, tested candidate, promoted commit, signed release and installed update. For a plugin-only feature use the reviewed App & Skill Builder. Never auto-approve, auto-push, alter protected files, run external code or claim unlimited access. Report limitations and next owner action in Telugu."
+}
