@@ -40,6 +40,8 @@ Commands (type them in chat):
 /upgrade <request>    open reviewed native upgrade
 /repair <request>     open reviewed native repair
 /feature <request>    open reviewed native feature builder
+/features             discover source-index-based feature ideas
+/feature-plan 2,4     preview selected feature source batches (read only)
 """.trim()
 
     suspend fun run(c: Context, line: String): String {
@@ -64,6 +66,8 @@ Commands (type them in chat):
                 "translate" -> translate(c, arg)
                 "summarize" -> summarize(c, arg)
                 "pc" -> pc(c, arg)
+                "features" -> com.jarvis.assistant.pro.NativeCandidate.featureDiscoveryReport()
+                "feature-plan" -> com.jarvis.assistant.pro.NativeCandidate.featurePlanReport(arg)
                 "source", "upgrade", "repair", "feature" -> {
                     if (arg.isBlank() || arg.length > 6000) "Provide a source file or request (1–6000 characters)."
                     else {

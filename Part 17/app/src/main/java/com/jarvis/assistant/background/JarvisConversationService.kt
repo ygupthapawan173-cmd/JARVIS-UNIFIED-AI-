@@ -1779,7 +1779,19 @@ class JarvisConversationService : Service() {
                         val request = currentTurnUserText.toString().trim()
                         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
                         val native = com.jarvis.assistant.pro.NativeCandidate
-                        if (operation !in native.voiceOperations || request.isBlank() || request.length > 6000) {
+                        if (operation in setOf("discover_features", "plan_features") && request.isNotBlank() && request.length <= 6000) {
+                            try {
+                                val report = if (operation == "discover_features") native.featureDiscoveryReport()
+                                    else native.featurePlanReport(args.optString("feature_ids", ""))
+                                result.put("success", true)
+                                result.put("verified", false)
+                                result.put("message", report)
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (e: Exception) {
+                                result.put("success", false)
+                                result.put("message", e.message ?: "Read-only feature planning failed.")
+                            }
+                        } else if (operation !in native.voiceOperations || request.isBlank() || request.length > 6000) {
                             result.put("success", false)
                             result.put("message", "An explicit spoken native development request (up to 6000 characters) is required. Ask the user to repeat it.")
                         } else if (keyguard?.isDeviceLocked == true) {

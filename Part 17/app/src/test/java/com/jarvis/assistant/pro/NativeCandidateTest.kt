@@ -62,6 +62,20 @@ class NativeCandidateTest {
         assertEquals(listOf(".github/workflows/build-apk.yml", "Part 17/app/build.gradle.kts"), NativeCandidate.catalogPaths(rows))
     }
 
+    @Test fun featureDiscoveryAndSelectionAreStableAndReadOnly() {
+        val paths = listOf("util/MathHistory.kt", "ui/math/MathActivity.kt", "util/MathSolver.kt",
+            "ui/chat/ChatAdapter.kt", "ui/chat/ChatHistoryBottomSheet.kt", "ui/chat/MarkdownRenderer.kt")
+        val catalog = NativeCandidate.SourceCatalog("a".repeat(40), paths.map(NativeCandidate::repoPath))
+        val ideas = NativeCandidate.availableFeatureIdeas(catalog)
+        assertEquals(listOf(2, 4), ideas.map { it.id })
+        assertEquals(listOf(2, 4), NativeCandidate.parseFeatureIds("2, 4,2"))
+        assertEquals(paths, NativeCandidate.planBatches(ideas.flatMap { it.files }).flatten())
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.parseFeatureIds("99") }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.parseFeatureIds("2;4") }.isFailure)
+        org.junit.Assert.assertFalse("discover_features" in NativeCandidate.voiceOperations)
+        org.junit.Assert.assertFalse("plan_features" in NativeCandidate.voiceOperations)
+    }
+
     @Test fun automaticPaletteScopeIsLiteralAndDecorativeOnly() {
         val source = "<resources>\n<color name=\"primary_cyan\">#2563EB</color>\n<color name=\"status_red\">#EF4444</color>\n</resources>"
         org.junit.Assert.assertTrue(NativeCandidate.isDecorativePaletteOnly(source, source.replace("#2563EB", "#123ABC")))

@@ -251,6 +251,47 @@ internal object NativeCandidate {
         SourceCatalog(base, catalogPaths(response.getJSONArray("tree")))
     }
 
+    internal data class FeatureIdea(val id: Int, val title: String, val detail: String, val files: List<String>)
+
+    private val featureIdeas = listOf(
+        FeatureIdea(1, "Theme accessibility", "Review contrast and readable accent previews.", listOf("util/ThemeManager.kt", "ui/settings/ThemeSelectionBottomSheet.kt", "res/values/colors.xml")),
+        FeatureIdea(2, "Calculator history improvements", "Review clearer calculation results and history presentation.", listOf("util/MathHistory.kt", "ui/math/MathActivity.kt", "util/MathSolver.kt")),
+        FeatureIdea(3, "Currency display improvements", "Review rate presentation and stale-data labels.", listOf("util/CurrencyRepository.kt", "ui/currency/CurrencyActivity.kt", "ui/currency/RateAdapter.kt")),
+        FeatureIdea(4, "Chat readability", "Review message rendering and conversation history usability.", listOf("ui/chat/ChatAdapter.kt", "ui/chat/ChatHistoryBottomSheet.kt", "ui/chat/MarkdownRenderer.kt")),
+        FeatureIdea(5, "Planner overview", "Review task summaries and schedule presentation.", listOf("pro/Planner.kt", "ui/part12/ScheduledTasksActivity.kt", "ui/part12/RoutinesActivity.kt"))
+    )
+
+    internal fun availableFeatureIdeas(catalog: SourceCatalog): List<FeatureIdea> =
+        featureIdeas.filter { idea -> idea.files.all { isEditable(it) && repoPath(it) in catalog.paths } }
+
+    internal fun parseFeatureIds(raw: String): List<Int> {
+        val cleaned = raw.trim()
+        require(cleaned.isNotEmpty() && cleaned.length <= 40 && Regex("[0-9, ]+").matches(cleaned)) {
+            "Use feature numbers separated by commas."
+        }
+        val ids = cleaned.split(',').map { it.trim().toIntOrNull() ?: error("Invalid feature number") }.distinct()
+        require(ids.all { id -> featureIdeas.any { it.id == id } }) { "Unknown feature number; discover ideas again." }
+        return ids
+    }
+
+    suspend fun featureDiscoveryReport(): String {
+        val catalog = discoverPublicSources()
+        val ideas = availableFeatureIdeas(catalog)
+        return "Source index at " + catalog.base.take(12) + ". Suggestions are based on matching source paths, not a completed code audit. No files changed.\n" +
+            ideas.joinToString("\n") { "${it.id}. ${it.title}: ${it.detail}" }.ifBlank { "No matching supported modules." }
+    }
+
+    suspend fun featurePlanReport(rawIds: String): String {
+        val ids = parseFeatureIds(rawIds)
+        val catalog = discoverPublicSources()
+        val ideas = availableFeatureIdeas(catalog).filter { it.id in ids }
+        require(ideas.size == ids.size) { "Selected module files are not all available at this revision." }
+        val batches = planBatches(ideas.flatMap { it.files })
+        return "Read-only plan at " + catalog.base.take(12) + ": " + ideas.joinToString(", ") { it.title } +
+            "\n" + batches.mapIndexed { index, files -> "Batch " + (index + 1) + ": " + files.joinToString(", ") }.joinToString("\n") +
+            "\nNo source changed. This plan is not a tested patch or release."
+    }
+
     data class SourceSnapshot(val base: String, val path: String, val text: String)
     private fun mainHead(): String = JSONObject(get("$API/git/ref/heads/main", 64_000)).getJSONObject("object").getString("sha")
         .also { require(Regex("[0-9a-f]{40}").matches(it)) { "Invalid GitHub commit" } }

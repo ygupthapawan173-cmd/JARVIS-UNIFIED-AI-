@@ -245,13 +245,17 @@ class GeminiLiveWebSocket(
                         // Native development only opens a reviewed workflow; never authorizes GitHub writes.
                         put(JSONObject().apply {
                             put("name", "native_development")
-                            put("description", "For an explicit user request to read JARVIS native source, upgrade JARVIS itself, repair its own code, or add a native feature. Opens the existing reviewed builder. Does not approve, test, push or install changes. For Telugu or English requests use this tool, not general app-opening or PC coding tools.")
+                            put("description", "For an explicit user request to discover feature ideas, plan selected feature IDs, read JARVIS native source, upgrade JARVIS itself, repair its own code, or add a native feature. Discovery and planning are read-only. Other operations open the existing reviewed builder. Does not approve, test, push or install changes. For Telugu or English requests use this tool, not general app-opening or PC coding tools.")
                             put("parameters", JSONObject().apply {
                                 put("type", "OBJECT")
                                 put("properties", JSONObject().apply {
                                     put("operation", JSONObject().apply {
                                         put("type", "STRING")
-                                        put("enum", JSONArray().put("read_source").put("self_upgrade").put("self_repair").put("add_feature"))
+                                        put("enum", JSONArray().put("read_source").put("self_upgrade").put("self_repair").put("add_feature").put("discover_features").put("plan_features"))
+                                    })
+                                    put("feature_ids", JSONObject().apply {
+                                        put("type", "STRING")
+                                        put("description", "For plan_features only: comma-separated numeric IDs explicitly selected by the user from discovery results, for example 2,4.")
                                     })
                                     put("path", JSONObject().apply {
                                         put("type", "STRING")
