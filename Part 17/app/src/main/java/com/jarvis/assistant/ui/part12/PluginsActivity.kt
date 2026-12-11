@@ -44,13 +44,18 @@ class PluginsActivity : AppCompatActivity() {
         render()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::col.isInitialized) render()
+    }
+
     private fun render() {
         col.removeAllViews()
         col.addView(UiKit.label(this,
             "Any plugin works: .jva, JARVIS tool JSON, OpenAPI JSON, ChatGPT ai-plugin.json, tool lists, .html games, .py scripts, .md/.txt instructions. " +
                 "It is converted to .jva and plugged in automatically.", 12f, muted = true))
         col.addView(UiKit.button(this, "Plugin Store (one-tap install)") { startActivity(android.content.Intent(this, PluginStoreActivity::class.java)) })
-        col.addView(UiKit.button(this, "Build a plugin with AI") { startActivity(android.content.Intent(this, PluginBuilderActivity::class.java)) })
+        col.addView(UiKit.button(this, "Build app or skill with AI") { startActivity(android.content.Intent(this, PluginBuilderActivity::class.java)) })
         col.addView(UiKit.button(this, "Import plugin file(s)") { pick.launch("*/*") })
         col.addView(UiKit.button(this, "Sync with PC (both ways)") {
             status.text = "Syncing ..."
@@ -75,6 +80,20 @@ class PluginsActivity : AppCompatActivity() {
             })
             if (p.hasPython) row.addView(UiKit.chip(this, "Run on PC", false) { runOnPc(p.id) })
             row.addView(UiKit.chip(this, "Remove", false) { JvaPlugins.remove(this, p.id); render() })
+            val local = runCatching { JvaPlugins.rawText(this, p.id) }.getOrNull()
+            if (local != null && JvaPlugins.validateLocalRevision(local) == null) {
+                card.addView(UiKit.button(this, "Improve / repair") {
+                    startActivity(android.content.Intent(this, PluginBuilderActivity::class.java)
+                        .putExtra(PluginBuilderActivity.EXTRA_REVISION_ID, p.id))
+                })
+                if (JvaPlugins.hasLocalRollback(this, p.id)) card.addView(UiKit.button(this, "Restore previous revision") {
+                    androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Restore previous local version?")
+                        .setPositiveButton("Restore") { _, _ ->
+                            status.text = JvaPlugins.rollbackLocal(this, p.id) ?: "Previous local revision restored."
+                            render()
+                        }.setNegativeButton("Cancel", null).show()
+                })
+            }
             card.addView(row)
             col.addView(card)
         }

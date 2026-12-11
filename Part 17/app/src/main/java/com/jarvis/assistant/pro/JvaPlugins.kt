@@ -45,6 +45,77 @@ object JvaPlugins {
         return null
     }
 
+    // Reviewed local apps and skills are isolated from native code, network tools and PC scripts.
+    internal fun validateLocalRevision(text: String): String? {
+        if (text.length > 1_600_000) return "Plugin is too large."
+        val o = try { JSONObject(text) } catch (_: Exception) { return "Invalid plugin JSON." }
+        if (o.optInt("jva") != 1 || !ID_RE.matches(o.optString("id"))) return "Invalid plugin ID or format."
+        if (o.optString("name").isBlank()) return "Name is required."
+        if (o.optString("category") !in setOf("games", "apps", "coding", "tools", "skills")) return "Invalid category."
+        if (o.has("tools") || o.has("python")) return "Local revisions cannot add network tools or PC scripts."
+        if (o.optString("html").length > 1_500_000 || o.optString("instructions").length > 1500) return "Plugin content exceeds its limit."
+        if (o.optString("html").isBlank() && o.optString("instructions").isBlank()) return "No app or skill content."
+        if (o.optString("category") in setOf("apps", "games") && o.optString("html").isBlank()) return "App or game HTML is missing."
+        return null
+    }
+
+    private fun revisionHistory(context: Context) = context.applicationContext
+        .getSharedPreferences("jva_local_revision_history", Context.MODE_PRIVATE)
+
+    private fun digest(text: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+
+    private fun atomicWrite(file: File, text: String) {
+        val atomic = android.util.AtomicFile(file)
+        val stream = atomic.startWrite()
+        try {
+            stream.write(text.toByteArray(Charsets.UTF_8))
+            atomic.finishWrite(stream)
+        } catch (e: Exception) {
+            atomic.failWrite(stream)
+            throw e
+        }
+    }
+
+    @Synchronized
+    fun installLocalRevision(context: Context, text: String, expectedPrevious: String?): String? {
+        validateLocalRevision(text)?.let { return it }
+        val id = JSONObject(text).getString("id")
+        val file = File(dir(context), "$id.jva")
+        return try {
+            val previous = if (file.exists()) file.readText() else null
+            if (previous != expectedPrevious) return "Plugin changed since preview. Open it again."
+            if (previous != null && validateLocalRevision(previous) != null) return "Unsupported existing plugin."
+            val prefs = revisionHistory(context)
+            val edit = prefs.edit()
+            if (previous == null) edit.remove(id) else edit.putString(id, JSONObject()
+                .put("previous", previous).put("currentHash", digest(text)).toString())
+            if (!edit.commit()) return "Could not save revision history."
+            atomicWrite(file, text)
+            null
+        } catch (_: Exception) { "Could not save the local revision." }
+    }
+
+    fun hasLocalRollback(context: Context, id: String): Boolean =
+        ID_RE.matches(id) && revisionHistory(context).contains(id)
+
+    @Synchronized
+    fun rollbackLocal(context: Context, id: String): String? {
+        if (!ID_RE.matches(id)) return "Invalid plugin ID."
+        return try {
+            val snapshot = revisionHistory(context).getString(id, null) ?: return "No previous revision."
+            val o = JSONObject(snapshot)
+            val file = File(dir(context), "$id.jva")
+            if (!file.exists() || digest(file.readText()) != o.getString("currentHash")) return "Current revision changed; rollback stopped."
+            val previous = o.getString("previous")
+            if (validateLocalRevision(previous) != null || JSONObject(previous).getString("id") != id) return "Previous revision is invalid."
+            atomicWrite(file, previous)
+            revisionHistory(context).edit().remove(id).apply()
+            null
+        } catch (_: Exception) { "Rollback could not be completed." }
+    }
+
     /** Plain-language list of what a plugin can do, shown before it is installed. */
     fun permissionsOf(jva: String): List<String> {
         val out = ArrayList<String>()
@@ -68,6 +139,7 @@ object JvaPlugins {
     fun installedVersion(context: Context, id: String): String? = list(context).firstOrNull { it.id == id }?.version
 
     fun remove(context: Context, id: String): Boolean {
+        if (!ID_RE.matches(id)) return false
         val f = File(dir(context), "$id.jva")
         if (f.exists()) {
             try {
@@ -75,11 +147,13 @@ object JvaPlugins {
                 if (tools != null) for (i in 0 until tools.length()) PluginManager.remove(context, tools.getJSONObject(i).optString("name"))
             } catch (e: Exception) { /* ignore */ }
         }
-        return f.delete()
+        val deleted = f.delete()
+        if (deleted) revisionHistory(context).edit().remove(id).apply()
+        return deleted
     }
 
     fun rawText(context: Context, id: String): String? =
-        File(dir(context), "$id.jva").takeIf { it.exists() }?.readText()
+        if (ID_RE.matches(id)) File(dir(context), "$id.jva").takeIf { it.exists() }?.readText() else null
 
     fun htmlOf(context: Context, id: String): String? = try {
         rawText(context, id)?.let { JSONObject(it).optString("html", "").ifBlank { null } }
