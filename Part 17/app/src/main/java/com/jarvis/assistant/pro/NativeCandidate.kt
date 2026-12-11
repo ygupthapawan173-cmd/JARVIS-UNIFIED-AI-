@@ -206,10 +206,14 @@ internal object NativeCandidate {
             ?: (if (!readOnly) paths.singleOrNull { repoPath(it) == target.removePrefix("repo/") } else null)
             ?: (if (readOnly) publicSourcePath(target)?.let { "repo/" + it } else null)
     }
-    fun suggestPaths(request: String): List<String> {
+    fun suggestPaths(request: String): List<String> = suggestAllPaths(request).take(MAX_FILES)
+
+    internal fun planBatches(selection: List<String>): List<List<String>> =
+        editableSelection(selection).chunked(MAX_FILES)
+
+    internal fun suggestAllPaths(request: String): List<String> {
         val q = request.lowercase(java.util.Locale.ROOT)
         val exact = paths.filter { q.contains(it.lowercase(java.util.Locale.ROOT)) || q.contains(it.substringAfterLast('/').lowercase(java.util.Locale.ROOT)) }
-        if (exact.isNotEmpty()) return exact.take(MAX_FILES)
         val groups = listOf(
             listOf("theme", "swatch", "accent color", "థీమ్") to listOf("ui/settings/ThemeSelectionBottomSheet.kt", "res/layout/bottom_sheet_theme_selection.xml", "res/values/colors.xml"),
             listOf("emotion", "personality", "romantic", "feelings", "భావోద్వేగ", "పర్సనాలిటీ") to listOf("data/CustomPersonas.kt", "ui/part12/CustomPersonaActivity.kt", "ui/settings/PersonaActivity.kt"),
@@ -225,8 +229,28 @@ internal object NativeCandidate {
             listOf("currency", "కరెన్సీ") to listOf("util/CurrencyRepository.kt", "ui/currency/CurrencyActivity.kt"),
             listOf("planner", "schedule", "routine", "షెడ్యూల్") to listOf("pro/Planner.kt", "ui/part12/ScheduledTasksActivity.kt", "ui/part12/RoutinesActivity.kt")
         )
-        return groups.filter { group -> group.first.any { q.contains(it) } }.flatMap { it.second }.distinct().take(MAX_FILES)
+        return (exact + groups.filter { group -> group.first.any { q.contains(it) } }
+            .flatMap { it.second }).distinct().filter(::isEditable)
     }
+    data class SourceCatalog(val base: String, val paths: List<String>)
+
+    internal fun catalogPaths(entries: org.json.JSONArray): List<String> =
+        (0 until entries.length()).mapNotNull { index ->
+            val entry = entries.optJSONObject(index) ?: return@mapNotNull null
+            if (entry.optString("type") != "blob" || entry.optString("mode") !in setOf("100644", "100755")) return@mapNotNull null
+            val path = entry.optString("path")
+            if (path.startsWith("repo/")) null else publicSourcePath(path)
+        }.distinct().sorted()
+
+    suspend fun discoverPublicSources(): SourceCatalog = withContext(Dispatchers.IO) {
+        val base = mainHead()
+        val tree = JSONObject(get("$API/git/commits/$base", 128_000)).getJSONObject("tree").getString("sha")
+        require(Regex("[0-9a-f]{40}").matches(tree)) { "Invalid tree SHA" }
+        val response = JSONObject(get("$API/git/trees/$tree?recursive=1", 4_000_000))
+        require(!response.optBoolean("truncated", true)) { "Repository index incomplete; use exact source paths instead." }
+        SourceCatalog(base, catalogPaths(response.getJSONArray("tree")))
+    }
+
     data class SourceSnapshot(val base: String, val path: String, val text: String)
     private fun mainHead(): String = JSONObject(get("$API/git/ref/heads/main", 64_000)).getJSONObject("object").getString("sha")
         .also { require(Regex("[0-9a-f]{40}").matches(it)) { "Invalid GitHub commit" } }

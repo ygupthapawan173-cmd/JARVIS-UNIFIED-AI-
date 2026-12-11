@@ -42,6 +42,26 @@ class NativeCandidateTest {
         org.junit.Assert.assertTrue(NativeCandidate.suggestPaths("change app theme").contains(editable))
     }
 
+    @Test fun plansAllSupportedMatchesWithoutDroppingFiles() {
+        val request = "theme personality dashboard internet model routing command parser accessibility chat memory offline calculator currency planner"
+        val all = NativeCandidate.suggestAllPaths(request)
+        val batches = NativeCandidate.planBatches(all + all + "pro/NativeCandidate.kt")
+        org.junit.Assert.assertTrue(all.size > NativeCandidate.MAX_FILES)
+        assertEquals(all, batches.flatten())
+        org.junit.Assert.assertTrue(batches.all { it.size in 1..NativeCandidate.MAX_FILES })
+        assertEquals(all.take(NativeCandidate.MAX_FILES), NativeCandidate.suggestPaths(request))
+    }
+
+    @Test fun catalogRejectsNonSourceAndSymlinks() {
+        fun entry(path: String, mode: String = "100644", type: String = "blob") =
+            org.json.JSONObject().put("path", path).put("mode", mode).put("type", type)
+        val rows = org.json.JSONArray().put(entry("Part 17/app/build.gradle.kts"))
+            .put(entry(".github/workflows/build-apk.yml")).put(entry("local.properties"))
+            .put(entry("signing.jks")).put(entry("link.kt", "120000"))
+            .put(entry("../bad.kt")).put(entry("folder.kt", "040000", "tree"))
+        assertEquals(listOf(".github/workflows/build-apk.yml", "Part 17/app/build.gradle.kts"), NativeCandidate.catalogPaths(rows))
+    }
+
     @Test fun automaticPaletteScopeIsLiteralAndDecorativeOnly() {
         val source = "<resources>\n<color name=\"primary_cyan\">#2563EB</color>\n<color name=\"status_red\">#EF4444</color>\n</resources>"
         org.junit.Assert.assertTrue(NativeCandidate.isDecorativePaletteOnly(source, source.replace("#2563EB", "#123ABC")))

@@ -205,8 +205,11 @@ class PluginBuilderActivity : AppCompatActivity() {
         val voiceOperation = intent.getStringExtra(EXTRA_VOICE_OPERATION).orEmpty().takeIf { it in NativeCandidate.voiceOperations }
         val voicePath = NativeCandidate.voicePath(intent.getStringExtra(EXTRA_VOICE_PATH).orEmpty(), voiceOperation == "read_source")
         val voiceRequest = if (voiceOperation != null) intent.getStringExtra(EXTRA_VOICE_REQUEST).orEmpty().take(6000) else ""
+        val voiceBatches = if (voicePath == null && voiceOperation != "read_source")
+            NativeCandidate.planBatches(NativeCandidate.suggestAllPaths(voiceRequest)) else emptyList()
         val chosen = linkedSetOf<String>()
-        if (voicePath != null) chosen.add(voicePath) else chosen.addAll(NativeCandidate.suggestPaths(voiceRequest))
+        if (voicePath != null) chosen.add(voicePath) else if (voiceBatches.size <= 1)
+            chosen.addAll(voiceBatches.firstOrNull().orEmpty())
         val targetLabel = UiKit.label(this, "", 12f, muted = true)
         fun showTargets() { targetLabel.text = chosen.joinToString("\n") { path ->
             (if (NativeCandidate.isEditable(path)) "[Edit] " else if (path.startsWith("repo/")) "[Read only] " else "[Reference only] ") + path.removePrefix("repo/")
@@ -228,11 +231,25 @@ class PluginBuilderActivity : AppCompatActivity() {
         })
         val task = UiKit.input(this, "Upgrade, repair or feature request", voiceRequest).apply { setSingleLine(false); minLines = 3 }
         card.addView(task)
-        card.addView(UiKit.button(this, "Suggest files for request") {
+        fun showBatchPlan(batches: List<List<String>>) {
+            if (batches.isEmpty()) {
+                android.widget.Toast.makeText(this, "No supported match; inspect public source or choose files manually", android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (batches.size == 1) { chosen.clear(); chosen.addAll(batches.single()); showTargets(); return }
+            val labels = batches.mapIndexed { index, batch ->
+                "Batch " + (index + 1) + " / " + batches.size + "\n" + batch.joinToString("\n")
+            }.toTypedArray()
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Upgrade plan: " + batches.sumOf { it.size } + " supported files")
+                .setItems(labels) { _, index ->
+                    chosen.clear(); chosen.addAll(batches[index]); showTargets()
+                    android.widget.Toast.makeText(this, "One candidate selected. Other batches are not applied automatically.", android.widget.Toast.LENGTH_LONG).show()
+                }.setNegativeButton("Close", null).show()
+        }
+        card.addView(UiKit.button(this, "Plan all matching source batches") {
             if (busy) return@button
-            val suggestions = NativeCandidate.suggestPaths(task.text.toString())
-            if (suggestions.isEmpty()) android.widget.Toast.makeText(this, "No confident match; choose files manually", android.widget.Toast.LENGTH_SHORT).show()
-            else { chosen.clear(); chosen.addAll(suggestions); showTargets() }
+            showBatchPlan(NativeCandidate.planBatches(NativeCandidate.suggestAllPaths(task.text.toString())))
         })
         val newFile = UiKit.input(this, "Optional new pro/FeatureName.kt or test/pro/FeatureNameTest.kt")
         card.addView(newFile)
@@ -431,6 +448,26 @@ class PluginBuilderActivity : AppCompatActivity() {
         card.addView(UiKit.button(this, "Read current source") { readCurrentSource() })
         val publicPath = UiKit.input(this, "Exact repository source path (e.g. Part 17/app/src/main/AndroidManifest.xml)")
         card.addView(publicPath)
+        card.addView(UiKit.button(this, "Discover public repository source paths") {
+            if (busy) return@button
+            val query = publicPath.text.toString().trim()
+            busy = true
+            result.text = "Indexing public source paths at one commit…"
+            lifecycleScope.launch {
+                try {
+                    val catalog = NativeCandidate.discoverPublicSources()
+                    val matches = catalog.paths.filter { query.isEmpty() || it.contains(query, ignoreCase = true) }
+                    if (matches.isEmpty()) { result.text = "No matching public source paths."; return@launch }
+                    result.text = "Found " + matches.size + " of " + catalog.paths.size + " paths at " + catalog.base.take(12) + ". No code changed."
+                    androidx.appcompat.app.AlertDialog.Builder(this@PluginBuilderActivity)
+                        .setTitle("Public source index · select a path")
+                        .setItems(matches.toTypedArray()) { _, index -> publicPath.setText(matches[index]) }
+                        .setNegativeButton("Close", null).show()
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { result.text = e.message ?: "Source discovery failed." }
+                finally { busy = false }
+            }
+        })
         card.addView(UiKit.button(this, "Include exact public file as review reference") {
             if (busy) return@button
             val path = NativeCandidate.publicSourcePath(publicPath.text.toString())
@@ -645,6 +682,9 @@ class PluginBuilderActivity : AppCompatActivity() {
                 } else if (NativeCandidate.savedAutomationToken(this) != null) {
                     if (!CodingEngine.hasConfigured(this)) {
                         result.text = "Save a Kilo or NVIDIA coding key, then generate the candidate."
+                    } else if (voiceBatches.size > 1) {
+                        result.text = "Request spans " + voiceBatches.size + " candidates. Select a batch; no partial upgrade was started."
+                        showBatchPlan(voiceBatches)
                     } else if (NativeCandidate.editableSelection(chosen.toList()).isEmpty()) {
                         result.text = "Select supported source files for this request first."
                     } else {
