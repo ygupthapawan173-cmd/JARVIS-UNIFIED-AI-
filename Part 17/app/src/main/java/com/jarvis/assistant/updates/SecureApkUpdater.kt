@@ -63,13 +63,15 @@ internal object SecureApkUpdater {
     private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     @Suppress("DEPRECATION")
-    suspend fun downloadLatest(context: Context): File? = withContext(Dispatchers.IO) {
+    suspend fun downloadLatest(context: Context, expectedTag: String? = null, expectedCommit: String? = null): File? = withContext(Dispatchers.IO) {
         mutex.withLock {
             val pm = context.packageManager
             val current = identity(pm.getPackageInfo(context.packageName, flags()))
             val release = json(API) ?: return@withLock null
             require(!release.optBoolean("draft") && !release.optBoolean("prerelease")) { "Release is not stable" }
             val tag = release.getString("tag_name")
+            require(expectedTag == null || tag == expectedTag) { "Latest release changed; check Updates again." }
+            require(expectedCommit == null || release.optString("target_commitish") == expectedCommit) { "Release commit changed; check Updates again." }
             if (!UpdateManifest.newer(tag, current.versionName)) return@withLock null
             val entries = release.getJSONArray("assets")
             val manifestUrl = (0 until entries.length()).map { entries.getJSONObject(it) }

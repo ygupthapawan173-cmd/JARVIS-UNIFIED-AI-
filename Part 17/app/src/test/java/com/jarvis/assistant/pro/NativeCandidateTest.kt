@@ -5,6 +5,25 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NativeCandidateTest {
+    @Test fun releaseMonitoringRequiresExactCommitAndAssets() {
+        val commit = "a".repeat(40)
+        val promotion = NativeCandidate.Promotion(commit, "v8.0.17", true)
+        val run = org.json.JSONObject().put("head_sha", commit).put("head_branch", "main")
+            .put("event", "push").put("path", ".github/workflows/build-apk.yml")
+        org.junit.Assert.assertTrue(NativeCandidate.matchesMainBuild(run, commit))
+        org.junit.Assert.assertFalse(NativeCandidate.matchesMainBuild(run.put("event", "workflow_dispatch"), commit))
+        val release = org.json.JSONObject().put("draft", false).put("prerelease", false)
+            .put("tag_name", promotion.tag).put("target_commitish", commit)
+            .put("assets", org.json.JSONArray()
+                .put(org.json.JSONObject().put("name", "update-manifest.json"))
+                .put(org.json.JSONObject().put("name", "JARVIS-UNIFIED-v8.0.17-signed.apk")))
+        org.junit.Assert.assertTrue(NativeCandidate.matchesPublishedRelease(release, promotion))
+        org.junit.Assert.assertFalse(NativeCandidate.matchesPublishedRelease(release, promotion.copy(confirmed = false)))
+        org.junit.Assert.assertFalse(NativeCandidate.matchesPublishedRelease(release.put("target_commitish", "main"), promotion))
+        org.junit.Assert.assertFalse(NativeCandidate.matchesPublishedRelease(release.put("target_commitish", commit)
+            .put("assets", org.json.JSONArray()), promotion))
+    }
+
     @Test fun exactReviewVerdictAndRedaction() {
         val id = "0123456789abcdef"
         val verdict = org.json.JSONObject().put("candidate_id", id).put("verdict", "PASS")

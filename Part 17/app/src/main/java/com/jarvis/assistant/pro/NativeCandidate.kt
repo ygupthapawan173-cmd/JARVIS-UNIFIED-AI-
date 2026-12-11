@@ -478,8 +478,50 @@ internal object NativeCandidate {
         }
     }
 
+    data class Promotion(val commit: String, val tag: String, val confirmed: Boolean) {
+        fun describe(): String = if (confirmed) "Promoted Green candidate to main: $commit. Waiting for signed release $tag."
+            else "GitHub accepted promotion $commit; main moved again. Check Actions and history."
+    }
+
+    data class ReleaseStatus(val message: String, val finished: Boolean, val ready: Boolean = false)
+
+    internal fun matchesMainBuild(run: JSONObject, commit: String): Boolean =
+        run.optString("head_sha") == commit && run.optString("head_branch") == "main" &&
+            run.optString("event") == "push" && run.optString("path") == ".github/workflows/build-apk.yml"
+
+    internal fun matchesPublishedRelease(release: JSONObject, promotion: Promotion): Boolean {
+        if (!promotion.confirmed || release.optBoolean("draft", true) || release.optBoolean("prerelease", true) ||
+            release.optString("tag_name") != promotion.tag || release.optString("target_commitish") != promotion.commit) return false
+        val assets = release.optJSONArray("assets") ?: return false
+        val names = (0 until assets.length()).mapNotNull { assets.optJSONObject(it)?.optString("name") }.toSet()
+        return "update-manifest.json" in names && "JARVIS-UNIFIED-" + promotion.tag + "-signed.apk" in names
+    }
+
+    suspend fun releaseStatus(promotion: Promotion): ReleaseStatus = withContext(Dispatchers.IO) {
+        require(promotion.confirmed && Regex("[0-9a-f]{40}").matches(promotion.commit) &&
+            Regex("v\\d+\\.\\d+\\.\\d+").matches(promotion.tag)) { "Unconfirmed promotion" }
+        val runs = JSONObject(get("$API/actions/runs?head_sha=" + promotion.commit + "&event=push&per_page=10", 512_000))
+            .optJSONArray("workflow_runs") ?: error("Build status unavailable")
+        val run = (0 until runs.length()).mapNotNull { runs.optJSONObject(it) }
+            .firstOrNull { matchesMainBuild(it, promotion.commit) }
+            ?: return@withContext ReleaseStatus("Waiting for the exact main APK build…", false)
+        val label = "Main build #" + run.optLong("run_number")
+        if (run.optString("status") != "completed") return@withContext ReleaseStatus(
+            label + ": " + run.optString("status"), false)
+        if (run.optString("conclusion") != "success") return@withContext ReleaseStatus(
+            label + ": " + run.optString("conclusion") + ". Signed update blocked.", true)
+        val latest = JSONObject(get("$API/releases/latest", 512_000))
+        if (!matchesPublishedRelease(latest, promotion)) return@withContext ReleaseStatus(
+            label + " passed; exact signed release is not available as latest. Check Updates manually.", false)
+        val tag = JSONObject(get("$API/git/ref/tags/" + promotion.tag, 64_000)).getJSONObject("object")
+        require(tag.optString("type") == "commit" && tag.optString("sha") == promotion.commit) {
+            "Release tag does not match the promoted commit."
+        }
+        ReleaseStatus(label + " Green · exact signed release " + promotion.tag + " published.", true, true)
+    }
+
     /** Owner-authorized, non-force fast-forward of exactly the reviewed/tested changes. */
-    suspend fun promote(draft: Draft, token: String): String = withContext(Dispatchers.IO) {
+    suspend fun promote(draft: Draft, token: String): Promotion = withContext(Dispatchers.IO) {
         require(token.isNotBlank() && token.length <= 4096 && token.none { it.isWhitespace() }) { "Invalid token" }
         validateDraft(draft)
         val run = findRun(draft) ?: error("No matching candidate test")
@@ -490,6 +532,8 @@ internal object NativeCandidate {
         val changes = draft.edits.map { edit -> repoPath(edit.path) to applyEdit(edit, sourceAt(draft.base, edit.path)) }
         val gradlePath = "Part 17/app/build.gradle.kts"
         val gradle = nextVersion(get(rawBase + gradlePath.replace(" ", "%20"), 64_000))
+        val version = Regex("""(?m)^[ \t]*versionName[ \t]*=[ \t]*"(\d+\.\d+\.\d+)"[ \t]*$""")
+            .find(gradle)?.groupValues?.get(1) ?: error("Release version missing")
         val baseTree = JSONObject(get("$API/git/commits/${draft.base}", 128_000)).getJSONObject("tree").getString("sha")
         val entries = org.json.JSONArray()
         for ((path, content) in changes + (gradlePath to gradle)) {
@@ -502,7 +546,6 @@ internal object NativeCandidate {
         write("PATCH", "/git/refs/heads/main", token, JSONObject().put("sha", commit).put("force", false))
         // PAT pushes normally trigger the existing main workflow. Confirm the ref, never claim a release.
         val confirmed = currentHead() == commit
-        if (confirmed) "Promoted Green candidate to main: $commit. Check main APK build and signed release before installing."
-        else "GitHub accepted promotion $commit; main moved again. Check Actions and history."
+        Promotion(commit, "v" + version, confirmed)
     }
 }

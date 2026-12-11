@@ -8,7 +8,9 @@ import androidx.lifecycle.lifecycleScope
 import com.jarvis.assistant.ai.CodingEngine
 import com.jarvis.assistant.pro.NativeCandidate
 import com.jarvis.assistant.pro.JvaPlugins
+import com.jarvis.assistant.updates.SecureApkUpdater
 import com.jarvis.assistant.util.ThemeManager
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -238,6 +240,54 @@ class PluginBuilderActivity : AppCompatActivity() {
         val errors = UiKit.input(this, "Reviewed compiler errors (no secrets)").apply { setSingleLine(false); minLines = 3 }
         val result = UiKit.label(this, "No candidate generated.", 12f, muted = true)
         var monitorJob: Job? = null
+        var verifiedApk: java.io.File? = null
+
+        fun openVerifiedUpdate() {
+            val apk = verifiedApk ?: run { result.text = "No verified update downloaded in this session."; return }
+            if (!apk.isFile) { result.text = "Downloaded APK unavailable. Use Updates."; return }
+            val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || keyguard?.isDeviceLocked == true) {
+                result.text = "Verified APK ready. Unlock and return to install."
+                return
+            }
+            try {
+                SecureApkUpdater.openInstaller(this, apk)
+                result.text = "Verified APK ready. Confirm update in the Android installer."
+            } catch (_: Exception) {
+                result.text = "APK verified. Allow installs from JARVIS in Android settings, then use Updates or Install verified APK."
+            }
+        }
+
+        suspend fun trackPromotedRelease(promotion: NativeCandidate.Promotion) {
+            if (!promotion.confirmed) return
+            val release = withTimeoutOrNull(40 * 60_000L) {
+                var finished: NativeCandidate.ReleaseStatus? = null
+                while (finished == null) {
+                    val check = NativeCandidate.releaseStatus(promotion)
+                    result.text = check.message
+                    if (check.finished) finished = check else delay(20_000L)
+                }
+                finished
+            }
+            if (release == null) {
+                result.text = "Release monitoring timed out. Check Updates; GitHub may still be building."
+                return
+            }
+            record(release.message)
+            if (!release.ready) return
+            result.text = "Signed release confirmed. Downloading and verifying the APK…"
+            verifiedApk = SecureApkUpdater.downloadLatest(applicationContext, promotion.tag, promotion.commit)
+            if (verifiedApk == null) {
+                result.text = "No newer APK than the installed version."
+                return
+            }
+            result.text = "APK verified. Android installation confirmation required."
+            record("Verified signed update " + promotion.tag)
+            val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && keyguard?.isDeviceLocked != true) {
+                openVerifiedUpdate()
+            }
+        }
 
         fun runApprovedTest(draft: NativeCandidate.Draft, token: String, autoRepair: Boolean = false) {
             if (busy) return
@@ -405,7 +455,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                     runApprovedTest(draft, value)
                 }.setNegativeButton("Cancel", null).show()
         })
-        card.addView(UiKit.button(this, "Stop monitoring (GitHub test continues)") {
+        card.addView(UiKit.button(this, "Stop monitoring (GitHub runs continue)") {
             monitorJob?.let {
                 it.cancel()
                 result.text = "Monitoring stopped. Check candidate status later."
@@ -466,7 +516,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             val confirm = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Promote exact Green candidate?")
                 .setMessage("This changes main and increments the APK version only if the exact test job passed and the base is unchanged. Review the code first. " +
                     (if (saved != null) "Use the saved repository token." else "Enter a repository-scoped Contents write token.") +
-                    " No token is sent to AI. A successful main build can publish a permanent signed release.")
+                    " No token is sent to AI. After promotion, JARVIS monitors the exact main build, downloads its verified signed release and opens Android installation when this screen is active. Android confirmation is required.")
             val promotionContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             if (saved == null) promotionContent.addView(token)
             promotionContent.addView(UiKit.label(this, "Candidate " + draft.id + "\nBase: " + draft.base + "\n\n" +
@@ -480,13 +530,20 @@ class PluginBuilderActivity : AppCompatActivity() {
                     if (value.isBlank() || busy) return@setPositiveButton
                     busy = true
                     result.text = "Verifying Green candidate and promoting…"
-                    lifecycleScope.launch {
-                        try { result.text = NativeCandidate.promote(draft, value); record(result.text.toString()) }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { result.text = (e.message ?: "Promotion failed.") + " Check main before retrying." }
-                        finally { busy = false }
+                    monitorJob = lifecycleScope.launch {
+                        try {
+                            val promotion = NativeCandidate.promote(draft, value)
+                            result.text = promotion.describe()
+                            record(promotion.describe())
+                            trackPromotedRelease(promotion)
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { result.text = (e.message ?: "Promotion or release check failed.") + " Check main and Updates before retrying." }
+                        finally { busy = false; monitorJob = null }
                     }
                 }.setNegativeButton("Cancel", null).show()
+        })
+        card.addView(UiKit.button(this, "Install verified APK") {
+            if (!busy) openVerifiedUpdate()
         })
         card.addView(UiKit.button(this, "Open candidate checks") {
             try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
