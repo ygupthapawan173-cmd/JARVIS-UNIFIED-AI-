@@ -245,13 +245,21 @@ class GeminiLiveWebSocket(
                         // Native development only opens a reviewed workflow; never authorizes GitHub writes.
                         put(JSONObject().apply {
                             put("name", "native_development")
-                            put("description", "For an explicit user request to discover feature ideas, plan selected feature IDs, read JARVIS native source, upgrade JARVIS itself, repair its own code, or add a native feature, or create a separate JARVIS plugin. create_plugin prepares a plugin file or offline draft, not a native upgrade. Discovery and planning are read-only. prepare_features opens the existing reviewed builder for explicitly requested numbered features. Other development operations also open the builder. Does not approve, test, push or install changes. For Telugu or English requests use this tool, not general app-opening or PC coding tools.")
+                            put("description", "For an explicit user request to discover feature ideas, plan selected feature IDs, read JARVIS native source, upgrade JARVIS itself, repair its own code, or add a native feature, or create a separate JARVIS plugin. create_plugin prepares a plugin file or offline draft, not a native upgrade. discover_tools searches the public web, GitHub, npm and Maven for useful tools and libraries without installation or execution. Discovery and planning are read-only. prepare_features opens the existing reviewed builder for explicitly requested numbered features. Other development operations also open the builder. Does not approve, test, push or install changes. For Telugu or English requests use this tool, not general app-opening or PC coding tools.")
                             put("parameters", JSONObject().apply {
                                 put("type", "OBJECT")
                                 put("properties", JSONObject().apply {
                                     put("operation", JSONObject().apply {
                                         put("type", "STRING")
-                                        put("enum", JSONArray().put("read_source").put("self_upgrade").put("self_repair").put("add_feature").put("discover_features").put("plan_features").put("prepare_features").put("create_plugin"))
+                                        put("enum", JSONArray().put("read_source").put("self_upgrade").put("self_repair").put("add_feature").put("discover_features").put("plan_features").put("prepare_features").put("create_plugin").put("discover_tools"))
+                                    })
+                                    put("search_keywords", JSONObject().apply {
+                                        put("type", "STRING")
+                                        put("description", "For discover_tools: concise English search terms derived from the user's actual request; do not include personal data or secrets.")
+                                    })
+                                    put("page", JSONObject().apply {
+                                        put("type", "INTEGER")
+                                        put("description", "For discover_tools: registry results page, default 1; ask for the next page for more results (1–100).")
                                     })
                                     put("plugin_category", JSONObject().apply {
                                         put("type", "STRING")

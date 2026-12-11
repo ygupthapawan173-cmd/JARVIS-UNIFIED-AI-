@@ -37,6 +37,7 @@ Commands (type them in chat):
 /pc lock | sleep | mute | volup | voldown | clip
 /plugins              list installed plugins
 /plugin-create <request>  create a documented HTTPS tool plugin draft
+/tool-search <keywords>  discover public tools, APIs and libraries
 /source <file>        open read-only source
 /upgrade <request>    open reviewed native upgrade
 /repair <request>     open reviewed native repair
@@ -67,6 +68,14 @@ Commands (type them in chat):
                 "translate" -> translate(c, arg)
                 "summarize" -> summarize(c, arg)
                 "pc" -> pc(c, arg)
+                "tool-search" -> {
+                    if (arg.isBlank() || arg.length > 6000) "Usage: /tool-search <keywords>"
+                    else {
+                        val report = com.jarvis.assistant.util.WebSearchEngine.discoverTools(arg)
+                        report.answer + if (report.sources.isEmpty()) "" else "\n\nSources:\n" +
+                            report.sources.joinToString("\n") { it.title + ": " + it.uri }
+                    }
+                }
                 "plugin-create" -> {
                     if (arg.isBlank() || arg.length > 6000) "Describe the requested tool plugin (1–6000 characters)."
                     else {

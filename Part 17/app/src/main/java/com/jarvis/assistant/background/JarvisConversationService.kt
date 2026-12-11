@@ -1698,7 +1698,8 @@ class JarvisConversationService : Service() {
                         // Web search and visual math call Gemini over the network and may need longer.
                         val needsLongTimeout = name == "web_search" || name == "solve_math_visual" ||
                             name == "look_and_answer" || name == "plan_task" || name.startsWith("pc_") ||
-                            name.startsWith("code_") || name.startsWith("plugin_")
+                            name.startsWith("code_") || name.startsWith("plugin_") ||
+                            (name == "native_development" && args.optString("operation") == "discover_tools")
                         val toolTimeoutMs = if (needsLongTimeout) 50_000L else automationToolTimeoutMs()
                         withTimeout(toolTimeoutMs) {
                             val app = application as? JarvisApp ?: return@withTimeout
@@ -1779,7 +1780,23 @@ class JarvisConversationService : Service() {
                         val request = currentTurnUserText.toString().trim()
                         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
                         val native = com.jarvis.assistant.pro.NativeCandidate
-                        if (operation == "create_plugin" && request.isNotBlank() && request.length <= 6000) {
+                        if (operation == "discover_tools" && request.isNotBlank() && request.length <= 6000) {
+                            try {
+                                val report = com.jarvis.assistant.util.WebSearchEngine.discoverTools(
+                                    request, args.optString("search_keywords", request), args.optInt("page", 1))
+                                result.put("success", report.error == null)
+                                result.put("verified", false)
+                                result.put("message", report.answer.ifBlank { report.error ?: "No results." })
+                                result.put("sources", org.json.JSONArray().apply {
+                                    report.sources.forEach { source -> put(JSONObject().put("title", source.title).put("url", source.uri)) }
+                                })
+                                result.put("untrusted_content", true)
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (e: Exception) {
+                                result.put("success", false)
+                                result.put("message", e.message ?: "Tool discovery failed.")
+                            }
+                        } else if (operation == "create_plugin" && request.isNotBlank() && request.length <= 6000) {
                             if (keyguard?.isDeviceLocked == true) {
                                 result.put("success", false)
                                 result.put("message", "Unlock before creating the requested plugin.")

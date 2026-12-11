@@ -139,6 +139,22 @@ class PluginBuilderActivity : AppCompatActivity() {
                 } finally { busy = false }
             }
         })
+        card.addView(UiKit.button(this, "Discover useful tools") {
+            if (busy || desc.text.isBlank()) return@button
+            val request = desc.text.toString().trim().take(6000)
+            busy = true
+            status.text = "Searching public web and tool registries…"
+            lifecycleScope.launch {
+                try {
+                    val report = com.jarvis.assistant.util.WebSearchEngine.discoverTools(request)
+                    status.text = report.answer + if (report.sources.isEmpty()) "" else "\n\nSources:\n" +
+                        report.sources.joinToString("\n") { it.title + ": " + it.uri }
+                    status.setTextIsSelectable(true)
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { status.text = e.message ?: "Discovery failed." }
+                finally { busy = false }
+            }
+        })
         card.addView(UiKit.button(this, "Generate & review") { build(name.text.toString().trim(), desc.text.toString().trim()) })
         card.addView(UiKit.button(this, "Export generated tool plugin") {
             val file = generatedToolDraft

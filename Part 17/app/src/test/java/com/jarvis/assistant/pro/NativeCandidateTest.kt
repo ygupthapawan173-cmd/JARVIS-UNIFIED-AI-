@@ -339,6 +339,26 @@ class NativeCandidateTest {
         org.junit.Assert.assertNotNull(JvaPlugins.validateToolRevision(old.toString(), revised.toString()))
     }
 
+    @Test fun toolDiscoveryEncodesQueriesAndParsesPublicMetadata() {
+        val engine = com.jarvis.assistant.util.WebSearchEngine
+        assertEquals("https://api.github.com/search/repositories?q=android+voice%26tools&per_page=5&page=2",
+            engine.registryUrl("GitHub", "android voice&tools", 2))
+        assertEquals("https://registry.npmjs.org/-/v1/search?text=voice&size=5&from=5",
+            engine.registryUrl("npm", "voice", 2))
+        assertEquals("https://search.maven.org/solrsearch/select?q=voice&rows=5&wt=json&start=5",
+            engine.registryUrl("Maven", "voice", 2))
+        val rows = org.json.JSONArray()
+            .put(org.json.JSONObject().put("full_name", "sample/voice").put("private", false)
+                .put("stargazers_count", 12).put("license", org.json.JSONObject().put("spdx_id", "MIT")))
+            .put(org.json.JSONObject().put("full_name", "sample/private").put("private", true))
+        val hits = engine.registryHits("GitHub", org.json.JSONObject().put("items", rows))
+        assertEquals(1, hits.size)
+        assertEquals("https://github.com/sample/voice", hits.first().url)
+        org.junit.Assert.assertTrue(hits.first().detail.contains("MIT"))
+        org.junit.Assert.assertTrue(runCatching { engine.registryUrl("GitHub", "voice", 0) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { engine.registryUrl("unknown", "voice", 1) }.isFailure)
+    }
+
     @Test fun utf8Hash() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", NativeCandidate.sha("abc"))
     }
