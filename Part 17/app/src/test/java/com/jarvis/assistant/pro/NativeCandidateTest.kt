@@ -5,6 +5,19 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NativeCandidateTest {
+    @Test fun scopedTokenFormatAndActualTestJobVerification() {
+        org.junit.Assert.assertTrue(NativeCandidate.validAutomationToken("github_pat_1234567890abcdefghij"))
+        org.junit.Assert.assertFalse(NativeCandidate.validAutomationToken("ghp_1234567890abcdefghij"))
+        org.junit.Assert.assertFalse(NativeCandidate.validAutomationToken("github_pat_abc defghijklmnop"))
+        fun jobs(job: String, step: String) = org.json.JSONArray().put(org.json.JSONObject()
+            .put("conclusion", job).put("steps", org.json.JSONArray().put(org.json.JSONObject()
+                .put("name", "Test and compile candidate without signing credentials").put("conclusion", step))))
+        org.junit.Assert.assertTrue(NativeCandidate.successfulTestJob(jobs("success", "success")))
+        org.junit.Assert.assertFalse(NativeCandidate.successfulTestJob(jobs("success", "skipped")))
+        org.junit.Assert.assertFalse(NativeCandidate.successfulTestJob(jobs("failure", "success")))
+        org.junit.Assert.assertFalse(NativeCandidate.successfulTestJob(org.json.JSONArray()))
+    }
+
     @Test fun uniqueExactReplacement() {
         assertEquals("val n = 2\n", NativeCandidate.replaceUnique("val n = 1\n", "n = 1", "n = 2"))
     }

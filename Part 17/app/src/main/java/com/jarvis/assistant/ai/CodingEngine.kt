@@ -64,6 +64,11 @@ internal object CodingEngine {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).also { cached = it }
     }
 
+    fun hasConfigured(context: Context): Boolean = try {
+        val p = prefs(context)
+        providers.any { !p.getString(it.id, "").isNullOrBlank() }
+    } catch (_: Exception) { false }
+
     fun summary(context: Context): String = try {
         val p = prefs(context)
         providers.joinToString(" | ") { it.label + if (p.getString(it.id, "").isNullOrBlank()) ": not configured" else ": key saved" }

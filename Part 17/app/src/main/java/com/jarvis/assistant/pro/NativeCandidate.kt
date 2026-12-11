@@ -1,6 +1,9 @@
 package com.jarvis.assistant.pro
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import com.jarvis.assistant.ai.CodingEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,6 +21,36 @@ internal object NativeCandidate {
     private const val ROOT = "Part 17/app/src/main/java/com/jarvis/assistant/"
     private const val API = "https://api.github.com/repos/$REPO"
     const val CHECKS_URL = "https://github.com/$REPO/actions/workflows/candidate-check.yml"
+
+    // Separate Keystore-backed vault. SecurityActivity excludes jarvis_secure* from backups.
+    private var automationVault: SharedPreferences? = null
+
+    @Synchronized
+    private fun automationPrefs(context: Context): SharedPreferences {
+        automationVault?.let { return it }
+        val app = context.applicationContext
+        val master = MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+        return EncryptedSharedPreferences.create(app, "jarvis_secure_native_ci", master,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).also { automationVault = it }
+    }
+
+    internal fun validAutomationToken(token: String): Boolean =
+        token.length in 20..4096 && Regex("github_pat_[A-Za-z0-9_]+").matches(token)
+
+    fun savedAutomationToken(context: Context): String? = try {
+        automationPrefs(context).getString("repo_token", null)?.takeIf(::validAutomationToken)
+    } catch (_: Exception) { null }
+
+    fun saveAutomationToken(context: Context, token: String): String? = try {
+        require(validAutomationToken(token))
+        if (automationPrefs(context).edit().putString("repo_token", token).commit()) null
+        else "Could not save GitHub token."
+    } catch (_: Exception) { "Use a repository-scoped fine-grained token. Check Android Keystore." }
+
+    fun clearAutomationToken(context: Context): String? = try {
+        if (automationPrefs(context).edit().clear().commit()) null else "Could not clear GitHub token."
+    } catch (_: Exception) { "Encrypted token storage unavailable." }
     // Critical runtime, credential, security and promotion code is not editable.
     val paths = listOf(
         "util/MathSolver.kt",
@@ -309,12 +342,45 @@ internal object NativeCandidate {
         return null
     }
 
-    suspend fun status(draft: Draft): String = withContext(Dispatchers.IO) {
-        val run = findRun(draft) ?: return@withContext "No matching candidate run found. Check Actions; the base may have changed."
-        val state = run.optString("status")
-        "Candidate " + draft.id + ": " + state +
-            (if (state == "completed") " / " + run.optString("conclusion") else "") +
-            ". Run " + run.optLong("id") + ". This test does not change main."
+    data class TestStatus(val runId: Long, val state: String, val conclusion: String, val verifiedGreen: Boolean) {
+        val finished: Boolean get() = state == "completed"
+        fun describe(): String = "Run " + runId + ": " + state +
+            (if (finished) " / " + conclusion + if (verifiedGreen) " (test verified)" else "" else "")
+    }
+
+    internal fun successfulTestJob(jobs: org.json.JSONArray): Boolean {
+        for (i in 0 until jobs.length()) {
+            val job = jobs.optJSONObject(i) ?: continue
+            if (job.optString("conclusion") != "success") continue
+            val steps = job.optJSONArray("steps") ?: continue
+            for (j in 0 until steps.length()) {
+                val step = steps.optJSONObject(j) ?: continue
+                if (step.optString("name") == "Test and compile candidate without signing credentials" &&
+                    step.optString("conclusion") == "success") return true
+            }
+        }
+        return false
+    }
+
+    private fun verifiedTestRun(run: JSONObject): Boolean {
+        if (run.optString("status") != "completed" || run.optString("conclusion") != "success") return false
+        val id = run.optLong("id")
+        if (id <= 0L) return false
+        val jobs = JSONObject(get("$API/actions/runs/$id/jobs?per_page=20", 512_000))
+            .optJSONArray("jobs") ?: return false
+        return successfulTestJob(jobs)
+    }
+
+    suspend fun testStatus(draft: Draft): TestStatus? = withContext(Dispatchers.IO) {
+        validateDraft(draft)
+        val run = findRun(draft) ?: return@withContext null
+        TestStatus(run.optLong("id"), run.optString("status"), run.optString("conclusion"),
+            verifiedTestRun(run))
+    }
+
+    suspend fun status(draft: Draft): String {
+        val state = testStatus(draft) ?: return "No matching candidate run found. Check Actions; the base may have changed."
+        return "Candidate " + draft.id + ": " + state.describe() + ". This test does not change main."
     }
 
     suspend fun diagnostics(draft: Draft): String = withContext(Dispatchers.IO) {
@@ -368,7 +434,7 @@ internal object NativeCandidate {
         require(token.isNotBlank() && token.length <= 4096 && token.none { it.isWhitespace() }) { "Invalid token" }
         validateDraft(draft)
         val run = findRun(draft) ?: error("No matching candidate test")
-        require(run.optString("status") == "completed" && run.optString("conclusion") == "success") { "Candidate must be Green before promotion." }
+        require(verifiedTestRun(run)) { "Candidate test job must actually pass before promotion." }
         fun currentHead(): String = mainHead()
         require(currentHead() == draft.base) { "Main changed; regenerate and retest." }
         val rawBase = "https://raw.githubusercontent.com/$REPO/${draft.base}/"

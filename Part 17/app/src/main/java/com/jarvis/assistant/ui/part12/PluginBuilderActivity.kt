@@ -10,7 +10,10 @@ import com.jarvis.assistant.pro.NativeCandidate
 import com.jarvis.assistant.pro.JvaPlugins
 import com.jarvis.assistant.util.ThemeManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** Plan, generate and review offline apps and skills. Native APK changes need an external build system. */
@@ -127,7 +130,41 @@ class PluginBuilderActivity : AppCompatActivity() {
     private fun addNativeCandidateCard(col: LinearLayout, allowAutoStart: Boolean) {
         val card = UiKit.card(this)
         card.addView(UiKit.label(this, "Source Read / Self-Upgrade / Self-Repair / Add Feature", 16f, bold = true))
-        card.addView(UiKit.label(this, "Read supported source, or prepare a reviewed patch for up to four files. Critical voice, credentials, security and release internals are read-only or excluded. Public selected source and your request go to the configured coding provider. Never paste secrets.", 12f, muted = true))
+        card.addView(UiKit.label(this, "Voice-first native development (up to four supported files). Save a repository-scoped GitHub token once to prepare voice requests automatically and test approved candidates. Final promotion always requires your confirmation. Public selected source and your request go to the configured coding provider; never include secrets.", 12f, muted = true))
+        val tokenStatus = UiKit.label(this, "", 12f, muted = true)
+        fun updateTokenStatus() {
+            tokenStatus.text = if (NativeCandidate.savedAutomationToken(this) != null)
+                "GitHub token saved · automatic preparation and reviewed testing enabled"
+            else "GitHub token not saved · manual mode"
+        }
+        updateTokenStatus()
+        val savedKeyInput = UiKit.input(this, "Fine-grained GitHub token (repository only)", secret = true)
+        savedKeyInput.isSaveEnabled = false
+        card.addView(savedKeyInput)
+        card.addView(UiKit.button(this, "Save GitHub key & enable voice workflow") {
+            if (busy) return@button
+            val value = savedKeyInput.text.toString().trim()
+            savedKeyInput.text.clear()
+            if (!NativeCandidate.validAutomationToken(value)) {
+                tokenStatus.text = "Enter a valid fine-grained GitHub token."
+                return@button
+            }
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Enable voice-first development?")
+                .setMessage("Use a fine-grained token restricted to JARVIS-UNIFIED-AI- with Actions read/write and Contents read/write. The key is encrypted on this phone, not backed up or sent to AI. Voice requests may generate proposals; tests start only after your review. Main promotion always requires your confirmation.")
+                .setPositiveButton("Save and enable") { _, _ ->
+                    val err = NativeCandidate.saveAutomationToken(this, value)
+                    updateTokenStatus()
+                    if (err != null) tokenStatus.text = err
+                }.setNegativeButton("Cancel", null).show()
+        })
+        card.addView(UiKit.button(this, "Clear saved GitHub key / disable automation") {
+            if (busy) return@button
+            val err = NativeCandidate.clearAutomationToken(this)
+            updateTokenStatus()
+            if (err != null) tokenStatus.text = err
+        })
+        card.addView(tokenStatus)
         val voiceOperation = intent.getStringExtra(EXTRA_VOICE_OPERATION).orEmpty().takeIf { it in NativeCandidate.voiceOperations }
         val voicePath = NativeCandidate.voicePath(intent.getStringExtra(EXTRA_VOICE_PATH).orEmpty(), voiceOperation == "read_source")
         val voiceRequest = if (voiceOperation != null) intent.getStringExtra(EXTRA_VOICE_REQUEST).orEmpty().take(6000) else ""
@@ -167,7 +204,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             } else android.widget.Toast.makeText(this, "Use a supported new feature/test path and at most four files", android.widget.Toast.LENGTH_SHORT).show()
         })
         if (voiceOperation != null) {
-            val hint = if (voicePath == null) "Voice request received. Review suggested files and tap Read current source or Generate native candidate."
+            val hint = if (voicePath == null) "Voice request received. Saved GitHub key enables automatic candidate preparation for supported targets; otherwise use Generate native candidate."
                 else "Voice request received. Review files before sending source to the coding provider; GitHub changes require authorization."
             card.addView(UiKit.label(this, hint, 12f, muted = true))
         }
@@ -182,6 +219,54 @@ class PluginBuilderActivity : AppCompatActivity() {
         }
         val errors = UiKit.input(this, "Reviewed compiler errors (no secrets)").apply { setSingleLine(false); minLines = 3 }
         val result = UiKit.label(this, "No candidate generated.", 12f, muted = true)
+        var monitorJob: Job? = null
+
+        fun runApprovedTest(draft: NativeCandidate.Draft, token: String) {
+            if (busy) return
+            busy = true
+            result.text = "Checking exact approved candidate…"
+            monitorJob = lifecycleScope.launch {
+                try {
+                    val existingRun = NativeCandidate.testStatus(draft)
+                    if (existingRun == null) {
+                        val submitted = NativeCandidate.dispatch(draft, token)
+                        result.text = submitted
+                        record(submitted)
+                        if (!submitted.startsWith("GitHub accepted candidate ")) return@launch
+                    }
+                    val completed = withTimeoutOrNull(28 * 60_000L) {
+                        while (true) {
+                            val run = NativeCandidate.testStatus(draft)
+                            result.text = run?.let { "Candidate " + draft.id + " · " + it.describe() }
+                                ?: "Waiting for GitHub to list the accepted candidate…"
+                            if (run?.finished == true) {
+                                record(result.text.toString())
+                                if (run.verifiedGreen) {
+                                    result.text = result.text.toString() + "\nGreen test verified. Review and authorize promotion."
+                                } else if (run.conclusion == "failure") {
+                                    result.text = result.text.toString() + "\nTest failed. Reading diagnostics…"
+                                    val diagnostic = try { NativeCandidate.diagnostics(draft) }
+                                        catch (e: CancellationException) { throw e }
+                                        catch (_: Exception) { "Diagnostics unavailable. Open candidate checks." }
+                                    errors.setText(diagnostic)
+                                    result.text = "Test failed. Open advanced test controls to review diagnostics and prepare a repair. No code applied."
+                                } else {
+                                    result.text = result.text.toString() + "\nTest not verified Green. Promotion blocked."
+                                }
+                                return@withTimeoutOrNull true
+                            }
+                            delay(15_000L)
+                        }
+                        @Suppress("UNREACHABLE_CODE")
+                        false
+                    }
+                    if (completed != true) result.text = "Monitoring timed out. Check candidate status; the GitHub run may still be active."
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { result.text = "Candidate check failed. Check GitHub Actions before retrying." }
+                finally { busy = false; monitorJob = null }
+            }
+        }
+
         fun reviewCandidate(draft: NativeCandidate.Draft) {
             val preview = android.widget.ScrollView(this)
             preview.addView(UiKit.label(this, "Base: " + draft.base + "\n" + draft.edits.joinToString("\n\n") { e ->
@@ -192,6 +277,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                     candidate = draft
                     result.text = "Approved candidate " + draft.id + ". Not applied to main."
                     record("Approved " + draft.id + " (" + draft.edits.size + " files)")
+                    NativeCandidate.savedAutomationToken(this)?.let { runApprovedTest(draft, it) }
                 }.setNegativeButton("Reject") { _, _ -> result.text = "Candidate rejected." }.show()
         }
         fun readCurrentSource() {
@@ -251,6 +337,8 @@ class PluginBuilderActivity : AppCompatActivity() {
         card.addView(UiKit.button(this, "Submit candidate test (GitHub)") {
             if (busy) return@button
             val draft = candidate ?: run { result.text = "Approve a candidate first."; return@button }
+            val saved = NativeCandidate.savedAutomationToken(this)
+            if (saved != null) { runApprovedTest(draft, saved); return@button }
             val token = UiKit.input(this, "One-time GitHub token: Actions write", secret = true)
             token.isSaveEnabled = false
             androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Run read-only candidate test")
@@ -259,15 +347,14 @@ class PluginBuilderActivity : AppCompatActivity() {
                     val value = token.text.toString().trim()
                     token.text.clear()
                     if (value.isBlank() || busy) return@setPositiveButton
-                    busy = true
-                    result.text = "Submitting candidate test…"
-                    lifecycleScope.launch {
-                        try { result.text = NativeCandidate.dispatch(draft, value); record(result.text.toString()) }
-                        catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { result.text = "Dispatch failed; check GitHub Actions before retrying." }
-                        finally { busy = false }
-                    }
+                    runApprovedTest(draft, value)
                 }.setNegativeButton("Cancel", null).show()
+        })
+        card.addView(UiKit.button(this, "Stop monitoring (GitHub test continues)") {
+            monitorJob?.let {
+                it.cancel()
+                result.text = "Monitoring stopped. Check candidate status later."
+            }
         })
         card.addView(UiKit.button(this, "Check candidate status") {
             if (busy) return@button
@@ -316,12 +403,16 @@ class PluginBuilderActivity : AppCompatActivity() {
         card.addView(UiKit.button(this, "Promote Green candidate to main") {
             if (busy) return@button
             val draft = candidate ?: run { result.text = "Approve and test a candidate first."; return@button }
+            val saved = NativeCandidate.savedAutomationToken(this)
             val token = UiKit.input(this, "One-time GitHub token: Contents write", secret = true)
             token.isSaveEnabled = false
-            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Promote exact Green candidate?")
-                .setMessage("This changes main and increments the APK version only if the matching candidate is Green and the base is unchanged. Review the code first. The repository-scoped token is used only for GitHub and is not saved or sent to AI. A successful main build can publish a permanent signed release. Release is not guaranteed by candidate success.")
-                .setView(token).setPositiveButton("Authorize promotion") { _, _ ->
-                    val value = token.text.toString().trim()
+            val confirm = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Promote exact Green candidate?")
+                .setMessage("This changes main and increments the APK version only if the exact test job passed and the base is unchanged. Review the code first. " +
+                    (if (saved != null) "Use the saved repository token." else "Enter a repository-scoped Contents write token.") +
+                    " No token is sent to AI. A successful main build can publish a permanent signed release.")
+            if (saved == null) confirm.setView(token)
+            confirm.setPositiveButton("Authorize promotion") { _, _ ->
+                    val value = saved ?: token.text.toString().trim()
                     token.text.clear()
                     if (value.isBlank() || busy) return@setPositiveButton
                     busy = true
@@ -345,7 +436,7 @@ class PluginBuilderActivity : AppCompatActivity() {
         card.addView(UiKit.label(this, "For dependency, manifest, protected-core or rollback changes, review with the maintainer and publish a new higher-version signed build. No silent downgrade.", 12f, muted = true))
         col.addView(card)
         // Consume a voice launch once; never rerun a provider request on rotation.
-        if (allowAutoStart && voiceOperation == "read_source" && voicePath != null && voiceRequest.isNotBlank()) {
+        if (allowAutoStart && voiceOperation != null && voiceRequest.isNotBlank()) {
             card.post {
                 if (isFinishing || isDestroyed) return@post
                 val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
@@ -353,7 +444,17 @@ class PluginBuilderActivity : AppCompatActivity() {
                     result.text = "Unlock to review and start the voice request."
                     return@post
                 }
-                readCurrentSource()
+                if (voiceOperation == "read_source") {
+                    if (voicePath != null) readCurrentSource()
+                } else if (NativeCandidate.savedAutomationToken(this) != null) {
+                    if (!CodingEngine.hasConfigured(this)) {
+                        result.text = "Save a Kilo or NVIDIA coding key, then generate the candidate."
+                    } else if (chosen.isEmpty() || chosen.any { !NativeCandidate.isEditable(it) }) {
+                        result.text = "Select supported source files for this request first."
+                    } else {
+                        generateCandidate()
+                    }
+                }
             }
         }
     }
