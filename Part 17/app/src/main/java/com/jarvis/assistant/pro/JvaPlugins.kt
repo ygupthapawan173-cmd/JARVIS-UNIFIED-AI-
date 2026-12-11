@@ -27,6 +27,7 @@ object JvaPlugins {
         File(context.applicationContext.filesDir, "jva").apply { if (!exists()) mkdirs() }
 
     /** Returns an error text or null on success. */
+    @Synchronized
     fun install(context: Context, text: String): String? {
         val o = try { JSONObject(text) } catch (e: Exception) { return "That is not a valid .jva file (JSON expected)." }
         if (o.optInt("jva", 0) < 1) return "Missing \"jva\": 1 at the top of the file."
@@ -101,6 +102,47 @@ object JvaPlugins {
         }
         null
     } catch (e: Exception) { e.message ?: "Invalid generated plugin draft." }
+
+    internal fun generatedToolNames(text: String): List<String> {
+        validateGeneratedToolDraft(text)?.let { error(it) }
+        val tools = JSONObject(text).getJSONArray("tools")
+        return (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
+    }
+
+    internal fun requireNewToolIdentity(id: String, names: List<String>, installedIds: Set<String>, installedTools: Set<String>) {
+        require(id !in installedIds) { "Plugin ID already exists. No existing plugin was replaced." }
+        require(names.none { it in installedTools }) { "A tool name already exists. No existing tool was replaced." }
+    }
+
+    @Synchronized
+    fun installReviewedGeneratedToolDraft(context: Context, text: String): String? {
+        return try {
+            val names = generatedToolNames(text)
+            val o = JSONObject(text)
+            val id = o.getString("id")
+            val existing = list(context)
+            requireNewToolIdentity(id, names, existing.map { it.id }.toSet(),
+                (existing.flatMap { it.toolNames } + PluginManager.list(context).map { it.name }).toSet())
+            val target = File(dir(context), id + ".jva")
+            require(!target.exists() && !File(target.path + ".bak").exists() && !File(target.path + ".new").exists()) {
+                "Plugin ID already exists."
+            }
+            val tools = o.getJSONArray("tools")
+            val definitions = (0 until tools.length()).map { tools.getJSONObject(it).toString() }
+            PluginManager.installNewReviewedBatch(context, definitions) {
+                try {
+                    atomicWrite(target, text)
+                    check(target.readText(Charsets.UTF_8) == text) { "Plugin write verification failed." }
+                } catch (e: Exception) {
+                    android.util.AtomicFile(target).delete()
+                    throw e
+                }
+            }
+            null
+        } catch (e: Exception) {
+            e.message ?: "Could not install reviewed plugin."
+        }
+    }
 
     fun latestGeneratedToolDraft(context: Context): File? =
         File(context.applicationContext.filesDir, "jva_drafts").listFiles()
@@ -196,6 +238,7 @@ object JvaPlugins {
 
     fun installedVersion(context: Context, id: String): String? = list(context).firstOrNull { it.id == id }?.version
 
+    @Synchronized
     fun remove(context: Context, id: String): Boolean {
         if (!ID_RE.matches(id)) return false
         val f = File(dir(context), "$id.jva")

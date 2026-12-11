@@ -299,6 +299,16 @@ class NativeCandidateTest {
         org.junit.Assert.assertNotNull(JvaPlugins.validateGeneratedToolDraft(draft.toString()))
     }
 
+    @Test fun generatedToolInstallationRejectsExistingIdentity() {
+        JvaPlugins.requireNewToolIdentity("new_plugin", listOf("new_tool"), setOf("old_plugin"), setOf("old_tool"))
+        org.junit.Assert.assertTrue(runCatching {
+            JvaPlugins.requireNewToolIdentity("old_plugin", listOf("new_tool"), setOf("old_plugin"), emptySet())
+        }.isFailure)
+        org.junit.Assert.assertTrue(runCatching {
+            JvaPlugins.requireNewToolIdentity("new_plugin", listOf("old_tool"), emptySet(), setOf("old_tool"))
+        }.isFailure)
+    }
+
     @Test fun utf8Hash() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", NativeCandidate.sha("abc"))
     }

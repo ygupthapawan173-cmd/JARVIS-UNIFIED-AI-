@@ -144,6 +144,24 @@ class PluginBuilderActivity : AppCompatActivity() {
             if (file == null || !file.isFile) status.text = "Generate a tool plugin first."
             else exportToolDraft.launch(file.name)
         })
+        card.addView(UiKit.button(this, "Review saved tool plugin") {
+            if (busy) return@button
+            val file = generatedToolDraft
+            if (file == null || !file.isFile) {
+                status.text = "Generate a tool plugin first."
+            } else {
+                lifecycleScope.launch {
+                    try {
+                        val draft = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            require(file.length() in 1L..1_048_576L)
+                            file.readText(Charsets.UTF_8).also { JvaPlugins.validateGeneratedToolDraft(it)?.let { message -> error(message) } }
+                        }
+                        showGeneratedToolReview(file, draft)
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { status.text = e.message ?: "Could not read saved plugin draft." }
+                }
+            }
+        })
         card.addView(UiKit.button(this, "Save as instructions only") {
             if (busy || name.text.isBlank() || desc.text.isBlank()) return@button
             if (revisionId != null && previous?.let { JSONObject(it).optString("html").isNotBlank() } == true) {
@@ -821,20 +839,50 @@ Use only endpoints and methods supported by the provided public documentation. G
                     JvaPlugins.saveGeneratedToolDraft(this@PluginBuilderActivity, draft)
                 }
                 generatedToolDraft = saved
-                status.text = "Plugin created and saved: " + saved.name + ". Export to import later; not installed or runtime-tested."
-                val preview = android.widget.ScrollView(this@PluginBuilderActivity)
-                preview.addView(UiKit.label(this@PluginBuilderActivity,
-                    "Public source references:\n" + references + "\n\nGenerated plugin:\n" + draft, 12f)
-                    .apply { setTextIsSelectable(true) })
-                androidx.appcompat.app.AlertDialog.Builder(this@PluginBuilderActivity)
-                    .setTitle("Generated tool plugin")
-                    .setView(preview)
-                    .setPositiveButton("Export .jva") { _, _ -> exportToolDraft.launch(saved.name) }
-                    .setNegativeButton("Close", null).show()
+                status.text = "Plugin created and saved: " + saved.name + ". Review to install directly or export; not runtime-tested."
+                showGeneratedToolReview(saved, draft, references)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { status.text = e.message ?: "Plugin generation failed. No plugin installed." }
             finally { busy = false }
         }
+    }
+
+    private fun showGeneratedToolReview(file: java.io.File, draft: String, references: String = "") {
+        JvaPlugins.validateGeneratedToolDraft(draft)?.let { status.text = it; return }
+        val preview = android.widget.ScrollView(this)
+        val sourceText = if (references.isBlank()) "" else "Public source references:\n" + references + "\n\n"
+        preview.addView(UiKit.label(this,
+            sourceText + "Permissions:\n" + JvaPlugins.permissionsOf(draft).joinToString("\n") +
+                "\n\nGenerated source (review before installing):\n" + draft +
+                "\n\nExisting plugins are not overwritten. Tool execution still requires confirmation.", 12f)
+            .apply { setTextIsSelectable(true) })
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Review generated tool plugin")
+            .setView(preview)
+            .setPositiveButton("Install reviewed plugin") { _, _ ->
+                if (busy) return@setPositiveButton
+                busy = true
+                lifecycleScope.launch {
+                    try {
+                        val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                        if (keyguard?.isDeviceLocked == true) {
+                            status.text = "Unlock before installing the reviewed plugin."
+                            return@launch
+                        }
+                        val err = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            JvaPlugins.installReviewedGeneratedToolDraft(this@PluginBuilderActivity, draft)
+                        }
+                        status.text = err ?: "Installed reviewed plugin. Start a new voice session to refresh available tools. Runtime execution not tested."
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { status.text = e.message ?: "Plugin installation failed." }
+                    finally { busy = false }
+                }
+            }
+            .setNeutralButton("Export .jva") { _, _ ->
+                generatedToolDraft = file
+                exportToolDraft.launch(file.name)
+            }
+            .setNegativeButton("Close", null).show()
     }
 
     private fun review(jva: String) {

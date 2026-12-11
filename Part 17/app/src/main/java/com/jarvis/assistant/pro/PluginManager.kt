@@ -125,6 +125,7 @@ object PluginManager {
     }
 
     /** Returns an error text, or null when the plugin was installed. */
+    @Synchronized
     fun install(context: Context, jsonText: String): String? {
         val (plugin, error) = parse(jsonText)
         if (plugin == null) return error ?: "Invalid plugin."
@@ -132,8 +133,42 @@ object PluginManager {
         return null
     }
 
+    @Synchronized
     fun remove(context: Context, name: String): Boolean = File(dir(context), "$name.json").delete()
 
+    // New generated tools are installed as one reviewed batch. Never replace existing tools.
+    @Synchronized
+    internal fun installNewReviewedBatch(context: Context, definitions: List<String>, finish: () -> Unit) {
+        val parsed = definitions.map { parse(it).first ?: error("Invalid reviewed tool.") }
+        require(parsed.isNotEmpty() && parsed.map { it.name }.distinct().size == parsed.size)
+        require(parsed.all { it.confirm }) { "Execution confirmation is required for generated tools." }
+        val targets = parsed.map { File(dir(context), it.name + ".json") }
+        require(targets.none { it.exists() || File(it.path + ".bak").exists() || File(it.path + ".new").exists() }) {
+            "A tool name already exists. Generate a new unique name instead of overwriting."
+        }
+        val created = mutableListOf<File>()
+        try {
+            for ((index, target) in targets.withIndex()) {
+                val atomic = android.util.AtomicFile(target)
+                created.add(target)
+                val stream = atomic.startWrite()
+                try {
+                    stream.write(definitions[index].toByteArray(Charsets.UTF_8))
+                    atomic.finishWrite(stream)
+                } catch (e: Exception) {
+                    atomic.failWrite(stream)
+                    throw e
+                }
+                check(target.readText(Charsets.UTF_8) == definitions[index]) { "Tool write verification failed." }
+            }
+            finish()
+        } catch (e: Exception) {
+            created.asReversed().forEach { android.util.AtomicFile(it).delete() }
+            throw e
+        }
+    }
+
+    @Synchronized
     fun list(context: Context): List<Plugin> {
         val out = ArrayList<Plugin>()
         val files = dir(context).listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return out
