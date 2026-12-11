@@ -89,10 +89,8 @@ jobs:
             echo "::error::Tag does not match app version"; exit 1
           fi
           if [ -z "$JARVIS_KEYSTORE_B64" ] || [ -z "$JARVIS_KEYSTORE_PASSWORD" ] || [ -z "$JARVIS_KEY_ALIAS" ] || [ -z "$JARVIS_KEY_PASSWORD" ]; then
-            echo "::warning::Permanent signing credentials missing; signed release not published"
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            if [[ "$GITHUB_REF" == refs/tags/* ]]; then exit 1; fi
-            exit 0
+            echo "::error::Permanent signing credentials missing; signed release not published"
+            exit 1
           fi
           # Never replace an already published Android version.
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release-assets.txt" 2>/dev/null; then
@@ -134,12 +132,13 @@ jobs:
           test -n "$APKSIGNER"
           "$APKSIGNER" verify --print-certs "$apk" > "$RUNNER_TEMP/jarvis-cert.txt"
           cat "$RUNNER_TEMP/jarvis-cert.txt"
-          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/jarvis-cert.txt" | tr '[:upper:]' '[:lower:]')"
-          [[ "$actual" =~ ^[0-9a-f]{64}$ ]]
-          if [ -n "$EXPECTED_CERT_SHA256" ]; then
-            expected="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
-            [ "$actual" = "$expected" ] || { echo "::error::Release signing certificate differs from pinned certificate"; exit 1; }
-          fi
+          # Build-tools output varies: legacy numbered signers or per-signature-scheme signers.
+          # Accept one distinct certificate digest only and keep the owner pin mandatory.
+          actual="$(sed -nE 's/^(Signer #[0-9]+|V[1-4] Signer( #[0-9]+)?):? certificate SHA-256 digest: ([[:xdigit:]]{64})[[:space:]]*$/\3/p' "$RUNNER_TEMP/jarvis-cert.txt" | tr '[:upper:]' '[:lower:]' | sort -u)"
+          [[ "$actual" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Expected exactly one verified signing certificate fingerprint"; exit 1; }
+          expected="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Missing or invalid JARVIS_CERT_SHA256 pin"; exit 1; }
+          [ "$actual" = "$expected" ] || { echo "::error::Release signing certificate differs from pinned certificate"; exit 1; }
           printf '%s' "$actual" > "$RUNNER_TEMP/jarvis-signer-sha256"
 
       - name: Generate verified update metadata

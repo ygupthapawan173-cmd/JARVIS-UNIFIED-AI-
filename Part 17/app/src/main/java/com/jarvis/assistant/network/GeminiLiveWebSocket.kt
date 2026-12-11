@@ -186,7 +186,15 @@ class GeminiLiveWebSocket(
                     if (isQuotaError) {
                         Log.w(TAG, "Quota / rate limit hit (HTTP $code: $errorMsg). Retrying in cooldown...")
                         listener.onConnectionStateChanged("COOLDOWN • RETRYING")
-                        scheduleReconnect(60_000L)
+                        val retrySeconds = response?.header("Retry-After")?.toLongOrNull()?.coerceIn(60L, 3600L) ?: 60L
+                        scheduleReconnect(retrySeconds * 1000L)
+                        return
+                    }
+
+                    if (code == 404 || code == 410) {
+                        rejectedLiveModels.add(activeModel)
+                        listener.onConnectionStateChanged("RECONNECTING...")
+                        scheduleReconnect(discoverAlternative = true)
                         return
                     }
 

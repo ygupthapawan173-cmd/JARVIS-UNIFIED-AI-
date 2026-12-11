@@ -39,8 +39,8 @@ internal object CodingEngine {
         val errors = ArrayList<String>()
         for (candidate in candidates) {
             val result = tryOne(candidate)
-            if (result.ok) return result
-            errors.add(result.error.orEmpty())
+            if (result.ok && !result.text.isNullOrBlank()) return result
+            errors.add(result.error?.takeIf { it.isNotBlank() } ?: "Empty coding response")
         }
         return AiResult(null, errors.joinToString(" | ").ifBlank { "No eligible coding model." })
     }
@@ -110,7 +110,12 @@ internal object CodingEngine {
     }
 
     private fun callWithFallback(provider: Provider, key: String, system: String, prompt: String, test: Boolean): AiResult {
-        if (provider.id != "nvidia") return call(provider, key, system, prompt, test)
+        if (provider.id != "nvidia") {
+            if ((cooldown[provider.id + ":" + provider.model] ?: 0L) > SystemClock.elapsedRealtime()) {
+                return AiResult(null, provider.label + ": model unavailable / cooldown")
+            }
+            return call(provider, key, system, prompt, test)
+        }
         return firstSuccess(discoverNvidia(key)) { model ->
             val candidate = provider.copy(model = model)
             if ((cooldown["nvidia"] ?: 0L) > SystemClock.elapsedRealtime() || (cooldown["nvidia:$model"] ?: 0L) > SystemClock.elapsedRealtime()) AiResult(null, "$model unavailable / cooldown")
@@ -136,6 +141,7 @@ internal object CodingEngine {
                     }
                     if (response.code == 404 || response.code == 410) {
                         cooldown[provider.id + ":" + provider.model] = SystemClock.elapsedRealtime() + 300_000L
+                        if (provider.id == "nvidia") catalogAt = -1L
                     }
                     if (response.code == 401 || response.code == 403) cooldown[provider.id] = SystemClock.elapsedRealtime() + 60_000L
                     return AiResult(null, provider.label + " [" + provider.model + "]: HTTP " + response.code)

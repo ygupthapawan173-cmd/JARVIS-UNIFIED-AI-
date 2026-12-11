@@ -16,6 +16,22 @@ class FallbackRegressionTest {
         assertEquals(listOf("kilo", "nvidia"), calls)
         assertEquals("ready", result.text)
     }
+    @Test fun emptyCodingResponseDoesNotStopFallback() {
+        val calls = mutableListOf<String>()
+        val result = CodingEngine.firstSuccess(listOf("empty", "ready")) {
+            calls.add(it)
+            if (it == "empty") AiResult("   ", null) else AiResult("ready", null)
+        }
+        assertEquals(listOf("empty", "ready"), calls)
+        assertEquals("ready", result.text)
+    }
+    @Test fun allCodingCandidatesFailedReturnsUsefulError() {
+        val result = CodingEngine.firstSuccess(listOf("kilo", "nvidia")) {
+            AiResult(null, "$it HTTP 410")
+        }
+        assertTrue(!result.ok)
+        assertTrue(result.error.orEmpty().contains("HTTP 410"))
+    }
     @Test fun unavailableCatalogModelNotSelected() {
         assertTrue(CodingEngine.eligibleNvidia(listOf("retired-model")).isEmpty())
         assertEquals(listOf("openai/gpt-oss-120b"), CodingEngine.eligibleNvidia(listOf("openai/gpt-oss-120b")))

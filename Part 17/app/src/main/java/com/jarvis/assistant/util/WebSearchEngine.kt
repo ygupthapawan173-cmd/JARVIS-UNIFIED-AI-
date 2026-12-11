@@ -94,6 +94,12 @@ object WebSearchEngine {
         return if (fb.error == null) fb else fb.copy(error = friendly)
     }
 
+    private fun validSourceUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        (uri.scheme.equals("https", true) || uri.scheme.equals("http", true)) &&
+            !uri.host.isNullOrBlank() && uri.userInfo == null
+    }.getOrDefault(false)
+
     private fun parse(json: JSONObject): SearchResult {
         val first = json.optJSONArray("candidates")?.optJSONObject(0)
             ?: return SearchResult("", emptyList(), "The search returned no answer.", "no candidates")
@@ -110,8 +116,8 @@ object WebSearchEngine {
         if (chunks != null) {
             for (i in 0 until chunks.length()) {
                 val web = chunks.optJSONObject(i)?.optJSONObject("web") ?: continue
-                val uri = web.optString("uri", "")
-                if (uri.isBlank() || !seen.add(uri)) continue
+                val uri = web.optString("uri", "").trim()
+                if (!validSourceUrl(uri) || !seen.add(uri)) continue
                 val title = web.optString("title", "").ifBlank { uri }
                 sources.add(Source(title, uri))
                 if (sources.size >= 6) break
@@ -147,7 +153,7 @@ object WebSearchEngine {
                     if (sources.size >= 6) break
                     val title = clean(m.groupValues[2])
                     val link = decodeDdgLink(m.groupValues[1])
-                    if (title.isEmpty() || link.isEmpty() || sources.any { it.uri == link }) continue
+                    if (title.isEmpty() || !validSourceUrl(link) || sources.any { it.uri == link }) continue
                     val host = runCatching { java.net.URI(link).host }.getOrNull()?.lowercase() ?: continue
                     if (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com")) continue
                     val end = links.getOrNull(i + 1)?.range?.first ?: html.length
@@ -164,6 +170,8 @@ object WebSearchEngine {
                 } else {
                     SearchResult(sb.toString().trim(), sources, null, whyGeminiFailed, fallback = true)
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "DuckDuckGo fallback failed: " + e.message)
                 SearchResult("", emptyList(), "Could not reach the web.", whyGeminiFailed + " | fallback: " + e.javaClass.simpleName)
