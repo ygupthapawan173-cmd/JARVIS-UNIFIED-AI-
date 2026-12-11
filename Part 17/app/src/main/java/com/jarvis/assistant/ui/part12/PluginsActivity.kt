@@ -94,6 +94,25 @@ class PluginsActivity : AppCompatActivity() {
                         }.setNegativeButton("Cancel", null).show()
                 })
             }
+            if (local != null && JvaPlugins.validateGeneratedToolDraft(local) == null) {
+                card.addView(UiKit.button(this, "Improve / repair tool plugin") {
+                    startActivity(android.content.Intent(this, PluginBuilderActivity::class.java)
+                        .putExtra(PluginBuilderActivity.EXTRA_REVISION_ID, p.id))
+                })
+                if (JvaPlugins.hasToolRollback(this, p.id)) card.addView(UiKit.button(this, "Restore previous tool revision") {
+                    androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Restore previous tool revision?")
+                        .setMessage("Restore the previous reviewed plugin and its registered tools.")
+                        .setPositiveButton("Restore") { _, _ ->
+                            lifecycleScope.launch {
+                                val err = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    JvaPlugins.rollbackToolRevision(this@PluginsActivity, p.id)
+                                }
+                                status.text = err ?: "Previous tool revision restored. Start a new voice session."
+                                render()
+                            }
+                        }.setNegativeButton("Cancel", null).show()
+                })
+            }
             card.addView(row)
             col.addView(card)
         }

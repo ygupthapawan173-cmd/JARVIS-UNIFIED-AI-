@@ -144,6 +144,75 @@ object JvaPlugins {
         }
     }
 
+    private fun toolDefinitions(text: String): Map<String, String> {
+        validateGeneratedToolDraft(text)?.let { error(it) }
+        val tools = JSONObject(text).getJSONArray("tools")
+        return (0 until tools.length()).associate { index ->
+            val tool = tools.getJSONObject(index)
+            tool.getString("name") to tool.toString()
+        }
+    }
+
+    internal fun validateToolRevision(previous: String, next: String): String? = try {
+        val before = toolDefinitions(previous)
+        val after = toolDefinitions(next)
+        val old = JSONObject(previous)
+        val revised = JSONObject(next)
+        require(old.getString("id") == revised.getString("id")) { "Plugin ID must be preserved." }
+        require(before.keys == after.keys) { "Existing tool names must be preserved; create a separate plugin for new tools." }
+        require(old.toString() != revised.toString()) { "No revision changes." }
+        null
+    } catch (e: Exception) { e.message ?: "Unsupported tool revision." }
+
+    @Synchronized
+    fun installReviewedToolRevision(context: Context, expectedPrevious: String, next: String): String? {
+        return try {
+            validateToolRevision(expectedPrevious, next)?.let { error(it) }
+            val id = JSONObject(next).getString("id")
+            val file = File(dir(context), id + ".jva")
+            require(file.isFile && file.readText(Charsets.UTF_8) == expectedPrevious) { "Plugin changed since review. Reopen it." }
+            require(!File(file.path + ".bak").exists() && !File(file.path + ".new").exists())
+            val before = toolDefinitions(expectedPrevious)
+            val after = toolDefinitions(next)
+            require(list(context).filter { it.id != id }.none { plugin -> plugin.toolNames.any { it in before.keys } }) {
+                "A different plugin also owns one of these tools."
+            }
+            val prefs = revisionHistory(context)
+            val key = "tool:" + id
+            val oldHistory = prefs.getString(key, null)
+            val history = JSONObject().put("previous", expectedPrevious).put("currentHash", digest(next)).toString()
+            PluginManager.replaceReviewedBatch(context, before, after) {
+                try {
+                    check(prefs.edit().putString(key, history).commit()) { "Could not save previous revision." }
+                    atomicWrite(file, next)
+                    check(file.readText(Charsets.UTF_8) == next) { "Plugin revision write verification failed." }
+                } catch (e: Exception) {
+                    val restoredFile = runCatching { atomicWrite(file, expectedPrevious) }.isSuccess
+                    val restoredHistory = prefs.edit().let { editor ->
+                        if (oldHistory == null) editor.remove(key) else editor.putString(key, oldHistory)
+                    }.commit()
+                    check(restoredFile && restoredHistory) { "Plugin revision recovery incomplete." }
+                    throw e
+                }
+            }
+            null
+        } catch (e: Exception) { e.message ?: "Tool revision failed." }
+    }
+
+    fun hasToolRollback(context: Context, id: String): Boolean =
+        ID_RE.matches(id) && revisionHistory(context).contains("tool:" + id)
+
+    @Synchronized
+    fun rollbackToolRevision(context: Context, id: String): String? {
+        return try {
+            require(ID_RE.matches(id))
+            val current = rawText(context, id) ?: error("Plugin missing.")
+            val record = JSONObject(revisionHistory(context).getString("tool:" + id, null) ?: error("No previous tool revision."))
+            require(record.getString("currentHash") == digest(current)) { "Plugin changed since revision; restore stopped." }
+            installReviewedToolRevision(context, current, record.getString("previous"))
+        } catch (e: Exception) { e.message ?: "Tool restore failed." }
+    }
+
     fun latestGeneratedToolDraft(context: Context): File? =
         File(context.applicationContext.filesDir, "jva_drafts").listFiles()
             ?.filter { it.isFile && Regex("[a-z0-9_-]{2,40}-[0-9a-f]{12}\\.jva").matches(it.name) && it.length() in 1L..1_048_576L }
@@ -249,7 +318,7 @@ object JvaPlugins {
             } catch (e: Exception) { /* ignore */ }
         }
         val deleted = f.delete()
-        if (deleted) revisionHistory(context).edit().remove(id).apply()
+        if (deleted) revisionHistory(context).edit().remove(id).remove("tool:" + id).apply()
         return deleted
     }
 

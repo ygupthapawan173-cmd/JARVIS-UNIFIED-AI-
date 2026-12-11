@@ -169,6 +169,53 @@ object PluginManager {
     }
 
     @Synchronized
+    internal fun replaceReviewedBatch(context: Context, before: Map<String, String>, after: Map<String, String>, finish: () -> Unit) {
+        require(before.isNotEmpty() && before.keys == after.keys)
+        for ((name, definition) in after) {
+            val old = parse(before.getValue(name)).first ?: error("Invalid previous tool.")
+            val next = parse(definition).first ?: error("Invalid revised tool.")
+            require(old.name == name && next.name == name && old.confirm && next.confirm)
+        }
+        val files = before.keys.associateWith { File(dir(context), it + ".json") }
+        val original = files.mapValues { (_, file) ->
+            require(file.isFile && !File(file.path + ".bak").exists() && !File(file.path + ".new").exists()) {
+                "Tool registry changed; reopen the plugin."
+            }
+            file.readText(Charsets.UTF_8)
+        }
+        require(original.all { (name, content) -> JSONObject(content).toString() == JSONObject(before.getValue(name)).toString() }) {
+            "Tool registry differs from the reviewed version."
+        }
+        fun write(file: File, text: String) {
+            val atomic = android.util.AtomicFile(file)
+            val stream = atomic.startWrite()
+            try {
+                stream.write(text.toByteArray(Charsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (e: Exception) {
+                atomic.failWrite(stream)
+                throw e
+            }
+            check(file.readText(Charsets.UTF_8) == text) { "Tool registry write verification failed." }
+        }
+        val touched = mutableListOf<String>()
+        try {
+            for ((name, definition) in after) {
+                touched.add(name)
+                write(files.getValue(name), definition)
+            }
+            finish()
+        } catch (e: Exception) {
+            var restored = true
+            for (name in touched.asReversed()) {
+                if (runCatching { write(files.getValue(name), original.getValue(name)) }.isFailure) restored = false
+            }
+            if (!restored) throw IllegalStateException("Tool replacement failed and registry recovery was incomplete.", e)
+            throw e
+        }
+    }
+
+    @Synchronized
     fun list(context: Context): List<Plugin> {
         val out = ArrayList<Plugin>()
         val files = dir(context).listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return out

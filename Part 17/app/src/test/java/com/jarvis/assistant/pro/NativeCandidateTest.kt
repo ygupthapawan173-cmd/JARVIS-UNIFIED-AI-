@@ -321,6 +321,24 @@ class NativeCandidateTest {
         org.junit.Assert.assertTrue(runCatching { store.listingUrl("owner/repo/../plugins") }.isFailure)
     }
 
+    @Test fun generatedToolRevisionPreservesIdentityAndExecutionReview() {
+        val old = org.json.JSONObject().put("jva", 1).put("id", "public_lookup").put("name", "Public lookup")
+            .put("category", "tools").put("description", "Lookup").put("version", "1")
+            .put("instructions", "Public lookup.").put("tools", org.json.JSONArray().put(
+                org.json.JSONObject().put("name", "public_lookup").put("description", "Lookup")
+                    .put("url", "https://example.com/api").put("method", "GET").put("confirm", true)))
+        val revised = org.json.JSONObject(old.toString()).put("version", "2")
+        assertNull(JvaPlugins.validateToolRevision(old.toString(), revised.toString()))
+        org.junit.Assert.assertNotNull(JvaPlugins.validateToolRevision(old.toString(), old.toString()))
+        revised.put("id", "different_plugin")
+        org.junit.Assert.assertNotNull(JvaPlugins.validateToolRevision(old.toString(), revised.toString()))
+        revised.put("id", "public_lookup")
+        revised.getJSONArray("tools").getJSONObject(0).put("name", "different_tool")
+        org.junit.Assert.assertNotNull(JvaPlugins.validateToolRevision(old.toString(), revised.toString()))
+        revised.getJSONArray("tools").getJSONObject(0).put("name", "public_lookup").put("confirm", false)
+        org.junit.Assert.assertNotNull(JvaPlugins.validateToolRevision(old.toString(), revised.toString()))
+    }
+
     @Test fun utf8Hash() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", NativeCandidate.sha("abc"))
     }
