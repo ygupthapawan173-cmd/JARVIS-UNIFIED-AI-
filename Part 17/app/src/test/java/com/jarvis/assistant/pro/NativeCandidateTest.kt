@@ -5,6 +5,19 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NativeCandidateTest {
+    @Test fun editableAndReferenceSelectionRemainSeparate() {
+        val editable = "ui/settings/ThemeSelectionBottomSheet.kt"
+        val reference = "background/JarvisConversationService.kt"
+        val selection = listOf(editable, reference, editable, "../unknown.kt")
+        assertEquals(listOf(editable), NativeCandidate.editableSelection(selection))
+        assertEquals(listOf(reference), NativeCandidate.referenceSelection(selection))
+        org.junit.Assert.assertFalse(NativeCandidate.isEditable(reference))
+        org.junit.Assert.assertTrue(NativeCandidate.isEditable("res/layout/bottom_sheet_theme_selection.xml"))
+        org.junit.Assert.assertTrue(NativeCandidate.isEditable("res/layout/item_memory.xml"))
+        org.junit.Assert.assertTrue(NativeCandidate.isEditable("res/layout/item_naira_chat_message.xml"))
+        org.junit.Assert.assertTrue(NativeCandidate.suggestPaths("change app theme").contains(editable))
+    }
+
     @Test fun automaticPaletteScopeIsLiteralAndDecorativeOnly() {
         val source = "<resources>\n<color name=\"primary_cyan\">#2563EB</color>\n<color name=\"status_red\">#EF4444</color>\n</resources>"
         org.junit.Assert.assertTrue(NativeCandidate.isDecorativePaletteOnly(source, source.replace("#2563EB", "#123ABC")))

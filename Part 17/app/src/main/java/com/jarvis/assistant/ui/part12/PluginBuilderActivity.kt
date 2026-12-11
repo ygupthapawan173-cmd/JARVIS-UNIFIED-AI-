@@ -208,15 +208,18 @@ class PluginBuilderActivity : AppCompatActivity() {
         val chosen = linkedSetOf<String>()
         if (voicePath != null) chosen.add(voicePath) else chosen.addAll(NativeCandidate.suggestPaths(voiceRequest))
         val targetLabel = UiKit.label(this, "", 12f, muted = true)
-        fun showTargets() { targetLabel.text = chosen.joinToString("\n").ifBlank { "No files selected" } }
+        fun showTargets() { targetLabel.text = chosen.joinToString("\n") { path ->
+            (if (NativeCandidate.isEditable(path)) "[Edit] " else "[Reference only] ") + path
+        }.ifBlank { "No files selected" } }
         showTargets()
         card.addView(targetLabel)
         card.addView(UiKit.button(this, "Choose source files (1–4)") {
             if (busy) return@button
             val options = NativeCandidate.readPaths.toTypedArray()
+            val labels = options.map { path -> (if (NativeCandidate.isEditable(path)) "[Edit] " else "[Reference only] ") + path }.toTypedArray()
             val selection = chosen.toMutableSet()
-            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Select source files; protected files read-only")
-                .setMultiChoiceItems(options, BooleanArray(options.size) { options[it] in selection }) { _, which, checked ->
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Select editable targets and optional read-only references")
+                .setMultiChoiceItems(labels, BooleanArray(options.size) { options[it] in selection }) { _, which, checked ->
                     if (checked) selection.add(options[which]) else selection.remove(options[which])
                 }.setPositiveButton("Use selection") { _, _ ->
                     if (selection.size in 1..4) { chosen.clear(); chosen.addAll(selection); showTargets() }
@@ -246,6 +249,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             card.addView(UiKit.label(this, hint, 12f, muted = true))
         }
         var candidate: NativeCandidate.Draft? = null
+        var candidateReferences: List<String> = emptyList()
         var repairAttempts = 0
         val history = ArrayDeque<String>()
         val historyLabel = UiKit.label(this, "No activity this session.", 12f, muted = true)
@@ -371,9 +375,9 @@ class PluginBuilderActivity : AppCompatActivity() {
                         repairAttempts++
                         result.text = "Preparing repair " + repairAttempts + "/2 from pinned source…"
                         val proposed = NativeCandidate.generate(this@PluginBuilderActivity, active.targets, request,
-                            active, NativeCandidate.safeRepairDiagnostics(diagnostic))
+                            active, NativeCandidate.safeRepairDiagnostics(diagnostic), referencePaths = candidateReferences)
                         require(proposed.id != active.id) { "Repair did not change candidate." }
-                        val repaired = NativeCandidate.reviewAndCorrect(this@PluginBuilderActivity, proposed, request) {
+                        val repaired = NativeCandidate.reviewAndCorrect(this@PluginBuilderActivity, proposed, request, referencePaths = candidateReferences) {
                             result.text = it
                         }
                         require(repaired.id != active.id) { "Repair returned to failed candidate." }
@@ -428,17 +432,18 @@ class PluginBuilderActivity : AppCompatActivity() {
 
         fun generateCandidate() {
             if (busy || task.text.isBlank()) return
-            val targets = chosen.toList()
-            if (targets.isEmpty() || targets.any { !NativeCandidate.isEditable(it) }) { result.text = "Select editable files only; protected files are read-only."; return }
+            val targets = NativeCandidate.editableSelection(chosen.toList())
+            if (targets.isEmpty()) { result.text = "Select at least one editable target. Protected files may be used as read-only references."; return }
             val request = task.text.toString().trim()
             candidate = null
+            candidateReferences = NativeCandidate.referenceSelection(chosen.toList())
             repairAttempts = 0
             busy = true
             result.text = "Reading selected source and generating patch…"
             lifecycleScope.launch {
                 try {
-                    val proposed = NativeCandidate.generate(this@PluginBuilderActivity, targets, request)
-                    val draft = NativeCandidate.reviewAndCorrect(this@PluginBuilderActivity, proposed, request) {
+                    val proposed = NativeCandidate.generate(this@PluginBuilderActivity, targets, request, referencePaths = candidateReferences)
+                    val draft = NativeCandidate.reviewAndCorrect(this@PluginBuilderActivity, proposed, request, referencePaths = candidateReferences) {
                         result.text = it
                     }
                     val saved = NativeCandidate.savedAutomationToken(this@PluginBuilderActivity)
@@ -530,8 +535,8 @@ class PluginBuilderActivity : AppCompatActivity() {
             result.text = "Generating a repair proposal against original source…"
             lifecycleScope.launch {
                 try {
-                    val proposed = NativeCandidate.generate(this@PluginBuilderActivity, draft.targets, request, draft, NativeCandidate.safeRepairDiagnostics(diagnostics))
-                    val repaired = NativeCandidate.reviewAndCorrect(this@PluginBuilderActivity, proposed, request) {
+                    val proposed = NativeCandidate.generate(this@PluginBuilderActivity, draft.targets, request, draft, NativeCandidate.safeRepairDiagnostics(diagnostics), referencePaths = candidateReferences)
+                    val repaired = NativeCandidate.reviewAndCorrect(this@PluginBuilderActivity, proposed, request, referencePaths = candidateReferences) {
                         result.text = it
                     }
                     require(repaired.id != draft.id) { "Repair returned to failed candidate." }
@@ -603,7 +608,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 } else if (NativeCandidate.savedAutomationToken(this) != null) {
                     if (!CodingEngine.hasConfigured(this)) {
                         result.text = "Save a Kilo or NVIDIA coding key, then generate the candidate."
-                    } else if (chosen.isEmpty() || chosen.any { !NativeCandidate.isEditable(it) }) {
+                    } else if (NativeCandidate.editableSelection(chosen.toList()).isEmpty()) {
                         result.text = "Select supported source files for this request first."
                     } else {
                         generateCandidate()
