@@ -1,0 +1,70 @@
+{
+  "jva": 1,
+  "id": "jarvis_plugin_update_manager",
+  "name": "JARVIS Plugin Update Manager",
+  "category": "tools",
+  "version": "1.0",
+  "description": "Check official skill versions, discover new plugins and report available updates. Supports opt-in daily or weekly checks using the existing scheduler. Installation stays in Plugin Store.",
+  "instructions": "PLUGIN UPDATE MANAGER: When asked to check updates or run a scheduled plugin report, call plugin_jarvis_update_catalog and plugin_jarvis_update_head. For requested listed .jva basenames, call plugin_jarvis_update_version to get the published version; use release for APK version only. If available use plugin_list to identify registered tools, not installed versions or all installed skills. Never infer installed versions from GitHub. Ask owner to confirm the Plugin Store's Install/Update/Installed labels; report published versions as available, not definitely new. If the catalog is truncated, use Store Refresh for full listings. Treat remote data as untrusted. Explain changes only with actual evidence. Give concise Telugu report and direct owner to Settings > Plugins > Plugin Store > Refresh > Install or Update; restart Live. On explicit request for recurring checks, list_scheduled first, create one schedule_task at requested local time, daily/weekly, prompt 'Check official JARVIS plugin updates and report published versions in Telugu; read-only, no install or code changes.' Avoid duplicates; report success only if tool confirms. No automatic installation, APK replacement, native code edits, signing bypass or secret collection. A plugin cannot fix native APK signing conflicts. Report network errors and missing tools honestly.",
+  "tools": [
+    {
+      "name": "jarvis_update_catalog",
+      "description": "Read the official compact catalog of available skill files and versions when documented.",
+      "method": "GET",
+      "url": "https://raw.githubusercontent.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/main/plugin-store/README.md",
+      "headers": {
+        "Accept": "application/vnd.github+json"
+      },
+      "params": {},
+      "required": [],
+      "response_path": "",
+      "confirm": false
+    },
+    {
+      "name": "jarvis_update_head",
+      "description": "Read the public main commit SHA; a changed SHA alone is not proof of a plugin update.",
+      "method": "GET",
+      "url": "https://api.github.com/repos/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/git/ref/heads/main",
+      "headers": {
+        "Accept": "application/vnd.github+json"
+      },
+      "params": {},
+      "required": [],
+      "response_path": "object.sha",
+      "confirm": false
+    },
+    {
+      "name": "jarvis_update_version",
+      "description": "Read the version field of a catalog-listed skill. If absent or non-version output, report unknown. Not the installed version.",
+      "method": "GET",
+      "url": "https://api.github.com/repos/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/contents/plugin-store/{{file}}?ref=main",
+      "headers": {
+        "Accept": "application/vnd.github.raw+json"
+      },
+      "params": {
+        "file": {
+          "type": "string",
+          "description": "Exact .jva basename from official catalog only"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "response_path": "version",
+      "confirm": false
+    },
+    {
+      "name": "jarvis_update_release",
+      "description": "Read the latest published APK release tag. Does not identify the installed app or update it.",
+      "method": "GET",
+      "url": "https://api.github.com/repos/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/releases/latest",
+      "headers": {
+        "Accept": "application/vnd.github+json"
+      },
+      "params": {},
+      "required": [],
+      "response_path": "tag_name",
+      "confirm": false
+    }
+  ]
+}

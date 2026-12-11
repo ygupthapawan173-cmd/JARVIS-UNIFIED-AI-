@@ -13,6 +13,7 @@ This catalog is a snapshot; the live GitHub tree and Plugin Store UI are authori
 - `game_2048.jva` — 2048 (games): Swipe to merge tiles (offline).
 - `jarvis_feature_discovery.jva` — JARVIS Feature Discovery & Loader v1.1 (coding): Official skill discovery + reviewed native development routing.
 - `jarvis_knowledge_discovery.jva` — JARVIS Knowledge Discovery v1.0 (coding): Public knowledge research, scholarly metadata and source checks.
+- `jarvis_plugin_update_manager.jva` — JARVIS Plugin Update Manager v1.0 (tools): Published skill version checks and opt-in recurring update reports.
 - `jarvis_proactive_advisor.jva` — JARVIS Proactive Feature Advisor v1.0 (coding): Recurring feature recommendations via existing scheduler; read-only.
 - `jarvis_source_reader.jva` — JARVIS Source Code Reader (coding): Read-only public JARVIS repository source inspection by path o
 - `jarvis_voice_interruption.jva` — JARVIS Voice Interruption v1.0 (tools): Short replies and yield on delivered interruption; native audio limits apply.
