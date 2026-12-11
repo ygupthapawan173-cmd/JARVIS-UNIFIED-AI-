@@ -235,6 +235,35 @@ class NativeCandidateTest {
         org.junit.Assert.assertTrue(runCatching { NativeCandidate.applyEdit(e.copy(sha256 = "bad"), original) }.isFailure)
     }
 
+    @Test fun generatedFeatureFilesCanBePlannedCreatedAndExplicitlyRemoved() {
+        val path = "util/FeatureDemo.kt"
+        val source = "package com.jarvis.assistant.util\nclass FeatureDemo"
+        val catalog = NativeCandidate.SourceCatalog("a".repeat(40), listOf(NativeCandidate.repoPath("util/MathSolver.kt")))
+        val plan = org.json.JSONObject().put("targets", org.json.JSONArray(listOf(path, "test/util/FeatureDemoTest.kt")))
+            .put("blueprint", "Add a modular feature and test").toString()
+        assertEquals(listOf(path, "test/util/FeatureDemoTest.kt"), NativeCandidate.parseSourcePlan(plan, catalog).targets)
+        assertEquals(path, NativeCandidate.voicePath(NativeCandidate.repoPath(path)))
+        assertEquals(source, NativeCandidate.applyEdit(NativeCandidate.Edit(path, "", "", source), null))
+        org.junit.Assert.assertTrue(NativeCandidate.canCreateFeatureFile("data/model/FeatureDemo.kt"))
+        org.junit.Assert.assertTrue(NativeCandidate.canCreateFeatureFile("ui/widget/FeatureDemo.kt"))
+        org.junit.Assert.assertFalse(NativeCandidate.canCreateFeatureFile("security/FeatureDemo.kt"))
+        org.junit.Assert.assertFalse(NativeCandidate.canCreateFeatureFile("util/../pro/FeatureDemo.kt"))
+        org.junit.Assert.assertTrue(runCatching {
+            NativeCandidate.applyEdit(NativeCandidate.Edit(path, "", "", source.replace(".util", ".pro")), null)
+        }.isFailure)
+        val deletion = NativeCandidate.Edit(path, NativeCandidate.sha(source), source, "")
+        org.junit.Assert.assertTrue(NativeCandidate.isFeatureFileDeletion(deletion))
+        org.junit.Assert.assertTrue(NativeCandidate.deletionRequested("delete FeatureDemo.kt", path))
+        org.junit.Assert.assertFalse(NativeCandidate.deletionRequested("do not delete FeatureDemo.kt", path))
+        org.junit.Assert.assertFalse(NativeCandidate.deletionRequested("improve FeatureDemo.kt", path))
+        assertEquals("", NativeCandidate.applyEdit(deletion, source))
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.applyEdit(deletion, source + " ") }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.applyEdit(deletion.copy(path = "util/MathSolver.kt"), source) }.isFailure)
+        org.junit.Assert.assertFalse(NativeCandidate.isFeatureFileDeletion(deletion.copy(path = "test/util/FeatureDemoTest.kt")))
+        val indexed = catalog.copy(paths = catalog.paths + NativeCandidate.repoPath(path))
+        org.junit.Assert.assertTrue(NativeCandidate.rankExistingTargets("FeatureDemo", indexed).contains(path))
+    }
+
     @Test fun utf8Hash() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", NativeCandidate.sha("abc"))
     }

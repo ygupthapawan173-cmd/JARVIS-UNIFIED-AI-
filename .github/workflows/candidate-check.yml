@@ -64,8 +64,8 @@ jobs:
           section = policy.split("    val paths = listOf(", 1)[1].split("\n    )", 1)[0]
           allowed = set(re.findall(r'^\s*"([^"]+)"[,]?\s*$', section, re.M))
           assert "util/MathSolver.kt" in allowed and "pro/NativeCandidate.kt" not in allowed
-          new_feature = re.compile(r"pro/Feature[A-Z][A-Za-z0-9]{0,40}\.kt")
-          new_test = re.compile(r"test/pro/Feature[A-Z][A-Za-z0-9]{0,40}Test\.kt")
+          new_feature = re.compile(r"(pro|util|data/model|ui/widget)/Feature[A-Z][A-Za-z0-9]{0,40}\.kt")
+          new_test = re.compile(r"test/(pro|util)/Feature[A-Z][A-Za-z0-9]{0,40}Test\.kt")
           assert isinstance(c["edits"], list) and 1 <= len(c["edits"]) <= 64
           changed = set()
           for e in c["edits"]:
@@ -81,12 +81,17 @@ jobs:
               assert len(after) <= 24000
               if not e["sha256"]:
                   assert can_create and not p.exists() and not before and p.parent.is_dir(), "Invalid new file"
-                  assert after.startswith(("package com.jarvis.assistant.pro\n", "package com.jarvis.assistant.pro\r\n"))
+                  package = "package com.jarvis.assistant." + rel.removeprefix("test/").rsplit("/", 1)[0].replace("/", ".")
+                  assert after.startswith((package + "\n", package + "\r\n"))
                   updated = after
               else:
                   assert p.is_file() and 0 < len(before) <= 16000 and before != after
                   original = p.read_bytes().decode("utf-8")
                   assert hashlib.sha256(original.encode("utf-8")).hexdigest() == e["sha256"], "Source hash mismatch"
+                  if new_feature.fullmatch(rel) and not after and before == original:
+                      p.unlink()
+                      changed.add(full)
+                      continue
                   at = original.find(before)
                   assert at >= 0 and original.find(before, at + 1) == -1, "Source must match exactly once"
                   updated = original[:at] + after + original[at + len(before):]

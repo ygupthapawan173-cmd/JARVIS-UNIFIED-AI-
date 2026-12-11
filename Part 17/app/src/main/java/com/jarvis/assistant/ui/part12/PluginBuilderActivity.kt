@@ -253,12 +253,12 @@ class PluginBuilderActivity : AppCompatActivity() {
             if (busy) return@button
             showBatchPlan(NativeCandidate.planBatches(NativeCandidate.suggestAllPaths(task.text.toString())))
         })
-        val newFile = UiKit.input(this, "Optional new pro/FeatureName.kt or test/pro/FeatureNameTest.kt")
+        val newFile = UiKit.input(this, "New FeatureName.kt in pro, util, data/model, ui/widget; test/pro or test/util")
         card.addView(newFile)
         card.addView(UiKit.button(this, "Include new feature or test file") {
             if (busy) return@button
             val path = newFile.text.toString().trim()
-            if (NativeCandidate.isEditable(path) && path !in NativeCandidate.paths && chosen.size < NativeCandidate.MAX_TOTAL_FILES) {
+            if (NativeCandidate.canCreateFeatureFile(path) && chosen.size < NativeCandidate.MAX_TOTAL_FILES) {
                 chosen.add(path); showTargets(); newFile.text.clear()
             } else android.widget.Toast.makeText(this, "Use a supported new feature/test path and at most 64 files", android.widget.Toast.LENGTH_SHORT).show()
         })
@@ -414,7 +414,7 @@ class PluginBuilderActivity : AppCompatActivity() {
         fun reviewCandidate(draft: NativeCandidate.Draft) {
             val preview = android.widget.ScrollView(this)
             preview.addView(UiKit.label(this, "Base: " + draft.base + "\n" + draft.edits.joinToString("\n\n") { e ->
-                    "File: " + e.path + "\nREMOVE:\n" + e.before + "\nREPLACE WITH:\n" + e.after
+                    (if (NativeCandidate.isFeatureFileDeletion(e)) "DELETE FILE: " else "File: ") + e.path + "\nREMOVE:\n" + e.before + "\nREPLACE WITH:\n" + e.after
                 }, 12f).apply { setTextIsSelectable(true) })
             androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Review source candidate").setView(preview)
                 .setPositiveButton("Approve test candidate") { _, _ ->
@@ -649,7 +649,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             if (saved == null) promotionContent.addView(token)
             promotionContent.addView(UiKit.label(this, "Candidate " + draft.id + "\nBase: " + draft.base + "\n\n" +
                 draft.edits.joinToString("\n\n") { edit ->
-                    "File: " + edit.path + "\nREMOVE:\n" + edit.before + "\nREPLACE WITH:\n" + edit.after
+                    (if (NativeCandidate.isFeatureFileDeletion(edit)) "DELETE FILE: " else "File: ") + edit.path + "\nREMOVE:\n" + edit.before + "\nREPLACE WITH:\n" + edit.after
                 }, 12f).apply { setTextIsSelectable(true) })
             confirm.setView(android.widget.ScrollView(this).apply { addView(promotionContent) })
             confirm.setPositiveButton("Authorize promotion") { _, _ ->
