@@ -5,6 +5,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import com.jarvis.assistant.updates.SecureApkUpdater
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import android.util.TypedValue
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -68,6 +72,42 @@ class UpdatesFragment : Fragment() {
                         android.net.Uri.parse("https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/releases")))
                 } catch (_: android.content.ActivityNotFoundException) {
                     android.widget.Toast.makeText(requireContext(), "No browser available", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        list.addView(android.widget.Button(requireContext()).apply {
+            text = "Check & download signed update"
+            isAllCaps = false
+            setOnClickListener {
+                val ctx = requireContext()
+                if (!ctx.packageManager.canRequestPackageInstalls()) {
+                    try {
+                        startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            android.net.Uri.parse("package:" + ctx.packageName)))
+                        android.widget.Toast.makeText(ctx, "Allow installs, return, and tap Check update again.", android.widget.Toast.LENGTH_LONG).show()
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        android.widget.Toast.makeText(ctx, "Android install settings unavailable", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    return@setOnClickListener
+                }
+                isEnabled = false
+                text = "Checking signed release…"
+                viewLifecycleOwner.lifecycleScope.launch {
+                    try {
+                        val apk = SecureApkUpdater.downloadLatest(ctx.applicationContext)
+                        if (apk == null) {
+                            android.widget.Toast.makeText(ctx, "No newer signed release", android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            SecureApkUpdater.openInstaller(ctx, apk)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        android.widget.Toast.makeText(ctx, e.message ?: "Update failed", android.widget.Toast.LENGTH_LONG).show()
+                    } finally {
+                        isEnabled = true
+                        text = "Check & download signed update"
+                    }
                 }
             }
         })

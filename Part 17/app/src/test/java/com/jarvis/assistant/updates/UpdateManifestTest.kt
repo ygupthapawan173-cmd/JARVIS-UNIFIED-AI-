@@ -76,6 +76,13 @@ class UpdateManifestTest {
             assertFalse(UpdateManifest.assetUrl(url, "v2.5.6-rc.2"))
         }
     }
+    @Test fun universalApkMetadataIsSupported() {
+        val release = manifest()
+        release.getJSONArray("assets").getJSONObject(0).put("abi", "universal")
+        assertEquals("universal", UpdateManifest.validate(release, "v2.5.6-rc.2", true)
+            .getJSONArray("assets").getJSONObject(0).getString("abi"))
+    }
+
     @Test fun invalidChecksumsAndDuplicateHighlightsCannotBeInstalled() {
         val invalid = manifest()
         invalid.getJSONArray("assets").getJSONObject(0).put("sha256", "invalid")

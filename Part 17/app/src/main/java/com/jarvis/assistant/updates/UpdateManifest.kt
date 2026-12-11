@@ -104,7 +104,7 @@ internal object UpdateManifest {
         require(assets.length() in 1..4) { "No compatible APK assets." }
         for (i in 0 until assets.length()) {
             val asset = assets.getJSONObject(i)
-            require(asset.getString("abi") in listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"))
+            require(asset.getString("abi") in listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86", "universal"))
             require(assetUrl(asset.getString("url"), tag) && asset.getString("url").endsWith(".apk")) { "Untrusted APK URL." }
             require(asset.getLong("size") in 1..2000000000L) { "Invalid APK size." }
             require(Regex("^[a-f0-9]{64}$").matches(asset.getString("sha256"))) { "Invalid APK checksum." }

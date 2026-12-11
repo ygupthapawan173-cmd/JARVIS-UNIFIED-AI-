@@ -69,9 +69,31 @@ jobs:
           test -n "$APKSIGNER"
           "$APKSIGNER" verify --print-certs "JARVIS-UNIFIED-${GITHUB_REF_NAME}-signed.apk"
 
+      - name: Generate verified update metadata (tag pushes only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re
+          gradle = pathlib.Path("app/build.gradle.kts").read_text()
+          version = re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1)
+          code = int(re.search(r'versionCode\s*=\s*(\d+)', gradle).group(1))
+          minimum = int(re.search(r'minSdk\s*=\s*(\d+)', gradle).group(1))
+          package = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle).group(1)
+          tag = os.environ["GITHUB_REF_NAME"]
+          assert tag == "v" + version and re.fullmatch(r"\d+\.\d+\.\d+", version), "Release tag must match stable app version"
+          apk = pathlib.Path("JARVIS-UNIFIED-" + tag + "-signed.apk")
+          with apk.open("rb") as f:
+              digest = hashlib.file_digest(f, "sha256").hexdigest()
+          asset = {"abi": "universal", "url": "https://github.com/" + os.environ["GITHUB_REPOSITORY"] + "/releases/download/" + tag + "/" + apk.name, "size": apk.stat().st_size, "sha256": digest}
+          manifest = {"schemaVersion": 1, "versionName": version, "versionCode": code, "packageId": package, "channel": "stable", "minSdk": minimum, "title": "JARVIS UNIFIED AI " + version, "features": [], "fixes": [], "assets": [asset]}
+          pathlib.Path("update-manifest.json").write_text(json.dumps(manifest, indent=2))
+          PY
+
       - name: Publish GitHub Release (tag pushes only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: "Part 17/JARVIS-UNIFIED-*-signed.apk"
+          files: |
+            Part 17/JARVIS-UNIFIED-*-signed.apk
+            Part 17/update-manifest.json
           generate_release_notes: true
