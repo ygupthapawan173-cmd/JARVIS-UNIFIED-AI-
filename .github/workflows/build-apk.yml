@@ -43,7 +43,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-Part11-debug-apk
+          name: JARVIS-Part17-debug-apk
           path: "Part 17/JARVIS-*.apk"
           if-no-files-found: error
 
