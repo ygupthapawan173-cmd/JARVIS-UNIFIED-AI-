@@ -309,6 +309,18 @@ class NativeCandidateTest {
         }.isFailure)
     }
 
+    @Test fun pluginStoreUsesMainAndIndependentFeaturedDownload() {
+        val store = com.jarvis.assistant.ui.part12.PluginStoreActivity.Companion
+        val source = store.DEFAULT_SOURCE
+        assertEquals("https://api.github.com/repos/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/contents/plugin-store?ref=main",
+            store.listingUrl(source))
+        assertEquals("https://raw.githubusercontent.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/main/plugin-store/universal_tool_studio_rw.jva?refresh=42",
+            store.featuredUrl(source, 42L))
+        assertNull(store.featuredUrl("other/repo/plugins", 42L))
+        assertEquals("https://api.github.com/repos/other/repo/contents/my%20plugins", store.listingUrl("other/repo/my plugins"))
+        org.junit.Assert.assertTrue(runCatching { store.listingUrl("owner/repo/../plugins") }.isFailure)
+    }
+
     @Test fun utf8Hash() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", NativeCandidate.sha("abc"))
     }
