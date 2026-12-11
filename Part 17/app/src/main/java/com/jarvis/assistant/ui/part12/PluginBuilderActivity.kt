@@ -127,50 +127,90 @@ class PluginBuilderActivity : AppCompatActivity() {
     private fun addNativeCandidateCard(col: LinearLayout, allowAutoStart: Boolean) {
         val card = UiKit.card(this)
         card.addView(UiKit.label(this, "Source Read / Self-Upgrade / Self-Repair / Add Feature", 16f, bold = true))
-        card.addView(UiKit.label(this, "Create a reviewed single-file Kotlin patch against current main. GitHub tests it without changing main or publishing an APK. Only supported non-voice files can be changed. Public source and your request go to the configured coding provider; never paste secrets.", 12f, muted = true))
-        val choice = android.widget.Spinner(this)
-        choice.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, NativeCandidate.paths)
-        val voiceOperation = intent.getStringExtra(EXTRA_VOICE_OPERATION).orEmpty()
-            .takeIf { it in NativeCandidate.voiceOperations }
-        val voicePath = NativeCandidate.voicePath(intent.getStringExtra(EXTRA_VOICE_PATH).orEmpty())
+        card.addView(UiKit.label(this, "Read supported source, or prepare a reviewed patch for up to four files. Critical voice, credentials, security and release internals are read-only or excluded. Public selected source and your request go to the configured coding provider. Never paste secrets.", 12f, muted = true))
+        val voiceOperation = intent.getStringExtra(EXTRA_VOICE_OPERATION).orEmpty().takeIf { it in NativeCandidate.voiceOperations }
+        val voicePath = NativeCandidate.voicePath(intent.getStringExtra(EXTRA_VOICE_PATH).orEmpty(), voiceOperation == "read_source")
         val voiceRequest = if (voiceOperation != null) intent.getStringExtra(EXTRA_VOICE_REQUEST).orEmpty().take(6000) else ""
-        if (voicePath != null) choice.setSelection(NativeCandidate.paths.indexOf(voicePath))
-        card.addView(choice)
+        val chosen = linkedSetOf<String>()
+        if (voicePath != null) chosen.add(voicePath) else chosen.addAll(NativeCandidate.suggestPaths(voiceRequest))
+        val targetLabel = UiKit.label(this, "", 12f, muted = true)
+        fun showTargets() { targetLabel.text = chosen.joinToString("\n").ifBlank { "No files selected" } }
+        showTargets()
+        card.addView(targetLabel)
+        card.addView(UiKit.button(this, "Choose source files (1–4)") {
+            if (busy) return@button
+            val options = NativeCandidate.readPaths.toTypedArray()
+            val selection = chosen.toMutableSet()
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Select source files; protected files read-only")
+                .setMultiChoiceItems(options, BooleanArray(options.size) { options[it] in selection }) { _, which, checked ->
+                    if (checked) selection.add(options[which]) else selection.remove(options[which])
+                }.setPositiveButton("Use selection") { _, _ ->
+                    if (selection.size in 1..4) { chosen.clear(); chosen.addAll(selection); showTargets() }
+                    else android.widget.Toast.makeText(this, "Choose one to four files", android.widget.Toast.LENGTH_SHORT).show()
+                }.setNegativeButton("Cancel", null).show()
+        })
         val task = UiKit.input(this, "Upgrade, repair or feature request", voiceRequest).apply { setSingleLine(false); minLines = 3 }
         card.addView(task)
+        card.addView(UiKit.button(this, "Suggest files for request") {
+            if (busy) return@button
+            val suggestions = NativeCandidate.suggestPaths(task.text.toString())
+            if (suggestions.isEmpty()) android.widget.Toast.makeText(this, "No confident match; choose files manually", android.widget.Toast.LENGTH_SHORT).show()
+            else { chosen.clear(); chosen.addAll(suggestions); showTargets() }
+        })
+        val newFile = UiKit.input(this, "Optional new pro/FeatureName.kt or test/pro/FeatureNameTest.kt")
+        card.addView(newFile)
+        card.addView(UiKit.button(this, "Include new feature or test file") {
+            if (busy) return@button
+            val path = newFile.text.toString().trim()
+            if (NativeCandidate.isEditable(path) && path !in NativeCandidate.paths && chosen.size < 4) {
+                chosen.add(path); showTargets(); newFile.text.clear()
+            } else android.widget.Toast.makeText(this, "Use a supported new feature/test path and at most four files", android.widget.Toast.LENGTH_SHORT).show()
+        })
         if (voiceOperation != null) {
-            val hint = if (voicePath == null) "Voice request received. Select a supported source file, then tap Read current source or Generate native candidate."
-                else "Voice request received. Source or proposal only; review and authorization are required before GitHub changes."
+            val hint = if (voicePath == null) "Voice request received. Review suggested files and tap Read current source or Generate native candidate."
+                else "Voice request received. Review files before sending source to the coding provider; GitHub changes require authorization."
             card.addView(UiKit.label(this, hint, 12f, muted = true))
         }
         var candidate: NativeCandidate.Draft? = null
+        var repairAttempts = 0
+        val history = ArrayDeque<String>()
+        val historyLabel = UiKit.label(this, "No activity this session.", 12f, muted = true)
+        fun record(event: String) {
+            history.addFirst(event.take(240))
+            while (history.size > 10) history.removeLast()
+            historyLabel.text = history.joinToString("\n")
+        }
         val errors = UiKit.input(this, "Reviewed compiler errors (no secrets)").apply { setSingleLine(false); minLines = 3 }
         val result = UiKit.label(this, "No candidate generated.", 12f, muted = true)
         fun reviewCandidate(draft: NativeCandidate.Draft) {
             val preview = android.widget.ScrollView(this)
-            preview.addView(UiKit.label(this, "Base: " + draft.base + "\nFile: " + draft.path +
-                "\n\nREMOVE:\n" + draft.before + "\n\nREPLACE WITH:\n" + draft.after, 12f).apply { setTextIsSelectable(true) })
+            preview.addView(UiKit.label(this, "Base: " + draft.base + "\n" + draft.edits.joinToString("\n\n") { e ->
+                    "File: " + e.path + "\nREMOVE:\n" + e.before + "\nREPLACE WITH:\n" + e.after
+                }, 12f).apply { setTextIsSelectable(true) })
             androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Review source candidate").setView(preview)
                 .setPositiveButton("Approve test candidate") { _, _ ->
                     candidate = draft
                     result.text = "Approved candidate " + draft.id + ". Not applied to main."
+                    record("Approved " + draft.id + " (" + draft.edits.size + " files)")
                 }.setNegativeButton("Reject") { _, _ -> result.text = "Candidate rejected." }.show()
         }
         fun readCurrentSource() {
             if (busy) return
-            val path = choice.selectedItem?.toString() ?: return
+            val selected = chosen.toList()
+            if (selected.isEmpty()) { result.text = "Select a source file first."; return }
             busy = true
             result.text = "Reading current source…"
             lifecycleScope.launch {
                 try {
-                    val snapshot = NativeCandidate.readSource(path)
+                    val snapshots = selected.map { NativeCandidate.readSource(it) }
+                    require(snapshots.map { it.base }.distinct().size == 1) { "Main changed during read; retry" }
                     val preview = android.widget.ScrollView(this@PluginBuilderActivity)
                     preview.addView(UiKit.label(this@PluginBuilderActivity,
-                        "Base: " + snapshot.base + "\nFile: " + snapshot.path + "\n\n" + snapshot.text, 12f)
+                        snapshots.joinToString("\n\n") { "Base: " + it.base + "\nFile: " + it.path + "\n\n" + it.text }, 12f)
                         .apply { setTextIsSelectable(true) })
                     androidx.appcompat.app.AlertDialog.Builder(this@PluginBuilderActivity)
                         .setTitle("Read-only source").setView(preview).setPositiveButton("Close", null).show()
-                    result.text = "Source read at " + snapshot.base.take(12) + ". No changes made."
+                    result.text = "Read " + snapshots.size + " files at " + snapshots.first().base.take(12) + ". No changes made."
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { result.text = e.message ?: "Source read failed." }
                 finally { busy = false }
@@ -180,14 +220,16 @@ class PluginBuilderActivity : AppCompatActivity() {
 
         fun generateCandidate() {
             if (busy || task.text.isBlank()) return
-            val path = choice.selectedItem?.toString() ?: return
+            val targets = chosen.toList()
+            if (targets.isEmpty() || targets.any { !NativeCandidate.isEditable(it) }) { result.text = "Select editable files only; protected files are read-only."; return }
             val request = task.text.toString().trim()
             candidate = null
+            repairAttempts = 0
             busy = true
-            result.text = "Reading current source and generating patch…"
+            result.text = "Reading selected source and generating patch…"
             lifecycleScope.launch {
                 try {
-                    val draft = NativeCandidate.generate(this@PluginBuilderActivity, path, request)
+                    val draft = NativeCandidate.generate(this@PluginBuilderActivity, targets, request)
                     reviewCandidate(draft)
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { result.text = e.message ?: "Candidate generation failed." }
@@ -220,7 +262,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                     busy = true
                     result.text = "Submitting candidate test…"
                     lifecycleScope.launch {
-                        try { result.text = NativeCandidate.dispatch(draft, value) }
+                        try { result.text = NativeCandidate.dispatch(draft, value); record(result.text.toString()) }
                         catch (e: CancellationException) { throw e }
                         catch (_: Exception) { result.text = "Dispatch failed; check GitHub Actions before retrying." }
                         finally { busy = false }
@@ -232,7 +274,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             val draft = candidate ?: run { result.text = "No approved candidate."; return@button }
             busy = true
             lifecycleScope.launch {
-                try { result.text = NativeCandidate.status(draft) }
+                try { result.text = NativeCandidate.status(draft); record(result.text.toString()) }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { result.text = "Could not check GitHub candidate status." }
                 finally { busy = false }
@@ -258,12 +300,13 @@ class PluginBuilderActivity : AppCompatActivity() {
             val diagnostics = errors.text.toString().trim()
             val request = task.text.toString().trim()
             if (diagnostics.isBlank() || request.isBlank()) { result.text = "Provide the original request and reviewed compiler errors."; return@button }
-            val path = draft.path.substringAfter("com/jarvis/assistant/")
+            if (repairAttempts >= 3) { result.text = "Three repair attempts used; start a new reviewed task."; return@button }
+            repairAttempts++
             busy = true
             result.text = "Generating a repair proposal against original source…"
             lifecycleScope.launch {
                 try {
-                    val repaired = NativeCandidate.generate(this@PluginBuilderActivity, path, request, draft, diagnostics)
+                    val repaired = NativeCandidate.generate(this@PluginBuilderActivity, draft.targets, request, draft, diagnostics)
                     reviewCandidate(repaired)
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { result.text = e.message ?: "Repair generation failed." }
@@ -284,7 +327,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                     busy = true
                     result.text = "Verifying Green candidate and promoting…"
                     lifecycleScope.launch {
-                        try { result.text = NativeCandidate.promote(draft, value) }
+                        try { result.text = NativeCandidate.promote(draft, value); record(result.text.toString()) }
                         catch (e: CancellationException) { throw e }
                         catch (e: Exception) { result.text = (e.message ?: "Promotion failed.") + " Check main before retrying." }
                         finally { busy = false }
@@ -297,9 +340,12 @@ class PluginBuilderActivity : AppCompatActivity() {
             catch (_: Exception) { result.text = "Open GitHub Actions in your browser." }
         })
         card.addView(result)
+        card.addView(UiKit.label(this, "Session history (no tokens)", 13f, bold = true))
+        card.addView(historyLabel)
+        card.addView(UiKit.label(this, "For dependency, manifest, protected-core or rollback changes, review with the maintainer and publish a new higher-version signed build. No silent downgrade.", 12f, muted = true))
         col.addView(card)
         // Consume a voice launch once; never rerun a provider request on rotation.
-        if (allowAutoStart && voiceOperation != null && voicePath != null && voiceRequest.isNotBlank()) {
+        if (allowAutoStart && voiceOperation == "read_source" && voicePath != null && voiceRequest.isNotBlank()) {
             card.post {
                 if (isFinishing || isDestroyed) return@post
                 val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
@@ -307,7 +353,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                     result.text = "Unlock to review and start the voice request."
                     return@post
                 }
-                if (voiceOperation == "read_source") readCurrentSource() else generateCandidate()
+                readCurrentSource()
             }
         }
     }

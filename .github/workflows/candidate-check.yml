@@ -1,11 +1,11 @@
 name: Check reviewed native candidate
-run-name: Native candidate ${{ inputs.candidate_id }}
+run-name: Native candidate v2 ${{ inputs.candidate_id }}
 
 on:
   workflow_dispatch:
     inputs:
       candidate:
-        description: "Approved candidate JSON from JARVIS"
+        description: "Approved bounded multi-file candidate JSON from JARVIS"
         required: true
         type: string
       candidate_id:
@@ -35,63 +35,67 @@ jobs:
           CANDIDATE_ID: ${{ inputs.candidate_id }}
         run: |
           python3 - <<'PY'
-          import hashlib, json, os, pathlib, subprocess
+          import hashlib, json, os, pathlib, re, subprocess
           raw = os.environ["CANDIDATE"]
-          assert 0 < len(raw.encode("utf-8")) <= 48000, "Candidate size invalid"
-          assert hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16] == os.environ["CANDIDATE_ID"], "Candidate ID mismatch"
+          assert 0 < len(raw.encode("utf-8")) <= 48000
+          assert hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16] == os.environ["CANDIDATE_ID"]
           c = json.loads(raw)
-          assert set(c) == {"base", "path", "sha256", "before", "after"}, "Unexpected candidate fields"
-          assert all(isinstance(v, str) for v in c.values()), "Candidate fields must be strings"
-          assert c["base"] == subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(), "Stale source: regenerate against current main"
-          allowed = {
-              "Part 17/app/src/main/java/com/jarvis/assistant/util/MathSolver.kt",
-              "Part 17/app/src/main/java/com/jarvis/assistant/util/MathEngine.kt",
-              "Part 17/app/src/main/java/com/jarvis/assistant/util/MathHistory.kt",
-              "Part 17/app/src/main/java/com/jarvis/assistant/util/CurrencyRepository.kt",
-              "Part 17/app/src/main/java/com/jarvis/assistant/pro/Planner.kt",
-          }
-          assert c["path"] in allowed, "Protected or unsupported source path"
-          p = pathlib.Path(c["path"])
-          assert p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(pathlib.Path.cwd()), "Invalid source file"
-          original = p.read_bytes().decode("utf-8")
-          assert hashlib.sha256(original.encode("utf-8")).hexdigest() == c["sha256"], "Source hash mismatch"
-          before, after = c["before"], c["after"]
-          assert 0 < len(before) <= 16000 and len(after) <= 24000 and before != after, "Invalid replacement"
-          at = original.find(before)
-          assert at >= 0 and original.find(before, at + 1) == -1, "Source must match exactly once"
-          updated = original[:at] + after + original[at + len(before):]
-          assert len(updated.encode("utf-8")) <= 72000, "Source exceeds size limit"
-          p.write_bytes(updated.encode("utf-8"))
-          import re
+          assert set(c) == {"schema", "base", "edits"} and c["schema"] == 2
+          assert c["base"] == subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(), "Stale source"
+          root = "Part 17/app/src/main/java/com/jarvis/assistant/"
+          policy = pathlib.Path(root + "pro/NativeCandidate.kt").read_text()
+          section = policy.split("    val paths = listOf(", 1)[1].split("\n    )", 1)[0]
+          allowed = set(re.findall(r'^\s*"([^"]+)"[,]?\s*$', section, re.M))
+          assert "util/MathSolver.kt" in allowed and "pro/NativeCandidate.kt" not in allowed
+          new_feature = re.compile(r"pro/Feature[A-Z][A-Za-z0-9]{0,40}\.kt")
+          new_test = re.compile(r"test/pro/Feature[A-Z][A-Za-z0-9]{0,40}Test\.kt")
+          assert isinstance(c["edits"], list) and 1 <= len(c["edits"]) <= 4
+          changed = set()
+          for e in c["edits"]:
+              assert set(e) == {"path", "sha256", "before", "after"} and all(isinstance(v, str) for v in e.values())
+              rel = e["path"]
+              can_create = bool(new_feature.fullmatch(rel) or new_test.fullmatch(rel))
+              assert rel in allowed or can_create, "Protected or unsupported source path"
+              full = ("Part 17/app/src/main/" + rel if rel.startswith("res/") else
+                      "Part 17/app/src/test/java/com/jarvis/assistant/" + rel[5:] if rel.startswith("test/") else root + rel)
+              p = pathlib.Path(full)
+              assert full not in changed and not p.is_symlink() and p.resolve().is_relative_to(pathlib.Path.cwd())
+              before, after = e["before"], e["after"]
+              assert len(after) <= 24000
+              if not e["sha256"]:
+                  assert can_create and not p.exists() and not before and p.parent.is_dir(), "Invalid new file"
+                  assert after.startswith(("package com.jarvis.assistant.pro\n", "package com.jarvis.assistant.pro\r\n"))
+                  updated = after
+              else:
+                  assert p.is_file() and 0 < len(before) <= 16000 and before != after
+                  original = p.read_bytes().decode("utf-8")
+                  assert hashlib.sha256(original.encode("utf-8")).hexdigest() == e["sha256"], "Source hash mismatch"
+                  at = original.find(before)
+                  assert at >= 0 and original.find(before, at + 1) == -1, "Source must match exactly once"
+                  updated = original[:at] + after + original[at + len(before):]
+              assert updated.strip() and len(updated.encode("utf-8")) <= 72000
+              p.write_bytes(updated.encode("utf-8"))
+              if not e["sha256"]:
+                  subprocess.run(["git", "add", "-N", "--", full], check=True)
+              changed.add(full)
           g = pathlib.Path("Part 17/app/build.gradle.kts")
           gradle = g.read_bytes().decode("utf-8")
-          code_pattern = r"^([ \t]*versionCode[ \t]*=[ \t]*)([0-9]+)[ \t]*$"
-          name_pattern = r'^([ \t]*versionName[ \t]*=[ \t]*)"([0-9]+)\.([0-9]+)\.([0-9]+)"[ \t]*
-          subprocess.run(["git", "diff", "--check"], check=True)
-          print("Candidate validated; no repository ref changed.")
-          PY
-      - name: Test and compile candidate (no signing or release)
-        working-directory: "Part 17"
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
-
-          codes = list(re.finditer(code_pattern, gradle, re.M))
-          names = list(re.finditer(name_pattern, gradle, re.M))
-          assert len(codes) == len(names) == 1, "Unexpected version format"
-          next_code = int(codes[0][2]) + 1
-          assert 0 < next_code <= 2100000000, "Version code out of range"
-          next_patch = int(names[0][4]) + 1
-          assert next_patch <= 2147483647
-          gradle = re.sub(code_pattern, lambda m: m[1] + str(next_code), gradle, flags=re.M)
-          gradle = re.sub(name_pattern, lambda m: m[1] + '"' + m[2] + "." + m[3] + "." + str(next_patch) + '"', gradle, flags=re.M)
+          cp = r"^([ \t]*versionCode[ \t]*=[ \t]*)([0-9]+)[ \t]*$"
+          np = r'^([ \t]*versionName[ \t]*=[ \t]*)"([0-9]+)\.([0-9]+)\.([0-9]+)"[ \t]*$'
+          codes, names = list(re.finditer(cp, gradle, re.M)), list(re.finditer(np, gradle, re.M))
+          assert len(codes) == len(names) == 1
+          next_code, next_patch = int(codes[0][2])+1, int(names[0][4])+1
+          assert 0 < next_code <= 2100000000 and next_patch <= 2147483647
+          gradle = re.sub(cp, lambda m: m[1]+str(next_code), gradle, flags=re.M)
+          gradle = re.sub(np, lambda m: m[1]+'"'+m[2]+"."+m[3]+"."+str(next_patch)+'"', gradle, flags=re.M)
           g.write_bytes(gradle.encode("utf-8"))
-          assert set(subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines()) == {c["path"], str(g)}, "Unexpected changed files"
-          subprocess.run(["git", "diff", "--check"], check=True)
+          changed.add(str(g))
+          assert set(subprocess.check_output(["git","diff","--name-only"], text=True).splitlines()) == changed
+          subprocess.run(["git","diff","--check"], check=True)
           print("Candidate validated; no repository ref changed.")
           PY
-      - name: Test and compile candidate (no signing or release)
+      - name: Test and compile candidate without signing credentials
         working-directory: "Part 17"
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:lintVitalRelease --no-daemon --stacktrace

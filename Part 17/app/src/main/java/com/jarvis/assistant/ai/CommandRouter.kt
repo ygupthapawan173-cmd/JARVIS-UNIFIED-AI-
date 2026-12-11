@@ -36,6 +36,10 @@ Commands (type them in chat):
 /summarize <web address>
 /pc lock | sleep | mute | volup | voldown | clip
 /plugins              list installed plugins
+/source <file>        open read-only source
+/upgrade <request>    open reviewed native upgrade
+/repair <request>     open reviewed native repair
+/feature <request>    open reviewed native feature builder
 """.trim()
 
     suspend fun run(c: Context, line: String): String {
@@ -60,6 +64,31 @@ Commands (type them in chat):
                 "translate" -> translate(c, arg)
                 "summarize" -> summarize(c, arg)
                 "pc" -> pc(c, arg)
+                "source", "upgrade", "repair", "feature" -> {
+                    if (arg.isBlank() || arg.length > 6000) "Provide a source file or request (1–6000 characters)."
+                    else {
+                        val op = when (cmd) {
+                            "source" -> "read_source"
+                            "upgrade" -> "self_upgrade"
+                            "repair" -> "self_repair"
+                            else -> "add_feature"
+                        }
+                        val keyguard = c.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                        if (keyguard?.isDeviceLocked == true) "Unlock before opening development review."
+                        else {
+                            val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
+                            val intent = android.content.Intent(c, screen)
+                                .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_OPERATION, op)
+                                .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_REQUEST, arg)
+                            val path = if (cmd == "source") com.jarvis.assistant.pro.NativeCandidate.voicePath(arg, true) else null
+                            if (path != null) intent.putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_PATH, path)
+                            val opened = withContext(Dispatchers.Main) {
+                                com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(c, intent)
+                            }
+                            if (opened) "Development review screen requested. No changes applied." else "Open App & Skill Builder; unlock if needed."
+                        }
+                    }
+                }
                 "plugins" -> JvaPlugins.list(c).joinToString("\n") { "- " + it.name + " (" + it.category + ")" }.ifBlank { "No plugins installed." }
                 else -> "Unknown command /$cmd. Type /help."
             }

@@ -1715,7 +1715,7 @@ class JarvisConversationService : Service() {
                             result.put("message", "Unlock the phone before opening the reviewed native development workflow.")
                         } else {
                             val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
-                            val path = native.voicePath(args.optString("path", ""))
+                            val path = native.voicePath(args.optString("path", ""), operation == "read_source")
                             val intent = Intent(this@JarvisConversationService, screen)
                                 .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_OPERATION, operation)
                                 .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_REQUEST, request)
@@ -1727,7 +1727,7 @@ class JarvisConversationService : Service() {
                             result.put("verified", false)
                             result.put("message", if (launched) {
                                 "Native development screen launch requested. " +
-                                    (if (path == null) "Select one supported source file; your spoken request is filled in. " else "Source read or candidate generation can start on the screen. ") +
+                                    (if (path == null) "Suggested source files and your spoken request are filled in; review them. " else "Review the source selection; read-only source may open automatically. ") +
                                     "No source change, test, promotion or release has been verified. Wait for the user's review."
                             } else "Could not confirm the screen launch. Open App & Skill Builder or tap the launch notification if shown.")
                             result.put("system_directive", "Do not click approval buttons, type GitHub tokens, or claim a completed upgrade. Stop automation here; the owner reviews the source or proposal on screen.")

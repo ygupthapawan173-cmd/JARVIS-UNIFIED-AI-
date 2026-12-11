@@ -30,6 +30,27 @@ class NativeCandidateTest {
         assertNull(NativeCandidate.voicePath(""))
     }
 
+    @Test fun expandedPathsAndProtectedCore() {
+        assertEquals("util/WebSearchEngine.kt", NativeCandidate.voicePath("WebSearchEngine.kt"))
+        assertEquals("network/GeminiLiveWebSocket.kt", NativeCandidate.voicePath("GeminiLiveWebSocket.kt", true))
+        assertNull(NativeCandidate.voicePath("GeminiLiveWebSocket.kt"))
+        org.junit.Assert.assertTrue(NativeCandidate.suggestPaths("improve personality").contains("data/CustomPersonas.kt"))
+        org.junit.Assert.assertTrue(NativeCandidate.isEditable("pro/FeatureDemo.kt"))
+        org.junit.Assert.assertTrue(NativeCandidate.isEditable("test/pro/FeatureDemoTest.kt"))
+        org.junit.Assert.assertFalse(NativeCandidate.isEditable("pro/NativeCandidate.kt"))
+        org.junit.Assert.assertFalse(NativeCandidate.isEditable("../FeatureDemo.kt"))
+        org.junit.Assert.assertFalse(NativeCandidate.isEditable("ai/SecureStore.kt"))
+    }
+    @Test fun exactEditAndNewFileRules() {
+        val original = "val n = 1"
+        val e = NativeCandidate.Edit("util/MathSolver.kt", NativeCandidate.sha(original), "n = 1", "n = 2")
+        assertEquals("val n = 2", NativeCandidate.applyEdit(e, original))
+        val fresh = "package com.jarvis.assistant.pro\nclass FeatureDemo"
+        assertEquals(fresh, NativeCandidate.applyEdit(NativeCandidate.Edit("pro/FeatureDemo.kt", "", "", fresh), null))
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.applyEdit(e.copy(path = "pro/NativeCandidate.kt"), original) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.applyEdit(e.copy(sha256 = "bad"), original) }.isFailure)
+    }
+
     @Test fun utf8Hash() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", NativeCandidate.sha("abc"))
     }

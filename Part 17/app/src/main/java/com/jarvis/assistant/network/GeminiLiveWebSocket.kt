@@ -255,7 +255,7 @@ class GeminiLiveWebSocket(
                                     })
                                     put("path", JSONObject().apply {
                                         put("type", "STRING")
-                                        put("description", "Optional supported file: util/MathSolver.kt, util/MathEngine.kt, util/MathHistory.kt, util/CurrencyRepository.kt, pro/Planner.kt. Select only when the user's request clearly identifies the relevant file; otherwise omit.")
+                                        put("description", "Optional exact relative Kotlin or resource file clearly identified by the user. Many reviewed modules are available; protected core files cannot be modified. If uncertain omit path; the app suggests related files for review.")
                                     })
                                 })
                                 put("required", JSONArray().put("operation"))
