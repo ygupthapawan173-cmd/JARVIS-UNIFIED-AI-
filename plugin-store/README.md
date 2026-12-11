@@ -1,5 +1,24 @@
 # JARVIS Plugin Store
 
-Every file in this folder shows up in the app: **Settings > Plugins > Plugin Store**. Tap **Install** (one tap). Add your own `.jva`
-(or OpenAPI / tool JSON / `.html` / `.py` / `.md`) files here, commit and push: they appear in the store automatically.
-Format: see `Part 14/plugins/README.md`.
+Open Settings > Plugins > Plugin Store > Refresh. Review permissions before installing. Restart the Live session to load new tool declarations.
+
+## Skill discovery catalog
+
+This catalog is a snapshot; the live GitHub tree and Plugin Store UI are authoritative for availability. Update the catalog when publishing new skills.
+
+- `air_hockey.jva` — Air Hockey (games): Real-physics air hockey against an AI (3 levels), first to 7.
+- `bug_hunter.jva` — Bug Hunter (coding): Systematic debugging mode.
+- `carrom_pro.jva` — Carrom Pro (games): Real-physics carrom against Jarvis: elastic collisions, fricti
+- `daily_planner.jva` — Daily Planner (tools): Plans your day from your tasks.
+- `game_2048.jva` — 2048 (games): Swipe to merge tiles (offline).
+- `jarvis_feature_discovery.jva` — JARVIS Feature Discovery & Loader (coding): Discover new and existing features in the official JARVIS Plug
+- `jarvis_source_reader.jva` — JARVIS Source Code Reader (coding): Read-only public JARVIS repository source inspection by path o
+- `memory_match.jva` — Memory Match (games): Find the 8 animal pairs (offline).
+- `pool_clear.jva` — Pool: Clear the Table (games): Real-physics pool with aim guide: pot all 15 balls in the fewe
+- `pro_coder.jva` — Pro Coder (coding): High-level coding mode: architecture first, complete runnable 
+- `screen_game_buddy.jva` — Screen Game Buddy (games): Play carrom, chess, ludo or any game with Jarvis while sharing
+- `snake_game.jva` — Snake (games): Smooth snake with best score and 3 speeds.
+- `study_buddy.jva` — Study Buddy (tools): Explains topics simply and quizzes you.
+- `tic_tac_toe.jva` — Tic Tac Toe (games): Play against an unbeatable minimax Jarvis (or an easy one).
+
+New native Android features require the reviewed candidate and signed APK update workflow. Plugin installation alone does not change native code.
