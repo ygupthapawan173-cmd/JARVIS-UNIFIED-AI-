@@ -20,7 +20,13 @@ class NativeCandidateTest {
         assertNull(NativeCandidate.voicePath(manifest))
         org.junit.Assert.assertFalse(NativeCandidate.isEditable("repo/" + manifest))
         org.junit.Assert.assertFalse(NativeCandidate.isEditable("repo/.github/workflows/build-apk.yml"))
-        assertEquals(emptyList<String>(), NativeCandidate.referenceSelection(listOf("repo/" + manifest)))
+        assertEquals(listOf("repo/" + manifest), NativeCandidate.referenceSelection(listOf("repo/" + manifest)))
+        assertEquals(emptyList<String>(), NativeCandidate.referenceSelection(listOf("repo/../secret.kt", "repo/local.properties")))
+        assertEquals("util/ThemeManager.kt", NativeCandidate.voicePath("Part 17/app/src/main/java/com/jarvis/assistant/util/ThemeManager.kt"))
+        org.junit.Assert.assertTrue(NativeCandidate.isEditable("data/model/ConversationState.kt"))
+        org.junit.Assert.assertFalse(NativeCandidate.isEditable("repo/" + manifest))
+        assertEquals(8, NativeCandidate.MAX_FILES)
+        assertEquals(60_000, NativeCandidate.MAX_CANDIDATE_BYTES)
     }
 
     @Test fun editableAndReferenceSelectionRemainSeparate() {

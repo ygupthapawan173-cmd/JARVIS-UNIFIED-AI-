@@ -21,6 +21,8 @@ internal object NativeCandidate {
     private const val ROOT = "Part 17/app/src/main/java/com/jarvis/assistant/"
     private const val API = "https://api.github.com/repos/$REPO"
     const val CHECKS_URL = "https://github.com/$REPO/actions/workflows/candidate-check.yml"
+    internal const val MAX_FILES = 8
+    internal const val MAX_CANDIDATE_BYTES = 60_000
 
     // Separate Keystore-backed vault. SecurityActivity excludes jarvis_secure* from backups.
     private var automationVault: SharedPreferences? = null
@@ -72,6 +74,8 @@ internal object NativeCandidate {
     // Critical runtime, credential, security and promotion code is not editable.
     val paths = listOf(
         "util/MathSolver.kt",
+        "util/ThemeManager.kt",
+        "data/model/ConversationState.kt",
         "util/MathEngine.kt",
         "util/MathHistory.kt",
         "util/CurrencyRepository.kt",
@@ -171,7 +175,10 @@ internal object NativeCandidate {
     internal fun editableSelection(selection: List<String>): List<String> =
         selection.distinct().filter(::isEditable)
     internal fun referenceSelection(selection: List<String>): List<String> =
-        selection.distinct().filter { it in readPaths && !isEditable(it) }.take(3)
+        selection.distinct().filter { path ->
+            !isEditable(path) && (path in readPaths ||
+                (path.startsWith("repo/") && publicSourcePath(path) != null))
+        }.take(MAX_FILES - 1)
     internal fun repoPath(path: String): String = when {
         path.startsWith("res/") -> "Part 17/app/src/main/" + path
         path.startsWith("test/") -> "Part 17/app/src/test/java/com/jarvis/assistant/" + path.removePrefix("test/")
@@ -196,12 +203,13 @@ internal object NativeCandidate {
         val available = if (readOnly) readPaths else paths
         return available.singleOrNull { it.equals(target, true) || it.substringAfterLast('/').equals(target, true) }
             ?: target.takeIf { !readOnly && isEditable(it) }
-            ?: if (readOnly) publicSourcePath(target)?.let { "repo/" + it } else null
+            ?: (if (!readOnly) paths.singleOrNull { repoPath(it) == target.removePrefix("repo/") } else null)
+            ?: (if (readOnly) publicSourcePath(target)?.let { "repo/" + it } else null)
     }
     fun suggestPaths(request: String): List<String> {
         val q = request.lowercase(java.util.Locale.ROOT)
         val exact = paths.filter { q.contains(it.lowercase(java.util.Locale.ROOT)) || q.contains(it.substringAfterLast('/').lowercase(java.util.Locale.ROOT)) }
-        if (exact.isNotEmpty()) return exact.take(4)
+        if (exact.isNotEmpty()) return exact.take(MAX_FILES)
         val groups = listOf(
             listOf("theme", "swatch", "accent color", "థీమ్") to listOf("ui/settings/ThemeSelectionBottomSheet.kt", "res/layout/bottom_sheet_theme_selection.xml", "res/values/colors.xml"),
             listOf("emotion", "personality", "romantic", "feelings", "భావోద్వేగ", "పర్సనాలిటీ") to listOf("data/CustomPersonas.kt", "ui/part12/CustomPersonaActivity.kt", "ui/settings/PersonaActivity.kt"),
@@ -217,7 +225,7 @@ internal object NativeCandidate {
             listOf("currency", "కరెన్సీ") to listOf("util/CurrencyRepository.kt", "ui/currency/CurrencyActivity.kt"),
             listOf("planner", "schedule", "routine", "షెడ్యూల్") to listOf("pro/Planner.kt", "ui/part12/ScheduledTasksActivity.kt", "ui/part12/RoutinesActivity.kt")
         )
-        return groups.filter { group -> group.first.any { q.contains(it) } }.flatMap { it.second }.distinct().take(4)
+        return groups.filter { group -> group.first.any { q.contains(it) } }.flatMap { it.second }.distinct().take(MAX_FILES)
     }
     data class SourceSnapshot(val base: String, val path: String, val text: String)
     private fun mainHead(): String = JSONObject(get("$API/git/ref/heads/main", 64_000)).getJSONObject("object").getString("sha")
@@ -235,15 +243,20 @@ internal object NativeCandidate {
             body.string()
         }
     }
-    suspend fun readSource(path: String): SourceSnapshot = withContext(Dispatchers.IO) {
-        val resolved = if (path.startsWith("repo/")) {
-            publicSourcePath(path) ?: error("Invalid public source path")
-        } else {
-            require(path in readPaths || isEditable(path)) { "Unsupported source path" }
-            repoPath(path)
-        }
+    suspend fun readSource(path: String): SourceSnapshot = readSources(listOf(path)).single()
+
+    suspend fun readSources(paths: List<String>): List<SourceSnapshot> = withContext(Dispatchers.IO) {
+        require(paths.size in 1..MAX_FILES && paths.distinct().size == paths.size)
         val base = mainHead()
-        SourceSnapshot(base, resolved, sourceAt(base, path) ?: error("Source file not found"))
+        paths.map { path ->
+            val resolved = if (path.startsWith("repo/")) {
+                publicSourcePath(path) ?: error("Invalid public source path")
+            } else {
+                require(path in readPaths || isEditable(path)) { "Unsupported source path" }
+                repoPath(path)
+            }
+            SourceSnapshot(base, resolved, sourceAt(base, path) ?: error("Source file not found: $path"))
+        }
     }
 
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
@@ -269,9 +282,9 @@ internal object NativeCandidate {
         return updated
     }
     internal fun validateDraft(draft: Draft) {
-        require(Regex("[0-9a-f]{40}").matches(draft.base) && draft.edits.size in 1..4)
+        require(Regex("[0-9a-f]{40}").matches(draft.base) && draft.edits.size in 1..MAX_FILES)
         require(draft.targets.distinct().size == draft.edits.size && draft.targets.all(::isEditable))
-        require(draft.json.toByteArray(Charsets.UTF_8).size <= 48_000 && sha(draft.json).take(16) == draft.id)
+        require(draft.json.toByteArray(Charsets.UTF_8).size <= MAX_CANDIDATE_BYTES && sha(draft.json).take(16) == draft.id)
         val c = JSONObject(draft.json)
         require(c.keys().asSequence().toSet() == setOf("schema", "base", "edits") && c.getInt("schema") == 2 && c.getString("base") == draft.base)
         val edits = c.getJSONArray("edits")
@@ -320,7 +333,7 @@ internal object NativeCandidate {
 
     suspend fun generate(context: Context, targets: List<String>, request: String, failed: Draft? = null,
         diagnostics: String = "", reviewRejected: Draft? = null, referencePaths: List<String> = emptyList()): Draft = withContext(Dispatchers.IO) {
-        require(targets.size in 1..4 && targets.distinct().size == targets.size && targets.all(::isEditable)) { "Select one to four supported files" }
+        require(targets.size in 1..MAX_FILES && targets.distinct().size == targets.size && targets.all(::isEditable)) { "Select one to eight supported files" }
         require(request.isNotBlank() && request.length <= 6000) { "Request must be 1–6000 characters" }
         val base = mainHead()
         require(failed == null || reviewRejected == null) { "Choose one repair source." }
@@ -350,7 +363,7 @@ internal object NativeCandidate {
                 if (source.length > 8000) "\n[Excerpt only; remaining source not included]" else ""
         }
         val buildConfig = get("https://raw.githubusercontent.com/$REPO/$base/Part%2017/app/build.gradle.kts", 64_000)
-        val system = "Return ONLY JSON {edits:[{path,before,after}]}. Edit only supplied writable target files, at most four. Never edit a read-only reference. " +
+        val system = "Return ONLY JSON {edits:[{path,before,after}]}. Edit only supplied writable target files, at most eight. Never edit a read-only reference. " +
             "For existing files before must be one exact unique nonempty substring and after its replacement. For a new file use empty before and full Kotlin source in after, package com.jarvis.assistant.pro. " +
             "Preserve unrelated behavior, package and signatures; include useful tests when a new test file was selected. Keep existing tests intact. " +
             "Use only APIs and dependencies actually available in the supplied build configuration. This app uses XML and ViewBinding, not Compose. Do not invent Mockito or Compose dependencies. " +

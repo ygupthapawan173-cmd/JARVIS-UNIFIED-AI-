@@ -132,7 +132,7 @@ class PluginBuilderActivity : AppCompatActivity() {
     private fun addNativeCandidateCard(col: LinearLayout, allowAutoStart: Boolean) {
         val card = UiKit.card(this)
         card.addView(UiKit.label(this, "Source Read / Self-Upgrade / Self-Repair / Add Feature", 16f, bold = true))
-        card.addView(UiKit.label(this, "Voice-first native development (up to four supported files). Save a repository-scoped GitHub token once to prepare voice requests automatically and test approved candidates. Only opted-in decorative palette updates can publish automatically; other changes require confirmation. Public selected source and your request go to the configured coding provider; never include secrets.", 12f, muted = true))
+        card.addView(UiKit.label(this, "Voice-first native development (up to eight supported files). Save a repository-scoped GitHub token once to prepare voice requests automatically and test approved candidates. Only opted-in decorative palette updates can publish automatically; other changes require confirmation. Public selected source and your request go to the configured coding provider; never include secrets.", 12f, muted = true))
         val tokenStatus = UiKit.label(this, "", 12f, muted = true)
         fun updateTokenStatus() {
             tokenStatus.text = if (NativeCandidate.savedAutomationToken(this) != null)
@@ -213,17 +213,17 @@ class PluginBuilderActivity : AppCompatActivity() {
         }.ifBlank { "No files selected" } }
         showTargets()
         card.addView(targetLabel)
-        card.addView(UiKit.button(this, "Choose source files (1–4)") {
+        card.addView(UiKit.button(this, "Choose source files (1–8)") {
             if (busy) return@button
-            val options = NativeCandidate.readPaths.toTypedArray()
+            val options = (NativeCandidate.readPaths + chosen).distinct().toTypedArray()
             val labels = options.map { path -> (if (NativeCandidate.isEditable(path)) "[Edit] " else "[Reference only] ") + path }.toTypedArray()
             val selection = chosen.toMutableSet()
             androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Select editable targets and optional read-only references")
                 .setMultiChoiceItems(labels, BooleanArray(options.size) { options[it] in selection }) { _, which, checked ->
                     if (checked) selection.add(options[which]) else selection.remove(options[which])
                 }.setPositiveButton("Use selection") { _, _ ->
-                    if (selection.size in 1..4) { chosen.clear(); chosen.addAll(selection); showTargets() }
-                    else android.widget.Toast.makeText(this, "Choose one to four files", android.widget.Toast.LENGTH_SHORT).show()
+                    if (selection.size in 1..NativeCandidate.MAX_FILES) { chosen.clear(); chosen.addAll(selection); showTargets() }
+                    else android.widget.Toast.makeText(this, "Choose one to eight files", android.widget.Toast.LENGTH_SHORT).show()
                 }.setNegativeButton("Cancel", null).show()
         })
         val task = UiKit.input(this, "Upgrade, repair or feature request", voiceRequest).apply { setSingleLine(false); minLines = 3 }
@@ -239,9 +239,9 @@ class PluginBuilderActivity : AppCompatActivity() {
         card.addView(UiKit.button(this, "Include new feature or test file") {
             if (busy) return@button
             val path = newFile.text.toString().trim()
-            if (NativeCandidate.isEditable(path) && path !in NativeCandidate.paths && chosen.size < 4) {
+            if (NativeCandidate.isEditable(path) && path !in NativeCandidate.paths && chosen.size < NativeCandidate.MAX_FILES) {
                 chosen.add(path); showTargets(); newFile.text.clear()
-            } else android.widget.Toast.makeText(this, "Use a supported new feature/test path and at most four files", android.widget.Toast.LENGTH_SHORT).show()
+            } else android.widget.Toast.makeText(this, "Use a supported new feature/test path and at most eight files", android.widget.Toast.LENGTH_SHORT).show()
         })
         if (voiceOperation != null) {
             val hint = if (voicePath == null) "Voice request received. Saved GitHub key enables automatic candidate preparation for supported targets; otherwise use Generate native candidate."
@@ -414,7 +414,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             result.text = "Reading current source…"
             lifecycleScope.launch {
                 try {
-                    val snapshots = selected.map { NativeCandidate.readSource(it) }
+                    val snapshots = NativeCandidate.readSources(selected)
                     require(snapshots.map { it.base }.distinct().size == 1) { "Main changed during read; retry" }
                     val preview = android.widget.ScrollView(this@PluginBuilderActivity)
                     preview.addView(UiKit.label(this@PluginBuilderActivity,
@@ -431,6 +431,17 @@ class PluginBuilderActivity : AppCompatActivity() {
         card.addView(UiKit.button(this, "Read current source") { readCurrentSource() })
         val publicPath = UiKit.input(this, "Exact repository source path (e.g. Part 17/app/src/main/AndroidManifest.xml)")
         card.addView(publicPath)
+        card.addView(UiKit.button(this, "Include exact public file as review reference") {
+            if (busy) return@button
+            val path = NativeCandidate.publicSourcePath(publicPath.text.toString())
+            if (path == null || chosen.size >= NativeCandidate.MAX_FILES) {
+                result.text = "Enter a valid public source path and select at most eight files."
+                return@button
+            }
+            chosen.add("repo/" + path)
+            showTargets()
+            result.text = "Read-only reference selected; the coding provider receives a bounded excerpt during review generation."
+        })
         card.addView(UiKit.button(this, "Read public repository file") {
             if (busy) return@button
             val path = NativeCandidate.publicSourcePath(publicPath.text.toString())
