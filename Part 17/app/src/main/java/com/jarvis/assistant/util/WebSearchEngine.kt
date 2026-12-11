@@ -116,6 +116,7 @@ object WebSearchEngine {
                 if (sources.size >= 6) break
             }
         }
+        if (sources.isEmpty()) return SearchResult("", emptyList(), "No grounded sources returned.", "Missing citations")
         return SearchResult(answer, sources)
     }
 

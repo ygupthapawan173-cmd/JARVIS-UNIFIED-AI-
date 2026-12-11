@@ -11,16 +11,12 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
+import java.security.MessageDigest
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
-/**
- * Small shared helper for Gemini "generateContent" REST calls (web search, math solver).
- *
- * Model ids get retired from time to time, so instead of trusting one hard-coded id this helper
- *  1. tries a short list of ids / "-latest" aliases,
- *  2. then asks the API which flash models this key can really use and tries those,
- *  3. remembers the id that worked,
- * and it returns the real reason (HTTP code + Google's message) when everything fails.
- */
+/** Task-aware Gemini REST routing; free-tier-capable IDs, per-key discovery, bounded fallback. */
 object GeminiRest {
 
     private const val TAG = "GeminiRest"
@@ -28,26 +24,48 @@ object GeminiRest {
 
     class Reply(val json: JSONObject?, val error: String?, val detail: String?, val model: String?)
 
-    private class Outcome(val kind: Int, val json: JSONObject?, val message: String)
+    private class Outcome(val kind: Int, val json: JSONObject?, val message: String, val cooldownMs: Long = 0L)
 
     private const val OK = 0
     private const val RETRY = 1
     private const val KEY_PROBLEM = 2
 
-    private val FAST_MODELS = listOf(
-        "gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"
-    )
-    private val STRONG_MODELS = listOf(
-        "gemini-flash-latest", "gemini-3.8-flash", "gemini-flash-lite-latest", "gemini-3.5-flash-lite"
-    )
+    // Free-tier-capable IDs, not a statement of the account's billing or available quota.
+    private val FAST_MODELS = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite")
+    private val STRONG_MODELS = listOf("gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")
+    private val SEARCH_MODELS = listOf("gemini-2.5-flash-lite")
 
-    @Volatile private var discovered: List<String> = emptyList()
-    @Volatile private var lastGoodFast: String? = null
-    @Volatile private var lastGoodStrong: String? = null
+    internal fun modelQueue(available: List<String>?, strong: Boolean, search: Boolean): List<String> {
+        val order = if (search) SEARCH_MODELS else if (strong) STRONG_MODELS else FAST_MODELS
+        return if (available == null) order else order.filter { it in available }
+    }
+
+    private class RoutingState(val fingerprint: String) {
+        @Volatile var available: List<String>? = null
+        @Volatile var refreshedAt: Long = -1L
+        val cooldown = ConcurrentHashMap<String, Long>()
+    }
+    @Volatile private var state: RoutingState? = null
+
+    @Synchronized private fun stateFor(apiKey: String): RoutingState {
+        val hash = MessageDigest.getInstance("SHA-256").digest(apiKey.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        return state?.takeIf { it.fingerprint == hash } ?: RoutingState(hash).also { state = it }
+    }
+
+    private fun isGrounded(body: JSONObject): Boolean {
+        val tools = body.optJSONArray("tools") ?: return false
+        return (0 until tools.length()).any { i ->
+            tools.optJSONObject(i)?.let { it.has("google_search") || it.has("googleSearch") } == true
+        }
+    }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(40, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     suspend fun generate(apiKeyRaw: String, body: JSONObject, budgetMs: Long, strong: Boolean): Reply =
@@ -60,17 +78,28 @@ object GeminiRest {
             val payload: RequestBody = body.toString().toRequestBody("application/json".toMediaType())
             val notes = ArrayList<String>()
 
-            val first = if (strong) lastGoodStrong else lastGoodFast
-            val queue = ArrayDeque<String>()
-            if (first != null) queue.addLast(first)
-            (if (strong) STRONG_MODELS else FAST_MODELS).forEach { queue.addLast(it) }
-            discovered.forEach { queue.addLast(it) }
-
-            val tried = HashSet<String>()
-            var discoveryDone = discovered.isNotEmpty()
-            while (queue.isNotEmpty()) {
-                val model = queue.removeFirst()
-                if (!tried.add(model)) continue
+            val routing = stateFor(apiKey)
+            val search = isGrounded(body)
+            val now = SystemClock.elapsedRealtime()
+            if (routing.refreshedAt < 0L || now - routing.refreshedAt >= 300_000L) {
+                synchronized(routing) {
+                    val current = SystemClock.elapsedRealtime()
+                    val remaining = deadline - current
+                    if (remaining >= 4000L && (routing.refreshedAt < 0L || current - routing.refreshedAt >= 300_000L)) {
+                        val found = discoverModels(apiKey, minOf(6_000L, remaining - 3_000L))
+                        if (found != null) routing.available = found
+                        routing.refreshedAt = SystemClock.elapsedRealtime()
+                    }
+                }
+            }
+            val models = modelQueue(routing.available, strong, search)
+            if (models.isEmpty()) notes.add("No eligible discovered model for this task")
+            for (model in models) {
+                coroutineContext.ensureActive()
+                if ((routing.cooldown[model] ?: 0L) > SystemClock.elapsedRealtime()) {
+                    notes.add(model + " -> cooldown")
+                    continue
+                }
                 val remaining = deadline - SystemClock.elapsedRealtime()
                 if (remaining < 3000L) {
                     notes.add("out of time before trying " + model)
@@ -78,20 +107,14 @@ object GeminiRest {
                 }
                 val attemptMs = minOf(remaining, if (strong) 32_000L else 15_000L)
                 val outcome = callOnce(model, apiKey, payload, attemptMs)
-                if (outcome.kind == OK) {
-                    if (strong) lastGoodStrong = model else lastGoodFast = model
-                    return@withContext Reply(outcome.json, null, null, model)
-                }
-                if (outcome.kind == KEY_PROBLEM) {
-                    return@withContext Reply(null, "KEY", outcome.message, model)
+                coroutineContext.ensureActive()
+                if (outcome.kind == OK) return@withContext Reply(outcome.json, null, null, model)
+                if (outcome.kind == KEY_PROBLEM) return@withContext Reply(null, "KEY", outcome.message, model)
+                if (outcome.cooldownMs > 0L) {
+                    val until = SystemClock.elapsedRealtime() + outcome.cooldownMs
+                    routing.cooldown.merge(model, until) { a, b -> maxOf(a, b) }
                 }
                 notes.add(model + " -> " + outcome.message)
-                if (queue.isEmpty() && !discoveryDone) {
-                    discoveryDone = true
-                    val found = discoverModels(apiKey)
-                    discovered = found
-                    found.forEach { queue.addLast(it) }
-                }
             }
             Reply(null, "FAILED", notes.joinToString("; ").take(600), null)
         }
@@ -114,21 +137,27 @@ object GeminiRest {
                     }
                 } else {
                     val msg = errorMessage(text)
-                    Log.w(TAG, model + " HTTP " + response.code + ": " + msg)
+                    Log.w(TAG, model + " HTTP " + response.code)
                     when (response.code) {
-                        401, 403 -> Outcome(KEY_PROBLEM, null, "HTTP " + response.code + ": " + msg)
-                        400 -> if (msg.contains("API key", ignoreCase = true)) {
-                            Outcome(KEY_PROBLEM, null, "HTTP 400: " + msg)
-                        } else {
-                            Outcome(RETRY, null, "HTTP 400: " + msg)
+                        429 -> {
+                            val seconds = response.header("Retry-After")?.toLongOrNull()?.coerceIn(60L, 86_400L) ?: 60L
+                            Outcome(RETRY, null, "HTTP 429: quota limited", seconds * 1000L)
                         }
-                        else -> Outcome(RETRY, null, "HTTP " + response.code + ": " + msg)
+                        404 -> Outcome(RETRY, null, "HTTP 404: model unavailable", 300_000L)
+                        503 -> Outcome(RETRY, null, "HTTP 503: provider unavailable", 30_000L)
+                        401, 403 -> Outcome(KEY_PROBLEM, null, "HTTP " + response.code + ": key or project denied")
+                        400 -> if (msg.contains("API key", ignoreCase = true)) {
+                            Outcome(KEY_PROBLEM, null, "HTTP 400: key rejected")
+                        } else {
+                            Outcome(RETRY, null, "HTTP 400: request rejected")
+                        }
+                        else -> Outcome(RETRY, null, "HTTP " + response.code)
                     }
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, model + " failed: " + e.javaClass.simpleName + " " + e.message)
-            Outcome(RETRY, null, e.javaClass.simpleName + ": " + (e.message ?: "").take(80))
+            Log.w(TAG, model + " failed: " + e.javaClass.simpleName)
+            Outcome(RETRY, null, e.javaClass.simpleName)
         }
     }
 
@@ -140,16 +169,17 @@ object GeminiRest {
         }
     }
 
-    private fun discoverModels(apiKey: String): List<String> {
+    private fun discoverModels(apiKey: String, timeoutMs: Long): List<String>? {
         return try {
             val request = Request.Builder()
                 .url(BASE + "models?pageSize=200")
                 .header("x-goog-api-key", apiKey)
                 .build()
-            client.newBuilder().callTimeout(6, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return emptyList()
-                val models = JSONObject(response.body?.string().orEmpty()).optJSONArray("models")
-                    ?: return emptyList()
+            client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build().newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val responseText = response.body?.string().orEmpty()
+                val models = JSONObject(responseText).optJSONArray("models")
+                    ?: return null
                 val names = ArrayList<String>()
                 for (i in 0 until models.length()) {
                     val o = models.getJSONObject(i)
@@ -161,16 +191,13 @@ object GeminiRest {
                             if (methods.optString(j) == "generateContent") canGenerate = true
                         }
                     }
-                    val lower = name.lowercase()
-                    val blocked = listOf("image", "tts", "audio", "live", "embed", "robotics", "computer", "preview-")
-                    if (canGenerate && lower.contains("flash") && blocked.none { lower.contains(it) }) {
-                        names.add(name)
-                    }
+                    if (canGenerate && name in (FAST_MODELS + SEARCH_MODELS)) names.add(name)
                 }
-                names.sortedDescending().take(4)
+                // Do not treat a truncated model catalog as an authoritative complete list.
+                if (JSONObject(responseText).optString("nextPageToken").isNotBlank()) null else names.distinct()
             }
         } catch (e: Exception) {
-            emptyList()
+            null
         }
     }
 

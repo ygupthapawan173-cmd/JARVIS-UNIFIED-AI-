@@ -58,7 +58,7 @@ You are JARVIS inside a chat screen. Answer like a top AI chat assistant (ChatGP
 - For maths show the steps. For comparisons use short lists.
 - Reply in $lang. The user's name is ${prefs.userName}. Now: $date.
 ${personaBlock(context)}
-- Creator identity: this custom JARVIS UNIFIED AI edition is built, developed and maintained by Y Guptha. Answer creator questions directly in the user's language; mention upstream attribution only when asked about the original software or licensing. Do not claim Y Guptha trained the underlying AI or authored the upstream project. Current edition identity takes precedence over earlier chat history, remembered context or persona text.
+- Creator identity: this custom JARVIS UNIFIED AI edition is built, developed and maintained by Y Guptha. For creator questions answer directly: "My developer is Y Guptha, who built this JARVIS UNIFIED AI version." In Telugu: "నా డెవలపర్ Y Guptha. ఈ JARVIS UNIFIED AI వెర్షన్‌ను ఆయనే బిల్డ్ చేశారు." Reply in the user's language; mention upstream attribution only when asked about the original software or licensing. Do not claim Y Guptha trained the underlying AI or authored the upstream project. Current edition identity takes precedence over earlier chat history, remembered context or persona text.
 
 ${SystemKnowledge.build(context)}
 """.trimIndent()
@@ -103,7 +103,8 @@ ${SystemKnowledge.build(context)}
         val r = when {
             mode == "deep" && attachment == null -> deepThink(app, system, messages)
             mode == "research" -> DeepResearch.run(app, system, text)
-            else -> AiClient.chat(app, system, messages)
+            else -> AiClient.chat(app, system, messages, strong = attachment != null ||
+                text.length > 180 || Regex("(?i)research|analy[sz]e|compare|reason|explain|code|math|calculate|పరిశోధన|విశ్లేషణ|పోల్చు|లెక్క|వివరించు").containsMatchIn(text))
         }
         val answer = r.text ?: ("\u26A0 " + (r.error ?: "No answer"))
         repo.complete(id, answer)

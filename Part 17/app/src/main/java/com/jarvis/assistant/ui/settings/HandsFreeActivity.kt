@@ -53,20 +53,8 @@ class HandsFreeActivity : AppCompatActivity() {
             startActivity(Intent(this, ApiConnectionActivity::class.java))
         }
 
-        binding.btnHandsFreeOfficialTelegram.setOnClickListener {
-            openUrl("https://t.me/jarvis52360")
-        }
-
-        binding.btnHandsFreeDiscussion.setOnClickListener {
-            openUrl("https://t.me/jarvis_discussion00")
-        }
-
-        binding.btnHandsFreeInstagram.setOnClickListener {
-            openUrl("https://www.instagram.com/dev.tajim")
-        }
-
         binding.tvFooterHandsFree.setOnClickListener {
-            openUrl("https://t.me/jarvis52360")
+            openUrl("https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-")
         }
     }
 
