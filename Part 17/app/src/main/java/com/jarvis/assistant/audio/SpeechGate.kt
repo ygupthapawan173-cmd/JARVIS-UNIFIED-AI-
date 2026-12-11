@@ -85,3 +85,41 @@ object SpeechGate {
         return if (bestLag > 0 && best / zero > 0.5) RATE.toDouble() / bestLag else 0.0
     }
 }
+
+/**
+ * Conservative loudspeaker near-end speech gate. Only used with active platform AEC.
+ * A sustained voice-like signal above the noise and playback reference is required.
+ * This is a heuristic, not speaker identification or a guarantee of echo rejection.
+ */
+internal class SpeakerBargeInGate {
+    private val frames = java.util.ArrayDeque<ByteArray>()
+    private var bytes = 0
+
+    fun reset() {
+        frames.clear()
+        bytes = 0
+    }
+
+    fun offer(
+        pcm: ByteArray,
+        frequency: AudioFrequencyData,
+        noiseFloor: Float,
+        playbackLevel: Float,
+        echoCancellationActive: Boolean
+    ): List<ByteArray>? {
+        val threshold = maxOf(0.12f, noiseFloor.coerceIn(0.015f, 0.10f) * 3f,
+            playbackLevel.coerceIn(0f, 1f) * 0.65f + 0.08f)
+        val voiced = pcm.isNotEmpty() && pcm.size <= 640 && pcm.size % 2 == 0 &&
+            frequency.amplitude > threshold && frequency.pitchHz in 80f..1200f &&
+            frequency.bass >= frequency.high * 0.55f
+        if (!echoCancellationActive || !voiced) {
+            reset()
+            return null
+        }
+        frames.addLast(pcm.copyOf())
+        bytes += pcm.size
+        // 160 ms of 16 kHz PCM; keep only the accepted onset, never playback-only history.
+        if (bytes < 5120) return null
+        return frames.toList().also { reset() }
+    }
+}

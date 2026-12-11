@@ -254,7 +254,13 @@ class JarvisConversationService : Service() {
     private val currentTurnAssistantText = StringBuilder()
     private val currentTurnUserText = StringBuilder()
     private var lastUserSpeechDetectedTime = 0L
-    private var lastPlaybackEndTime = 0L
+    @Volatile private var lastPlaybackEndTime = 0L
+    private val speakerBargeInGate = com.jarvis.assistant.audio.SpeakerBargeInGate()
+    @Volatile private var playbackReferenceLevel = 0f
+    @Volatile private var modelOutputInProgress = false
+    @Volatile private var speakerBargeInPending = false
+    @Volatile private var speakerBargeInDeadline = 0L
+    @Volatile private var speakerBargeInCapture = false
     private var hasSpeechInCurrentUtterance = false
     private var hasSignalledUtteranceEnd = false
     private var consecutiveVoicedFrames = 0
@@ -754,6 +760,11 @@ class JarvisConversationService : Service() {
 
         _liveError.value = null
 
+        speakerBargeInGate.reset()
+        playbackReferenceLevel = 0f
+        modelOutputInProgress = false
+        speakerBargeInPending = false
+        speakerBargeInCapture = false
         _isSessionOn.value = true
         _isStandby.value = false
         lastResponseTimedOut = false
@@ -784,6 +795,7 @@ class JarvisConversationService : Service() {
                 }
             },
             onPlaybackAmplitude = { amp ->
+                playbackReferenceLevel = amp
                 if (_conversationState.value == ConversationState.SPEAKING) {
                     _audioLevel.value = amp
                     _audioFrequency.value = com.jarvis.assistant.audio.AudioFrequencyData(
@@ -845,6 +857,13 @@ class JarvisConversationService : Service() {
                         private var audioChunksReceivedInTurn = 0
 
                         override fun onAudioDataReceived(pcmData: ByteArray) {
+                            if (speakerBargeInPending) {
+                                if (android.os.SystemClock.elapsedRealtime() < speakerBargeInDeadline) return
+                                // No boundary arrived. Recover rather than suppress all future answers.
+                                speakerBargeInPending = false
+                            }
+                            speakerBargeInCapture = false
+                            modelOutputInProgress = true
                             thinkingTimeoutJob?.cancel()
                             thinkingTimeoutJob = null
                             lastResponseTimedOut = false
@@ -879,7 +898,8 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onAssistantTextReceived(textChunk: String) {
-                            if (textChunk.isEmpty()) return
+                            if (textChunk.isEmpty() || speakerBargeInPending) return
+                            modelOutputInProgress = true
                             thinkingTimeoutJob?.cancel()
                             thinkingTimeoutJob = null
                             lastResponseTimedOut = false
@@ -982,6 +1002,13 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onInterrupted() {
+                            modelOutputInProgress = false
+                            if (speakerBargeInPending) {
+                                // This acknowledges the old answer; preserve the new utterance/onset.
+                                speakerBargeInPending = false
+                                suppressAudioUntilTurnComplete = false
+                                return
+                            }
                             val hasHeadset = headsetAudioRouter?.isHeadsetConnected() == true
                             Log.w("JarvisService", "onInterrupted received from server (hasHeadset=$hasHeadset, state=${_conversationState.value})")
                             val userTurnInProgress = hasSpeechInCurrentUtterance || currentTurnUserText.isNotBlank()
@@ -1028,6 +1055,13 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onTurnCompleted() {
+                            modelOutputInProgress = false
+                            if (speakerBargeInPending || speakerBargeInCapture) {
+                                speakerBargeInPending = false
+                                suppressAudioUntilTurnComplete = false
+                                audioChunksReceivedInTurn = 0
+                                return
+                            }
                             autoResumeAwaitingResponse = false
                             thinkingTimeoutJob?.cancel()
                             thinkingTimeoutJob = null
@@ -1343,7 +1377,8 @@ class JarvisConversationService : Service() {
                 // Acoustic Echo Decay Protection (AEDP):
                 // For 150ms after speaker audio stops, discard mic chunks so room reverberation
                 // does not bounce into Gemini Live and cause false self-interruption.
-                if (now - lastPlaybackEndTime < 150L) {
+                if (!speakerBargeInCapture && now - lastPlaybackEndTime < 150L) {
+                    speakerBargeInGate.reset()
                     consecutiveVoicedFrames = 0
                     return@AudioRecorder
                 }
@@ -1354,11 +1389,10 @@ class JarvisConversationService : Service() {
 
                 if (isSpeakerActive) {
                     val hasHeadset = headsetAudioRouter?.isHeadsetConnected() == true
-                    // Only allow voice barge-in if headphones/headset are connected AND assistant is already speaking!
-                    // Over the phone loudspeaker, acoustic leakage from speaker into microphone
-                    // hits amplitudes of 0.8-1.0, which causes false self-interruption ("talks in middle and cuts off").
-                    // Over loudspeaker, users tap mic/orb to interrupt, as prompted on screen.
+                    // Preserve the headset path; loudspeaker requires active AEC and a sustained
+                    // near-end speech candidate rather than blindly forwarding playback echo.
                     if (hasHeadset) {
+                        speakerBargeInGate.reset()
                         if (amplitude > 0.25f) {
                             consecutiveVoicedFrames++
                             if (consecutiveVoicedFrames >= 4) {
@@ -1387,10 +1421,48 @@ class JarvisConversationService : Service() {
                         }
                     } else {
                         consecutiveVoicedFrames = 0
+                        val ws = liveWebSocket
+                        val onset = speakerBargeInGate.offer(
+                            chunk, frequencyData, ambientNoiseFloor, playbackReferenceLevel,
+                            audioRecorder?.hasActiveEchoCancellation() == true &&
+                                ws?.isSessionReady() == true && tts?.isSpeaking != true
+                        )
+                        if (onset != null && ws != null && ws.isSessionReady()) {
+                            Log.i("JarvisService", "AEC-gated loudspeaker voice barge-in")
+                            speakerBargeInPending = modelOutputInProgress
+                            speakerBargeInDeadline = android.os.SystemClock.elapsedRealtime() + 4000L
+                            speakerBargeInCapture = true
+                            cancelAllActiveTools()
+                            autonomousTaskGoal = ""
+                            autoResumeAwaitingResponse = false
+                            audioPlayer?.flush()
+                            try { tts?.stop() } catch (_: Exception) {}
+                            currentTurnUserText.clear()
+                            currentTurnAssistantText.clear()
+                            _liveUserTranscript.value = ""
+                            _liveAssistantResponse.value = ""
+                            hasExecutedCommandInCurrentTurn = false
+                            lastUserSpeechDetectedTime = now
+                            hasSpeechInCurrentUtterance = true
+                            hasSignalledUtteranceEnd = false
+                            totalVoicedFramesInCurrentUtterance = 0
+                            consecutiveVoicedFrames = VAD_START_FRAMES
+                            isCurrentTurnOwnerVoiceVerified = !preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile()
+                            synchronized(preSpeechRingBuffer) { preSpeechRingBuffer.clear() }
+                            synchronized(currentUtteranceAudioStream) {
+                                currentUtteranceAudioStream.reset()
+                                onset.forEach { currentUtteranceAudioStream.write(it) }
+                            }
+                            preConnectAudioQueue.clear()
+                            setConversationState(ConversationState.LISTENING)
+                            // Send the accepted onset, not just the final frame, so the first words survive.
+                            onset.forEach { ws.sendAudioChunk(it) }
+                        }
                     }
-                    // Suppress mic audio from streaming to Gemini ONLY while assistant is physically speaking over loudspeaker.
+                    // Unconfirmed playback-time microphone frames are never uploaded.
                     return@AudioRecorder
                 }
+                speakerBargeInGate.reset()
 
                 // Stream user speech to Gemini Live
                 if (liveWebSocket?.isSessionReady() == true) {
@@ -2938,6 +3010,9 @@ class JarvisConversationService : Service() {
         cancelAllActiveTools()
         com.jarvis.assistant.automation.agent.AgentTaskEngine.resetForSession()
         _isSessionOn.value = false
+        speakerBargeInPending = false
+        speakerBargeInCapture = false
+        modelOutputInProgress = false
         finalizeTurn()
 
 

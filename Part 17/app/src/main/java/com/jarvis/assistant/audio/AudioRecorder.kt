@@ -30,6 +30,7 @@ class AudioRecorder(
 
     private var audioRecord: AudioRecord? = null
     private var echoCanceler: AcousticEchoCanceler? = null
+    @Volatile private var echoSessionId = -1
     private var noiseSuppressor: NoiseSuppressor? = null
     private var automaticGainControl: AutomaticGainControl? = null
     private var recordingJob: Job? = null
@@ -69,7 +70,10 @@ class AudioRecorder(
                     echoCanceler = AcousticEchoCanceler.create(sessionId)?.apply {
                         enabled = true
                     }
-                    Log.i(TAG, "Hardware AcousticEchoCanceler enabled on session $sessionId")
+                    if (echoCanceler?.enabled == true) {
+                        echoSessionId = sessionId
+                        Log.i(TAG, "Hardware AcousticEchoCanceler enabled on session $sessionId")
+                    }
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to enable AcousticEchoCanceler: ${e.message}")
                 }
@@ -139,6 +143,7 @@ class AudioRecorder(
                     // Auto-recovery if broken but still meant to be recording:
                     if (isActive && isRecording.get()) {
                         delay(400)
+                        echoSessionId = -1
                         try {
                             currentRecord?.release()
                         } catch (_: Exception) {}
@@ -151,6 +156,18 @@ class AudioRecorder(
                                 bufferSize
                             )
                             if (newRecord.state == AudioRecord.STATE_INITIALIZED) {
+                                // An AudioEffect is bound to its original audio session.
+                                // Rebind AEC before allowing speaker interruption on the recovered recorder.
+                                try {
+                                    echoCanceler?.release()
+                                    echoCanceler = if (AcousticEchoCanceler.isAvailable()) {
+                                        AcousticEchoCanceler.create(newRecord.audioSessionId)?.apply { enabled = true }
+                                    } else null
+                                    if (echoCanceler?.enabled == true) echoSessionId = newRecord.audioSessionId
+                                } catch (e: Exception) {
+                                    echoSessionId = -1
+                                    Log.w(TAG, "AEC unavailable after recorder recovery: " + e.message)
+                                }
                                 newRecord.startRecording()
                                 currentRecord = newRecord
                                 audioRecord = newRecord
@@ -174,6 +191,7 @@ class AudioRecorder(
     }
 
     fun stop() {
+        echoSessionId = -1
         isRecording.set(false)
         recordingJob?.cancel()
         recordingJob = null
@@ -203,6 +221,12 @@ class AudioRecorder(
             audioRecord = null
         }
     }
+
+    fun hasActiveEchoCancellation(): Boolean = try {
+        val record = audioRecord
+        isRecording.get() && record != null && echoSessionId == record.audioSessionId &&
+            echoCanceler?.enabled == true
+    } catch (_: Exception) { false }
 
     fun setMuted(muted: Boolean) {
         isMuted.set(muted)
