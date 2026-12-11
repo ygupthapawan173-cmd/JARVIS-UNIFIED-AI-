@@ -269,6 +269,7 @@ class PluginBuilderActivity : AppCompatActivity() {
         }
         var candidate: NativeCandidate.Draft? = null
         var candidateReferences: List<String> = emptyList()
+        var candidateRequest = ""
         var repairAttempts = 0
         val history = ArrayDeque<String>()
         val historyLabel = UiKit.label(this, "No activity this session.", 12f, muted = true)
@@ -336,7 +337,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             monitorJob = lifecycleScope.launch {
                 try {
                     var active = draft
-                    val request = task.text.toString().trim()
+                    val request = candidateRequest.ifBlank { task.text.toString().trim() }
                     while (true) {
                         val existingRun = NativeCandidate.testStatus(active)
                         if (existingRun == null) {
@@ -507,17 +508,31 @@ class PluginBuilderActivity : AppCompatActivity() {
 
         fun generateCandidate() {
             if (busy || task.text.isBlank()) return
-            val targets = NativeCandidate.editableSelection(chosen.toList())
-            if (targets.isEmpty()) { result.text = "Select at least one editable target. Protected files may be used as read-only references."; return }
+            val selectedTargets = NativeCandidate.editableSelection(chosen.toList())
+            val automaticPlan = selectedTargets.isEmpty() ||
+                (voiceOperation != null && voiceOperation != "read_source" && voicePath == null &&
+                    voiceFeatureIds == null && selectedTargets == NativeCandidate.editableSelection(voiceBatches.flatten()))
             val request = task.text.toString().trim()
             candidate = null
+            candidateRequest = request
             candidateReferences = NativeCandidate.referenceSelection(chosen.toList())
             repairAttempts = 0
             busy = true
             result.text = "Reading selected source and generating patch…"
             lifecycleScope.launch {
                 try {
-                    val draft = NativeCandidate.generateReviewedCandidate(this@PluginBuilderActivity, targets, request, referencePaths = candidateReferences) {
+                    val plan = if (automaticPlan) {
+                        result.text = "Discovering supported source and preparing implementation blueprint…"
+                        NativeCandidate.discoverSourcePlan(this@PluginBuilderActivity, request)
+                    } else null
+                    val targets = plan?.targets ?: selectedTargets
+                    if (plan != null) {
+                        chosen.clear(); chosen.addAll(targets); chosen.addAll(candidateReferences); showTargets()
+                        candidateRequest = request + "\nRead-only implementation blueprint (advisory):\n" + plan.blueprint
+                        record("Pinned source plan: " + plan.base.take(12) + " · " + targets.size + " files")
+                    }
+                    val draft = NativeCandidate.generateReviewedCandidate(this@PluginBuilderActivity, targets, candidateRequest,
+                        referencePaths = candidateReferences, expectedBase = plan?.base) {
                         result.text = it
                     }
                     val saved = NativeCandidate.savedAutomationToken(this@PluginBuilderActivity)
@@ -682,8 +697,6 @@ class PluginBuilderActivity : AppCompatActivity() {
                 } else if (NativeCandidate.savedAutomationToken(this) != null) {
                     if (!CodingEngine.hasConfigured(this)) {
                         result.text = "Save a Kilo or NVIDIA coding key, then generate the candidate."
-                    } else if (NativeCandidate.editableSelection(chosen.toList()).isEmpty()) {
-                        result.text = "Select supported source files for this request first."
                     } else {
                         generateCandidate()
                     }

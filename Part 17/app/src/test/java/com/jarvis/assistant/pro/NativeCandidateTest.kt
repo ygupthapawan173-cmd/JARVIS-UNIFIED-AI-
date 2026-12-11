@@ -75,6 +75,23 @@ class NativeCandidateTest {
         }.isFailure)
     }
 
+    @Test fun sourcePlanUsesOnlyPinnedExistingSupportedTargets() {
+        val path = "util/MathSolver.kt"
+        val catalog = NativeCandidate.SourceCatalog("a".repeat(40), listOf(NativeCandidate.repoPath(path),
+            NativeCandidate.repoPath("pro/NativeCandidate.kt")))
+        assertEquals(listOf(path), NativeCandidate.rankExistingTargets("calculator math", catalog))
+        fun payload(vararg targets: String): String = org.json.JSONObject()
+            .put("targets", org.json.JSONArray(targets.toList())).put("blueprint", "Improve calculation formatting").toString()
+        val plan = NativeCandidate.parseSourcePlan(payload(path), catalog)
+        assertEquals(catalog.base, plan.base)
+        assertEquals(listOf(path), plan.targets)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.parseSourcePlan(payload(path, path), catalog) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.parseSourcePlan(payload("pro/NativeCandidate.kt"), catalog) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.parseSourcePlan(payload("util/MathHistory.kt"), catalog) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.parseSourcePlan(payload("../outside.kt"), catalog) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.parseSourcePlan(payload(), catalog) }.isFailure)
+    }
+
     @Test fun catalogRejectsNonSourceAndSymlinks() {
         fun entry(path: String, mode: String = "100644", type: String = "blob") =
             org.json.JSONObject().put("path", path).put("mode", mode).put("type", type)
