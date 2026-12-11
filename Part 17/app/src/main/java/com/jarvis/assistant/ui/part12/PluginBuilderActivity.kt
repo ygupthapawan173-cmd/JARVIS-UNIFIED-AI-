@@ -470,6 +470,19 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         })
+        card.addView(UiKit.button(this, "Include supported repository file for editing") {
+            if (busy) return@button
+            val full = NativeCandidate.publicSourcePath(publicPath.text.toString())
+            val target = full?.let { NativeCandidate.voicePath("repo/" + it) }
+            if (target == null || !NativeCandidate.isEditable(target) || chosen.size >= NativeCandidate.MAX_TOTAL_FILES) {
+                result.text = "Choose a supported application file; protected paths remain read-only."
+                return@button
+            }
+            chosen.remove("repo/" + full)
+            chosen.add(target)
+            showTargets()
+            result.text = "Editable candidate target selected: " + target + ". No source changed."
+        })
         card.addView(UiKit.button(this, "Include exact public file as review reference") {
             if (busy) return@button
             val path = NativeCandidate.publicSourcePath(publicPath.text.toString())

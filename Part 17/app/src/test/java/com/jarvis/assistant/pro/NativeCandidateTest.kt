@@ -264,6 +264,20 @@ class NativeCandidateTest {
         org.junit.Assert.assertTrue(NativeCandidate.rankExistingTargets("FeatureDemo", indexed).contains(path))
     }
 
+    @Test fun reviewedVisualAssetsCanBeSelectedFromRepositoryPaths() {
+        val glow = "res/drawable/bg_liquid_glow_dark_1.xml"
+        val bubble = "res/drawable/bg_jarvis_chat_assistant.xml"
+        assertEquals(glow, NativeCandidate.voicePath("repo/" + NativeCandidate.repoPath(glow)))
+        assertEquals(bubble, NativeCandidate.voicePath(NativeCandidate.repoPath(bubble)))
+        assertEquals(12, NativeCandidate.paths.count { it.startsWith("res/drawable/bg_liquid_glow_") })
+        org.junit.Assert.assertTrue(NativeCandidate.suggestAllPaths("change liquid glow").contains(glow))
+        org.junit.Assert.assertTrue(NativeCandidate.suggestAllPaths("change chat bubble").contains(bubble))
+        org.junit.Assert.assertFalse(NativeCandidate.isEditable("res/xml/network_security_config.xml"))
+        assertNull(NativeCandidate.voicePath("repo/.github/workflows/build-apk.yml"))
+        val catalog = NativeCandidate.SourceCatalog("a".repeat(40), listOf(NativeCandidate.repoPath(glow), NativeCandidate.repoPath(bubble)))
+        assertEquals(glow, NativeCandidate.rankExistingTargets("liquid glow", catalog).first())
+    }
+
     @Test fun utf8Hash() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", NativeCandidate.sha("abc"))
     }

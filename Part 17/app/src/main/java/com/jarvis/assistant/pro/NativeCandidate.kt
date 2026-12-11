@@ -136,7 +136,31 @@ internal object NativeCandidate {
         "ui/settings/ThemeSelectionBottomSheet.kt",
         "res/layout/bottom_sheet_theme_selection.xml",
         "res/layout/item_naira_chat_message.xml",
-        "res/layout/item_memory.xml"
+        "res/layout/item_memory.xml",
+        "res/drawable/bg_card_futuristic.xml",
+        "res/drawable/bg_input_field.xml",
+        "res/drawable/bg_jarvis_card.xml",
+        "res/drawable/bg_jarvis_chat_assistant.xml",
+        "res/drawable/bg_jarvis_chat_user.xml",
+        "res/drawable/bg_jarvis_chip.xml",
+        "res/drawable/bg_jarvis_dock.xml",
+        "res/drawable/bg_jarvis_orb_halo.xml",
+        "res/drawable/bg_jarvis_pill_button.xml",
+        "res/drawable/bg_user_bubble.xml",
+        "res/drawable/bg_liquid_glow_dark_1.xml",
+        "res/drawable/bg_liquid_glow_dark_2.xml",
+        "res/drawable/bg_liquid_glow_dark_3.xml",
+        "res/drawable/bg_liquid_glow_light_1.xml",
+        "res/drawable/bg_liquid_glow_light_2.xml",
+        "res/drawable/bg_liquid_glow_light_3.xml",
+        "res/drawable/bg_liquid_glow_red_1.xml",
+        "res/drawable/bg_liquid_glow_red_2.xml",
+        "res/drawable/bg_liquid_glow_red_3.xml",
+        "res/drawable/bg_liquid_glow_sunset_1.xml",
+        "res/drawable/bg_liquid_glow_sunset_2.xml",
+        "res/drawable/bg_liquid_glow_sunset_3.xml",
+        "res/drawable/bg_naira_chat_assistant.xml",
+        "res/drawable/bg_naira_chat_user.xml"
     )
     val readPaths = paths + listOf(
         "background/JarvisConversationService.kt",
@@ -252,7 +276,11 @@ internal object NativeCandidate {
             listOf("offline", "ఆఫ్‌లైన్") to listOf("pro/OfflineAssistant.kt"),
             listOf("calculator", "math", "కాలిక్యులేటర్", "క్యాలిక్యులేటర్", "లెక్క") to listOf("util/MathSolver.kt", "util/MathEngine.kt", "ui/math/MathActivity.kt"),
             listOf("currency", "కరెన్సీ") to listOf("util/CurrencyRepository.kt", "ui/currency/CurrencyActivity.kt"),
-            listOf("planner", "schedule", "routine", "షెడ్యూల్") to listOf("pro/Planner.kt", "ui/part12/ScheduledTasksActivity.kt", "ui/part12/RoutinesActivity.kt")
+            listOf("planner", "schedule", "routine", "షెడ్యూల్") to listOf("pro/Planner.kt", "ui/part12/ScheduledTasksActivity.kt", "ui/part12/RoutinesActivity.kt"),
+            listOf("liquid glow", "liquid glass", "background glow", "లిక్విడ్") to paths.filter { it.startsWith("res/drawable/bg_liquid_glow_") },
+            listOf("chat bubble", "message bubble", "చాట్ బబుల్") to listOf("res/drawable/bg_jarvis_chat_assistant.xml", "res/drawable/bg_jarvis_chat_user.xml", "res/drawable/bg_naira_chat_assistant.xml", "res/drawable/bg_naira_chat_user.xml", "res/drawable/bg_user_bubble.xml"),
+            listOf("dock style", "dock design", "orb halo") to listOf("res/drawable/bg_jarvis_dock.xml", "res/drawable/bg_jarvis_orb_halo.xml"),
+            listOf("card style", "card design", "glass card", "input styling") to listOf("res/drawable/bg_card_futuristic.xml", "res/drawable/bg_input_field.xml", "res/drawable/bg_jarvis_card.xml", "res/drawable/bg_jarvis_chip.xml", "res/drawable/bg_jarvis_pill_button.xml")
         )
         return (exact + groups.filter { group -> group.first.any { q.contains(it) } }
             .flatMap { it.second }).distinct().filter(::isEditable)
