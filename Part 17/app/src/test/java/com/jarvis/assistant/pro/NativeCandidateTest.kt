@@ -5,6 +5,16 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NativeCandidateTest {
+    @Test fun automaticPaletteScopeIsLiteralAndDecorativeOnly() {
+        val source = "<resources>\n<color name=\"primary_cyan\">#2563EB</color>\n<color name=\"status_red\">#EF4444</color>\n</resources>"
+        org.junit.Assert.assertTrue(NativeCandidate.isDecorativePaletteOnly(source, source.replace("#2563EB", "#123ABC")))
+        org.junit.Assert.assertFalse(NativeCandidate.isDecorativePaletteOnly(source, source))
+        org.junit.Assert.assertFalse(NativeCandidate.isDecorativePaletteOnly(source, source.replace("#EF4444", "#123ABC")))
+        org.junit.Assert.assertFalse(NativeCandidate.isDecorativePaletteOnly(source, source.replace("#2563EB", "@color/status_red")))
+        org.junit.Assert.assertFalse(NativeCandidate.isDecorativePaletteOnly(source, source.replace("primary_cyan", "neon_blue")))
+        org.junit.Assert.assertFalse(NativeCandidate.isDecorativePaletteOnly(source, source + "<!-- extra -->"))
+    }
+
     @Test fun releaseMonitoringRequiresExactCommitAndAssets() {
         val commit = "a".repeat(40)
         val promotion = NativeCandidate.Promotion(commit, "v8.0.17", true)

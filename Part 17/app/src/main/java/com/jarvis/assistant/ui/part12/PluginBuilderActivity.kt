@@ -132,7 +132,7 @@ class PluginBuilderActivity : AppCompatActivity() {
     private fun addNativeCandidateCard(col: LinearLayout, allowAutoStart: Boolean) {
         val card = UiKit.card(this)
         card.addView(UiKit.label(this, "Source Read / Self-Upgrade / Self-Repair / Add Feature", 16f, bold = true))
-        card.addView(UiKit.label(this, "Voice-first native development (up to four supported files). Save a repository-scoped GitHub token once to prepare voice requests automatically and test approved candidates. Final promotion always requires your confirmation. Public selected source and your request go to the configured coding provider; never include secrets.", 12f, muted = true))
+        card.addView(UiKit.label(this, "Voice-first native development (up to four supported files). Save a repository-scoped GitHub token once to prepare voice requests automatically and test approved candidates. Only opted-in decorative palette updates can publish automatically; other changes require confirmation. Public selected source and your request go to the configured coding provider; never include secrets.", 12f, muted = true))
         val tokenStatus = UiKit.label(this, "", 12f, muted = true)
         fun updateTokenStatus() {
             tokenStatus.text = if (NativeCandidate.savedAutomationToken(this) != null)
@@ -184,7 +184,24 @@ class PluginBuilderActivity : AppCompatActivity() {
                     else "Automatic candidate testing disabled."
             }
         }
-        card.addView(UiKit.label(this, "Automatic testing sends bounded, twice-reviewed patches to GitHub read-only CI. Rejected reviews are corrected up to twice per candidate; failed CI can be repaired twice. No automatic write to main or APK installation.", 12f, muted = true))
+        card.addView(UiKit.label(this, "Automatic testing sends bounded, twice-reviewed patches to GitHub read-only CI. Rejected reviews are corrected up to twice per candidate; failed CI can be repaired twice.", 12f, muted = true))
+        val autoPalette = android.widget.CheckBox(this).apply {
+            text = "Auto-release verified decorative accent color changes"
+            isChecked = NativeCandidate.automaticPaletteReleaseEnabled(this@PluginBuilderActivity)
+            setTextColor(UiKit.primary(this@PluginBuilderActivity))
+        }
+        card.addView(autoPalette)
+        autoPalette.setOnCheckedChangeListener { _, enabled ->
+            if (busy || !NativeCandidate.setAutomaticPaletteRelease(this, enabled)) {
+                autoPalette.setOnCheckedChangeListener(null)
+                autoPalette.isChecked = NativeCandidate.automaticPaletteReleaseEnabled(this)
+                autoPalette.isEnabled = false
+                tokenStatus.text = "Enable automatic candidate tests first; reopen this screen to configure palette releases."
+            } else {
+                tokenStatus.text = if (enabled) "Verified accent color-only releases enabled." else "Automatic palette releases disabled."
+            }
+        }
+        card.addView(UiKit.label(this, "Optional: after two reviews and verified Green CI, release only existing decorative accent color literal changes without a second prompt. Kotlin, layouts, status colors, permissions and security changes require owner review. Android installation still requires confirmation.", 12f, muted = true))
         val voiceOperation = intent.getStringExtra(EXTRA_VOICE_OPERATION).orEmpty().takeIf { it in NativeCandidate.voiceOperations }
         val voicePath = NativeCandidate.voicePath(intent.getStringExtra(EXTRA_VOICE_PATH).orEmpty(), voiceOperation == "read_source")
         val voiceRequest = if (voiceOperation != null) intent.getStringExtra(EXTRA_VOICE_REQUEST).orEmpty().take(6000) else ""
@@ -321,7 +338,19 @@ class PluginBuilderActivity : AppCompatActivity() {
                         }
                         record(completed.describe())
                         if (completed.verifiedGreen) {
-                            result.text = completed.describe() + "\nGreen test verified. Review exact patch and authorize promotion."
+                            val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                            if (autoRepair && NativeCandidate.automaticPaletteReleaseEnabled(this@PluginBuilderActivity) &&
+                                NativeCandidate.savedAutomationToken(this@PluginBuilderActivity) == token &&
+                                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && keyguard?.isDeviceLocked != true &&
+                                NativeCandidate.eligibleForAutomaticPaletteRelease(active)) {
+                                result.text = "Green decorative palette candidate verified. Promoting authorized change…"
+                                val promotion = NativeCandidate.promotePalette(this@PluginBuilderActivity, active, token)
+                                record(promotion.describe())
+                                result.text = promotion.describe()
+                                trackPromotedRelease(promotion)
+                            } else {
+                                result.text = completed.describe() + "\nGreen test verified. Review exact patch and authorize promotion."
+                            }
                             break
                         }
                         if (completed.conclusion != "failure") {

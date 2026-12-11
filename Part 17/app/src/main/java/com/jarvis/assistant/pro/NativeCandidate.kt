@@ -57,6 +57,15 @@ internal object NativeCandidate {
             automationPrefs(context).edit().putBoolean("automatic_tests", enabled).commit()
     } catch (_: Exception) { false }
 
+    fun automaticPaletteReleaseEnabled(context: Context): Boolean = try {
+        automaticTestsEnabled(context) && automationPrefs(context).getBoolean("automatic_palette_release", false)
+    } catch (_: Exception) { false }
+
+    fun setAutomaticPaletteRelease(context: Context, enabled: Boolean): Boolean = try {
+        (!enabled || automaticTestsEnabled(context)) &&
+            automationPrefs(context).edit().putBoolean("automatic_palette_release", enabled).commit()
+    } catch (_: Exception) { false }
+
     fun clearAutomationToken(context: Context): String? = try {
         if (automationPrefs(context).edit().clear().commit()) null else "Could not clear GitHub token."
     } catch (_: Exception) { "Encrypted token storage unavailable." }
@@ -583,6 +592,43 @@ internal object NativeCandidate {
             "Release tag does not match the promoted commit."
         }
         ReleaseStatus(label + " Green · exact signed release " + promotion.tag + " published.", true, true)
+    }
+
+    // Only literal decorative accent colors may be promoted unattended.
+    // Everything else, including status colors, layouts and executable code, stays reviewed.
+    private val automaticPaletteNames = setOf(
+        "primary_cyan", "neon_blue", "purple_glow", "accent_sapphire", "accent_sapphire_light"
+    )
+    private val paletteLiteral = Regex("""(<color name="([a-z_]+)">)(#[0-9a-fA-F]{6})(</color>)""")
+
+    internal fun isDecorativePaletteOnly(original: String, updated: String): Boolean {
+        if (original == updated) return false
+        fun normalized(source: String): String = paletteLiteral.replace(source) { match ->
+            if (match.groupValues[2] in automaticPaletteNames)
+                match.groupValues[1] + "#000000" + match.groupValues[4]
+            else match.value
+        }
+        return normalized(original) == normalized(updated)
+    }
+
+    suspend fun eligibleForAutomaticPaletteRelease(draft: Draft): Boolean = withContext(Dispatchers.IO) {
+        validateDraft(draft)
+        if (draft.edits.size != 1 || draft.edits.single().path != "res/values/colors.xml" ||
+            mainHead() != draft.base) return@withContext false
+        val edit = draft.edits.single()
+        val original = sourceAt(draft.base, edit.path) ?: return@withContext false
+        isDecorativePaletteOnly(original, applyEdit(edit, original))
+    }
+
+    suspend fun promotePalette(context: Context, draft: Draft, token: String): Promotion {
+        require(automaticPaletteReleaseEnabled(context) && savedAutomationToken(context) == token) {
+            "Automatic palette release is disabled."
+        }
+        require(eligibleForAutomaticPaletteRelease(draft)) { "Candidate requires owner review." }
+        require(automaticPaletteReleaseEnabled(context) && savedAutomationToken(context) == token) {
+            "Automatic palette release is disabled."
+        }
+        return promote(draft, token)
     }
 
     /** Owner-authorized, non-force fast-forward of exactly the reviewed/tested changes. */
