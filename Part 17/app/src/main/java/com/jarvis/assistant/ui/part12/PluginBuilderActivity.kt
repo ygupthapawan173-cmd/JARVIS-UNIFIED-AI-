@@ -209,7 +209,7 @@ class PluginBuilderActivity : AppCompatActivity() {
         if (voicePath != null) chosen.add(voicePath) else chosen.addAll(NativeCandidate.suggestPaths(voiceRequest))
         val targetLabel = UiKit.label(this, "", 12f, muted = true)
         fun showTargets() { targetLabel.text = chosen.joinToString("\n") { path ->
-            (if (NativeCandidate.isEditable(path)) "[Edit] " else "[Reference only] ") + path
+            (if (NativeCandidate.isEditable(path)) "[Edit] " else if (path.startsWith("repo/")) "[Read only] " else "[Reference only] ") + path.removePrefix("repo/")
         }.ifBlank { "No files selected" } }
         showTargets()
         card.addView(targetLabel)
@@ -429,6 +429,32 @@ class PluginBuilderActivity : AppCompatActivity() {
             }
         }
         card.addView(UiKit.button(this, "Read current source") { readCurrentSource() })
+        val publicPath = UiKit.input(this, "Exact repository source path (e.g. Part 17/app/src/main/AndroidManifest.xml)")
+        card.addView(publicPath)
+        card.addView(UiKit.button(this, "Read public repository file") {
+            if (busy) return@button
+            val path = NativeCandidate.publicSourcePath(publicPath.text.toString())
+            if (path == null) {
+                result.text = "Enter an exact public text source path; private credentials and binary files are not supported."
+                return@button
+            }
+            busy = true
+            result.text = "Reading pinned public source…"
+            lifecycleScope.launch {
+                try {
+                    val snapshot = NativeCandidate.readSource("repo/" + path)
+                    val preview = android.widget.ScrollView(this@PluginBuilderActivity)
+                    preview.addView(UiKit.label(this@PluginBuilderActivity,
+                        "Base: " + snapshot.base + "\nFile: " + snapshot.path + "\n\n" + snapshot.text, 12f)
+                        .apply { setTextIsSelectable(true) })
+                    androidx.appcompat.app.AlertDialog.Builder(this@PluginBuilderActivity)
+                        .setTitle("Public repository source · read only").setView(preview).setPositiveButton("Close", null).show()
+                    result.text = "Read " + snapshot.path + " at " + snapshot.base.take(12) + ". No changes made."
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { result.text = e.message ?: "Source read failed." }
+                finally { busy = false }
+            }
+        })
 
         fun generateCandidate() {
             if (busy || task.text.isBlank()) return

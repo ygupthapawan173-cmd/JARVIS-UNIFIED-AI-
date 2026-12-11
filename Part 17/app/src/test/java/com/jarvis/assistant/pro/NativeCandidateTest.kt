@@ -5,6 +5,24 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NativeCandidateTest {
+    @Test fun exactPublicSourceReadingDoesNotGrantWriteAccess() {
+        val manifest = "Part 17/app/src/main/AndroidManifest.xml"
+        assertEquals(manifest, NativeCandidate.publicSourcePath(manifest))
+        assertEquals("repo/" + manifest, NativeCandidate.voicePath(manifest, true))
+        assertEquals(".github/workflows/build-apk.yml", NativeCandidate.publicSourcePath(".github/workflows/build-apk.yml"))
+        assertEquals("Part 17/app/build.gradle.kts", NativeCandidate.publicSourcePath("Part 17/app/build.gradle.kts"))
+        assertNull(NativeCandidate.publicSourcePath("../secret.kt"))
+        assertNull(NativeCandidate.publicSourcePath("Part 17/../secret.kt"))
+        assertNull(NativeCandidate.publicSourcePath("Part 17/local.properties"))
+        assertNull(NativeCandidate.publicSourcePath("Part 17/signing.jks"))
+        assertNull(NativeCandidate.publicSourcePath("file.kt?token=secret"))
+        assertNull(NativeCandidate.publicSourcePath(".git/config"))
+        assertNull(NativeCandidate.voicePath(manifest))
+        org.junit.Assert.assertFalse(NativeCandidate.isEditable("repo/" + manifest))
+        org.junit.Assert.assertFalse(NativeCandidate.isEditable("repo/.github/workflows/build-apk.yml"))
+        assertEquals(emptyList<String>(), NativeCandidate.referenceSelection(listOf("repo/" + manifest)))
+    }
+
     @Test fun editableAndReferenceSelectionRemainSeparate() {
         val editable = "ui/settings/ThemeSelectionBottomSheet.kt"
         val reference = "background/JarvisConversationService.kt"

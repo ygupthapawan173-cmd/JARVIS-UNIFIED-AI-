@@ -177,12 +177,26 @@ internal object NativeCandidate {
         path.startsWith("test/") -> "Part 17/app/src/test/java/com/jarvis/assistant/" + path.removePrefix("test/")
         else -> ROOT + path
     }
+    // Exact public source paths are readable without expanding the candidate write policy.
+    private val publicTextExtensions = setOf("kt", "kts", "java", "xml", "json", "yaml", "yml",
+        "md", "py", "jva", "toml", "properties", "txt", "sh", "pro", "gradle", "html", "css", "js")
+    internal fun publicSourcePath(value: String): String? {
+        val raw = value.trim().removePrefix("repo/")
+        if (raw.length !in 1..400 || raw.startsWith("/") || !Regex("[A-Za-z0-9_./ -]+").matches(raw)) return null
+        val parts = raw.split('/')
+        if (parts.any { it.isBlank() || it == "." || it == ".." || it != it.trim() }) return null
+        if (parts.any { it.lowercase(java.util.Locale.ROOT) in setOf(".git", ".env", "local.properties", "keystore.properties", "secrets.properties", "credentials.json", "service-account.json") }) return null
+        if (raw.substringAfterLast('.').lowercase(java.util.Locale.ROOT) !in publicTextExtensions) return null
+        return raw
+    }
+
     fun voicePath(value: String, readOnly: Boolean = false): String? {
         val target = value.trim()
         if (target.isEmpty()) return null
         val available = if (readOnly) readPaths else paths
         return available.singleOrNull { it.equals(target, true) || it.substringAfterLast('/').equals(target, true) }
             ?: target.takeIf { !readOnly && isEditable(it) }
+            ?: if (readOnly) publicSourcePath(target)?.let { "repo/" + it } else null
     }
     fun suggestPaths(request: String): List<String> {
         val q = request.lowercase(java.util.Locale.ROOT)
@@ -209,7 +223,10 @@ internal object NativeCandidate {
     private fun mainHead(): String = JSONObject(get("$API/git/ref/heads/main", 64_000)).getJSONObject("object").getString("sha")
         .also { require(Regex("[0-9a-f]{40}").matches(it)) { "Invalid GitHub commit" } }
     private fun sourceAt(base: String, path: String): String? {
-        val url = "https://raw.githubusercontent.com/$REPO/$base/" + repoPath(path).replace(" ", "%20")
+        val resolved = if (path.startsWith("repo/")) {
+            publicSourcePath(path) ?: error("Invalid public source path")
+        } else repoPath(path)
+        val url = "https://raw.githubusercontent.com/$REPO/$base/" + resolved.replace(" ", "%20")
         return http.newCall(Request.Builder().url(url).build()).execute().use { r ->
             if (r.code == 404) return@use null
             check(r.isSuccessful) { "GitHub source HTTP " + r.code }
@@ -219,9 +236,14 @@ internal object NativeCandidate {
         }
     }
     suspend fun readSource(path: String): SourceSnapshot = withContext(Dispatchers.IO) {
-        require(path in readPaths || isEditable(path)) { "Unsupported source path" }
+        val resolved = if (path.startsWith("repo/")) {
+            publicSourcePath(path) ?: error("Invalid public source path")
+        } else {
+            require(path in readPaths || isEditable(path)) { "Unsupported source path" }
+            repoPath(path)
+        }
         val base = mainHead()
-        SourceSnapshot(base, repoPath(path), sourceAt(base, path) ?: error("Source file not found"))
+        SourceSnapshot(base, resolved, sourceAt(base, path) ?: error("Source file not found"))
     }
 
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
