@@ -16,6 +16,11 @@ class NativeCandidateTest {
         assertNull(NativeCandidate.replaceUnique("abc", "", "x"))
     }
 
+    @Test fun versionIncrementPreservesOtherText() {
+        val source = "android {\n    versionCode = 161\n    versionName = \"8.0.8\"\n}\n"
+        assertEquals("android {\n    versionCode = 162\n    versionName = \"8.0.9\"\n}\n", NativeCandidate.nextVersion(source))
+    }
+
     @Test fun utf8Hash() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", NativeCandidate.sha("abc"))
     }

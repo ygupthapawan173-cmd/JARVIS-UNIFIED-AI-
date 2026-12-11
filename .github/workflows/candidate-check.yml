@@ -62,7 +62,31 @@ jobs:
           updated = original[:at] + after + original[at + len(before):]
           assert len(updated.encode("utf-8")) <= 72000, "Source exceeds size limit"
           p.write_bytes(updated.encode("utf-8"))
-          assert subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines() == [c["path"]], "Unexpected changed files"
+          import re
+          g = pathlib.Path("Part 17/app/build.gradle.kts")
+          gradle = g.read_bytes().decode("utf-8")
+          code_pattern = r"^([ \t]*versionCode[ \t]*=[ \t]*)([0-9]+)[ \t]*$"
+          name_pattern = r'^([ \t]*versionName[ \t]*=[ \t]*)"([0-9]+)\.([0-9]+)\.([0-9]+)"[ \t]*
+          subprocess.run(["git", "diff", "--check"], check=True)
+          print("Candidate validated; no repository ref changed.")
+          PY
+      - name: Test and compile candidate (no signing or release)
+        working-directory: "Part 17"
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
+
+          codes = list(re.finditer(code_pattern, gradle, re.M))
+          names = list(re.finditer(name_pattern, gradle, re.M))
+          assert len(codes) == len(names) == 1, "Unexpected version format"
+          next_code = int(codes[0][2]) + 1
+          assert 0 < next_code <= 2100000000, "Version code out of range"
+          next_patch = int(names[0][4]) + 1
+          assert next_patch <= 2147483647
+          gradle = re.sub(code_pattern, lambda m: m[1] + str(next_code), gradle, flags=re.M)
+          gradle = re.sub(name_pattern, lambda m: m[1] + '"' + m[2] + "." + m[3] + "." + str(next_patch) + '"', gradle, flags=re.M)
+          g.write_bytes(gradle.encode("utf-8"))
+          assert set(subprocess.check_output(["git", "diff", "--name-only"], text=True).splitlines()) == {c["path"], str(g)}, "Unexpected changed files"
           subprocess.run(["git", "diff", "--check"], check=True)
           print("Candidate validated; no repository ref changed.")
           PY

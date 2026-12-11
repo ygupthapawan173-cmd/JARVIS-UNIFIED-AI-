@@ -129,7 +129,18 @@ class PluginBuilderActivity : AppCompatActivity() {
         val task = UiKit.input(this, "Upgrade, repair or feature request").apply { setSingleLine(false); minLines = 3 }
         card.addView(task)
         var candidate: NativeCandidate.Draft? = null
+        val errors = UiKit.input(this, "Reviewed compiler errors (no secrets)").apply { setSingleLine(false); minLines = 3 }
         val result = UiKit.label(this, "No candidate generated.", 12f, muted = true)
+        fun reviewCandidate(draft: NativeCandidate.Draft) {
+            val preview = android.widget.ScrollView(this)
+            preview.addView(UiKit.label(this, "Base: " + draft.base + "\nFile: " + draft.path +
+                "\n\nREMOVE:\n" + draft.before + "\n\nREPLACE WITH:\n" + draft.after, 12f).apply { setTextIsSelectable(true) })
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Review source candidate").setView(preview)
+                .setPositiveButton("Approve test candidate") { _, _ ->
+                    candidate = draft
+                    result.text = "Approved candidate " + draft.id + ". Not applied to main."
+                }.setNegativeButton("Reject") { _, _ -> result.text = "Candidate rejected." }.show()
+        }
         card.addView(UiKit.button(this, "Generate native candidate") {
             if (busy || task.text.isBlank()) return@button
             val path = choice.selectedItem?.toString() ?: return@button
@@ -140,16 +151,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 try {
                     val draft = NativeCandidate.generate(this@PluginBuilderActivity, path, request)
-                    val preview = android.widget.ScrollView(this@PluginBuilderActivity)
-                    preview.addView(UiKit.label(this@PluginBuilderActivity,
-                        "Base: " + draft.base + "\nFile: " + draft.path +
-                        "\n\nREMOVE:\n" + draft.before + "\n\nREPLACE WITH:\n" + draft.after, 12f).apply { setTextIsSelectable(true) })
-                    androidx.appcompat.app.AlertDialog.Builder(this@PluginBuilderActivity)
-                        .setTitle("Review source candidate").setView(preview)
-                        .setPositiveButton("Approve test candidate") { _, _ ->
-                            candidate = draft
-                            result.text = "Approved candidate " + draft.id + ". Not applied to main."
-                        }.setNegativeButton("Reject") { _, _ -> result.text = "Candidate rejected." }.show()
+                    reviewCandidate(draft)
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { result.text = e.message ?: "Candidate generation failed." }
                 finally { busy = false }
@@ -192,6 +194,59 @@ class PluginBuilderActivity : AppCompatActivity() {
                 catch (_: Exception) { result.text = "Could not check GitHub candidate status." }
                 finally { busy = false }
             }
+        })
+        card.addView(UiKit.button(this, "Read failed build diagnostics") {
+            if (busy) return@button
+            val draft = candidate ?: run { result.text = "No approved candidate."; return@button }
+            busy = true
+            lifecycleScope.launch {
+                try {
+                    errors.setText(NativeCandidate.diagnostics(draft))
+                    result.text = "Review diagnostics and paste missing compiler errors if needed. Remove private data before repair."
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { result.text = e.message ?: "Could not read diagnostics." }
+                finally { busy = false }
+            }
+        })
+        card.addView(errors)
+        card.addView(UiKit.button(this, "Repair failed candidate") {
+            if (busy) return@button
+            val draft = candidate ?: run { result.text = "No approved candidate."; return@button }
+            val diagnostics = errors.text.toString().trim()
+            val request = task.text.toString().trim()
+            if (diagnostics.isBlank() || request.isBlank()) { result.text = "Provide the original request and reviewed compiler errors."; return@button }
+            val path = draft.path.substringAfter("com/jarvis/assistant/")
+            busy = true
+            result.text = "Generating a repair proposal against original source…"
+            lifecycleScope.launch {
+                try {
+                    val repaired = NativeCandidate.generate(this@PluginBuilderActivity, path, request, draft, diagnostics)
+                    reviewCandidate(repaired)
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { result.text = e.message ?: "Repair generation failed." }
+                finally { busy = false }
+            }
+        })
+        card.addView(UiKit.button(this, "Promote Green candidate to main") {
+            if (busy) return@button
+            val draft = candidate ?: run { result.text = "Approve and test a candidate first."; return@button }
+            val token = UiKit.input(this, "One-time GitHub token: Contents write", secret = true)
+            token.isSaveEnabled = false
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Promote exact Green candidate?")
+                .setMessage("This changes main and increments the APK version only if the matching candidate is Green and the base is unchanged. Review the code first. The repository-scoped token is used only for GitHub and is not saved or sent to AI. No automatic signed release.")
+                .setView(token).setPositiveButton("Authorize promotion") { _, _ ->
+                    val value = token.text.toString().trim()
+                    token.text.clear()
+                    if (value.isBlank() || busy) return@setPositiveButton
+                    busy = true
+                    result.text = "Verifying Green candidate and promoting…"
+                    lifecycleScope.launch {
+                        try { result.text = NativeCandidate.promote(draft, value) }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { result.text = (e.message ?: "Promotion failed.") + " Check main before retrying." }
+                        finally { busy = false }
+                    }
+                }.setNegativeButton("Cancel", null).show()
         })
         card.addView(UiKit.button(this, "Open candidate checks") {
             try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
