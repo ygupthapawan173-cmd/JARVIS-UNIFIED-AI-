@@ -67,6 +67,20 @@ object CommandParser {
 
         val prefix = "^(?:please\\s+|can you\\s+|could you\\s+|just\\s+)?"
 
+        // Explicit Telugu / mixed-language app open commands before WhatsApp message parsing.
+        val appAliases = mapOf("వాట్సాప్" to "whatsapp", "వాట్సప్" to "whatsapp", "వాట్స్ యాప్" to "whatsapp",
+            "యూట్యూబ్" to "youtube", "యూట్యూబు" to "youtube", "ఇన్స్టాగ్రామ్" to "instagram", "ఇన్‌స్టాగ్రామ్" to "instagram",
+            "క్రోమ్" to "chrome", "ఫేస్‌బుక్" to "facebook", "whats app" to "whatsapp",
+            "whatsapp business" to "whatsapp business", "whatsapp" to "whatsapp", "youtube" to "youtube",
+            "instagram" to "instagram", "chrome" to "chrome", "facebook" to "facebook")
+        val explicit = Regex("^(?:open|launch|ఓపెన్|తెరువు)\\s+(.+?)(?:\\s+(?:app|please|చేయి|చెయ్|చేయండి))?$")
+            .matchEntire(clean)?.groupValues?.get(1)
+            ?: Regex("^(.+?)\\s+(?:ఓపెన్|open|తెరువు|తెరచు)(?:\\s+(?:చేయి|చెయ్|చేయండి|chey|cheyyi|please))?$")
+                .matchEntire(clean)?.groupValues?.get(1)
+        explicit?.trim()?.let { appAliases[it] }?.let { app ->
+            return ParsedCommandResult(JarvisCommand.OpenApp(app), 0.99f, "EXPLICIT_APP_LAUNCH")
+        }
+
         // 3. Flashlight / Torch Commands (Strict Anchoring & Natural Variations across Indian languages)
         val flashWords = "(?:flash\\s*light|flash\\s*lite|flashlight|flash|torch|light|batti)"
         if (clean.matches(Regex("$prefix(?:turn\\s+on|open|enable|switch\\s+on)\\s+(?:the\\s+)?$flashWords$")) ||

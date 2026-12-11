@@ -121,7 +121,7 @@ class PluginBuilderActivity : AppCompatActivity() {
 
     private fun addNativeCandidateCard(col: LinearLayout) {
         val card = UiKit.card(this)
-        card.addView(UiKit.label(this, "Native source candidate", 16f, bold = true))
+        card.addView(UiKit.label(this, "Self-Upgrade / Self-Repair / Add Feature", 16f, bold = true))
         card.addView(UiKit.label(this, "Create a reviewed single-file Kotlin patch against current main. GitHub tests it without changing main or publishing an APK. Only supported non-voice files can be changed. Public source and your request go to the configured coding provider; never paste secrets.", 12f, muted = true))
         val choice = android.widget.Spinner(this)
         choice.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, NativeCandidate.paths)
@@ -157,7 +157,12 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         })
-        card.addView(UiKit.button(this, "Copy approved candidate JSON") {
+        val advanced = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
+        card.addView(UiKit.button(this, "Show / hide advanced test controls") {
+            advanced.visibility = if (advanced.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE
+        })
+        card.addView(advanced)
+        advanced.addView(UiKit.button(this, "Copy approved candidate JSON") {
             val draft = candidate ?: run { result.text = "Generate and approve a candidate first."; return@button }
             val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("JARVIS source candidate", draft.json))
@@ -195,7 +200,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         })
-        card.addView(UiKit.button(this, "Read failed build diagnostics") {
+        advanced.addView(UiKit.button(this, "Read failed build diagnostics") {
             if (busy) return@button
             val draft = candidate ?: run { result.text = "No approved candidate."; return@button }
             busy = true
@@ -208,8 +213,8 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         })
-        card.addView(errors)
-        card.addView(UiKit.button(this, "Repair failed candidate") {
+        advanced.addView(errors)
+        advanced.addView(UiKit.button(this, "Repair failed candidate") {
             if (busy) return@button
             val draft = candidate ?: run { result.text = "No approved candidate."; return@button }
             val diagnostics = errors.text.toString().trim()

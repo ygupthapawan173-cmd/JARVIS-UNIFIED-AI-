@@ -23,10 +23,27 @@ internal object CodingEngine {
     private data class Provider(val id: String, val label: String, val url: String, val model: String)
     private val providers = listOf(
         Provider("kilo", "Kilo Auto Free", "https://ai-gateway.kilo.ai/api/v1/chat/completions", "kilo-auto/free"),
-        Provider("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1/chat/completions", "qwen/qwen3-coder-480b-a35b-instruct")
+        Provider("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1/chat/completions", "qwen/qwen3.5-122b-a10b")
     )
     private val mutex = Mutex()
     private val cooldown = mutableMapOf<String, Long>()
+    private val nvidiaModels = listOf("qwen/qwen3.5-122b-a10b", "openai/gpt-oss-120b", "meta/llama-3.3-70b-instruct")
+    private var catalogKey = ""
+    private var catalogAt = -1L
+    private var catalog: List<String>? = null
+
+    internal fun eligibleNvidia(available: List<String>?): List<String> =
+        if (available == null) nvidiaModels else nvidiaModels.filter { it in available }
+
+    internal fun <T> firstSuccess(candidates: List<T>, tryOne: (T) -> AiResult): AiResult {
+        val errors = ArrayList<String>()
+        for (candidate in candidates) {
+            val result = tryOne(candidate)
+            if (result.ok) return result
+            errors.add(result.error.orEmpty())
+        }
+        return AiResult(null, errors.joinToString(" | ").ifBlank { "No eligible coding model." })
+    }
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
@@ -66,6 +83,41 @@ internal object CodingEngine {
         if (prefs(context).edit().clear().commit()) null else "Could not clear keys."
     } catch (_: Exception) { "Encrypted key storage unavailable." }
 
+    private fun discoverNvidia(key: String): List<String> {
+        val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+        val now = SystemClock.elapsedRealtime()
+        if (catalogKey != fingerprint) {
+            catalogKey = fingerprint
+            catalogAt = -1L
+            catalog = null
+            cooldown.keys.filter { it == "nvidia" || it.startsWith("nvidia:") }.toList().forEach { cooldown.remove(it) }
+        }
+        if (catalogAt < 0L || now - catalogAt >= 300_000L) {
+            val found: List<String>? = try {
+                val request = Request.Builder().url("https://integrate.api.nvidia.com/v1/models")
+                    .header("Authorization", "Bearer $key").build()
+                client.newBuilder().callTimeout(6, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val data = JSONObject(response.body?.string().orEmpty()).optJSONArray("data") ?: return@use null
+                    (0 until data.length()).mapNotNull { data.optJSONObject(it)?.optString("id") }
+                }
+            } catch (_: Exception) { null }
+            if (found != null) catalog = found
+            catalogAt = now
+        }
+        return eligibleNvidia(catalog)
+    }
+
+    private fun callWithFallback(provider: Provider, key: String, system: String, prompt: String, test: Boolean): AiResult {
+        if (provider.id != "nvidia") return call(provider, key, system, prompt, test)
+        return firstSuccess(discoverNvidia(key)) { model ->
+            val candidate = provider.copy(model = model)
+            if ((cooldown["nvidia"] ?: 0L) > SystemClock.elapsedRealtime() || (cooldown["nvidia:$model"] ?: 0L) > SystemClock.elapsedRealtime()) AiResult(null, "$model unavailable / cooldown")
+            else call(candidate, key, system, prompt, test)
+        }
+    }
+
     private fun call(provider: Provider, key: String, system: String, prompt: String, test: Boolean): AiResult {
         val body = JSONObject().put("model", provider.model)
             .put("stream", false).put("max_tokens", if (test) 32 else 8192)
@@ -82,7 +134,11 @@ internal object CodingEngine {
                         val seconds = response.header("Retry-After")?.toLongOrNull()?.coerceIn(60L, 3600L) ?: 60L
                         cooldown[provider.id] = SystemClock.elapsedRealtime() + seconds * 1000L
                     }
-                    return AiResult(null, provider.label + ": HTTP " + response.code)
+                    if (response.code == 404 || response.code == 410) {
+                        cooldown[provider.id + ":" + provider.model] = SystemClock.elapsedRealtime() + 300_000L
+                    }
+                    if (response.code == 401 || response.code == 403) cooldown[provider.id] = SystemClock.elapsedRealtime() + 60_000L
+                    return AiResult(null, provider.label + " [" + provider.model + "]: HTTP " + response.code)
                 }
                 val raw = response.body?.string().orEmpty()
                 val choice = JSONObject(raw).optJSONArray("choices")?.optJSONObject(0)
@@ -99,19 +155,13 @@ internal object CodingEngine {
             val p = try { prefs(context) } catch (_: Exception) {
                 return@withLock AiResult(null, "Encrypted coding key storage unavailable")
             }
-            val errors = ArrayList<String>()
-            for (provider in providers) {
+            val configured = providers.filter { !p.getString(it.id, "").isNullOrBlank() }
+            if (configured.isEmpty()) return@withLock AiResult(null, "Configure Kilo or NVIDIA coding keys first.")
+            firstSuccess(configured) { provider ->
                 val key = p.getString(provider.id, "").orEmpty()
-                if (key.isBlank()) continue
-                if ((cooldown[provider.id] ?: 0L) > SystemClock.elapsedRealtime()) {
-                    errors.add(provider.label + ": quota cooldown")
-                    continue
-                }
-                val result = call(provider, key, system, prompt, false)
-                if (result.ok) return@withLock result
-                errors.add(result.error.orEmpty())
+                if ((cooldown[provider.id] ?: 0L) > SystemClock.elapsedRealtime()) AiResult(null, provider.label + ": quota cooldown")
+                else callWithFallback(provider, key, system, prompt, false)
             }
-            AiResult(null, errors.joinToString(" | ").ifBlank { "Configure Kilo or NVIDIA coding keys first." })
         }
     }
 
@@ -123,7 +173,7 @@ internal object CodingEngine {
                 if (key.isBlank()) provider.label + ": not configured"
                 else if ((cooldown[provider.id] ?: 0L) > SystemClock.elapsedRealtime()) provider.label + ": quota cooldown"
                 else {
-                    val r = call(provider, key, "Reply with the single word ready.", "Connection test", true)
+                    val r = callWithFallback(provider, key, "Reply with the single word ready.", "Connection test", true)
                     if (r.ok) provider.label + ": responded" else r.error.orEmpty()
                 }
             }

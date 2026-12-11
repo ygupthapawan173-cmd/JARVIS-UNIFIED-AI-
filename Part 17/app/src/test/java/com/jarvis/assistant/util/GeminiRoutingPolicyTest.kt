@@ -7,7 +7,7 @@ import org.junit.Test
 class GeminiRoutingPolicyTest {
     @Test fun routesFastAndStrongRequestsDifferently() {
         assertEquals("gemini-3.5-flash-lite", GeminiRest.modelQueue(null, false, false).first())
-        assertEquals("gemini-3.5-flash", GeminiRest.modelQueue(null, true, false).first())
+        assertEquals("gemini-3.8-flash", GeminiRest.modelQueue(null, true, false).first())
     }
 
     @Test fun filtersUndiscoveredAndPaidOnlyModels() {
@@ -17,7 +17,7 @@ class GeminiRoutingPolicyTest {
 
     @Test fun separatesFreeGroundingFromTextRouting() {
         assertEquals(listOf("gemini-2.5-flash-lite"), GeminiRest.modelQueue(null, true, true))
-        assertTrue(GeminiRest.modelQueue(listOf("gemini-3.5-flash"), true, true).isEmpty())
+        assertTrue(GeminiRest.modelQueue(listOf("gemini-3.8-flash"), true, true).isEmpty())
     }
 
     @Test fun keepsDeterministicFallbackOrder() {

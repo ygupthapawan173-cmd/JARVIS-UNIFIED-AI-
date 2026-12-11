@@ -7,8 +7,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -38,6 +36,10 @@ object ActivityLauncherHelper {
             } catch (e: Exception) {
                 Log.w(TAG, "AccessibilityService.startActivity failed: ${e.message}")
             }
+        }
+
+        if (context is android.app.Activity) {
+            try { context.startActivity(intent); return true } catch (_: Exception) {}
         }
 
         // 2. If SYSTEM_ALERT_WINDOW (overlay permission) is granted:
@@ -72,7 +74,7 @@ object ActivityLauncherHelper {
             Log.w(TAG, "PendingIntent.send failed: ${e.message}")
         }
 
-        // 4. High-Priority FullScreenIntent Notification (guaranteed foreground trigger on Android 10+)
+        // 4. User-tappable notification when automatic activity launch is restricted.
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             if (nm != null) {
@@ -99,24 +101,20 @@ object ActivityLauncherHelper {
 
                 val notif = NotificationCompat.Builder(context, LAUNCHER_CHANNEL_ID)
                     .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                    .setContentTitle("Opening App")
-                    .setContentText("Jarvis executing action...")
+                    .setContentTitle("Open requested app")
+                    .setContentText("Tap to open the app.")
                     .setPriority(NotificationCompat.PRIORITY_MAX)
-                    .setCategory(NotificationCompat.CATEGORY_ALARM)
-                    .setFullScreenIntent(pi, true)
+                    .setContentIntent(pi)
                     .setAutoCancel(true)
-                    .setTimeoutAfter(3000)
+                    .setTimeoutAfter(60_000)
                     .build()
 
                 nm.notify(LAUNCHER_NOTIFICATION_ID, notif)
-                Handler(Looper.getMainLooper()).postDelayed({
-                    try { nm.cancel(LAUNCHER_NOTIFICATION_ID) } catch (_: Exception) {}
-                }, 1500)
-                Log.d(TAG, "Triggered activity launch via FullScreenIntent notification")
-                return true
+                Log.d(TAG, "Posted user-tappable launch notification")
+                return false
             }
         } catch (e: Exception) {
-            Log.w(TAG, "FullScreenIntent notification launch failed: ${e.message}")
+            Log.w(TAG, "Launch notification failed: ${e.message}")
         }
 
         // 5. Fallback to direct context.startActivity

@@ -72,7 +72,7 @@ object AppLauncher {
         }
 
         // 2. Fallback / supplement with PackageManager for current user if LauncherApps returned nothing
-        if (apps.isEmpty()) {
+        run {
             val intent = Intent(Intent.ACTION_MAIN, null).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
             }
@@ -85,7 +85,7 @@ object AppLauncher {
             for (ri in resolveInfos) {
                 val pkg = ri.activityInfo?.packageName ?: continue
                 if (!ri.activityInfo.enabled) continue
-                if (pm.getLaunchIntentForPackage(pkg) == null) continue
+                if (pm.getLaunchIntentForPackage(pkg) == null || apps.any { it.packageName == pkg && !it.isDualOrWorkProfile }) continue
                 val label = ri.loadLabel(pm).toString()
                 val component = ComponentName(pkg, ri.activityInfo.name)
                 apps.add(
@@ -146,6 +146,24 @@ object AppLauncher {
             .ifEmpty { rawQuery }
 
         val apps = getLaunchableApps(context)
+        val known = when (cleanQuery) {
+            "whatsapp", "whats app", "వాట్సాప్", "వాట్సప్", "వాట్స్ యాప్", "com.whatsapp" -> "com.whatsapp"
+            "whatsapp business", "com.whatsapp.w4b" -> "com.whatsapp.w4b"
+            "youtube", "యూట్యూబ్", "com.google.android.youtube" -> "com.google.android.youtube"
+            "instagram", "ఇన్స్టాగ్రామ్", "com.instagram.android" -> "com.instagram.android"
+            "chrome", "క్రోమ్", "com.android.chrome" -> "com.android.chrome"
+            else -> null
+        }
+        if (known != null) {
+            val matches = apps.filter { it.packageName == known }
+            if (matches.isNotEmpty()) return matches.sortedBy { it.isDualOrWorkProfile }
+            val launch = context.packageManager.getLaunchIntentForPackage(known)
+            if (launch != null) return listOf(InstalledApp(cleanQuery, known, componentName = launch.component))
+            if (known == "com.whatsapp") {
+                val business = apps.filter { it.packageName == "com.whatsapp.w4b" }
+                if (business.isNotEmpty()) return business.sortedBy { it.isDualOrWorkProfile }
+            }
+        }
 
         SPOKEN_ALIASES[cleanQuery]?.let { candidates ->
             for (candidate in candidates) {
@@ -254,6 +272,11 @@ object AppLauncher {
             return if (success) OpenAppResult.Success(matches[0]) else OpenAppResult.Failure
         }
 
+        if (targetIndex == null && matches.map { it.packageName }.distinct().size == 1) {
+            val primary = matches.firstOrNull { !it.isDualOrWorkProfile } ?: return OpenAppResult.Failure
+            return if (launchInstalledApp(context, primary, 1)) OpenAppResult.Success(primary) else OpenAppResult.Failure
+        }
+
         val displayMatches = if (matches.size >= 2) matches else listOf(
             matches[0],
             matches[0].copy(label = "${matches[0].label} 2", isDualOrWorkProfile = true)
@@ -274,10 +297,13 @@ object AppLauncher {
     fun launchApp(context: Context, appName: String, appNumber: Int? = null): Boolean {
         return when (openAppResult(context, appName, appNumber)) {
             is OpenAppResult.Success -> true
-            is OpenAppResult.MultipleFound -> true
+            is OpenAppResult.MultipleFound -> false
             else -> false
         }
     }
+
+    fun expectedPackages(context: Context, appName: String): Set<String> =
+        findMatchingApps(context, appName).map { it.packageName }.toSet()
 
     fun launchInstalledApp(context: Context, app: InstalledApp, appNumber: Int = 1): Boolean {
         return try {

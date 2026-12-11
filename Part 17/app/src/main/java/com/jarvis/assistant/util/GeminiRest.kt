@@ -29,10 +29,11 @@ object GeminiRest {
     private const val OK = 0
     private const val RETRY = 1
     private const val KEY_PROBLEM = 2
+    private const val BLOCKED = 3
 
     // Free-tier-capable IDs, not a statement of the account's billing or available quota.
-    private val FAST_MODELS = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite")
-    private val STRONG_MODELS = listOf("gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")
+    private val FAST_MODELS = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite")
+    private val STRONG_MODELS = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")
     private val SEARCH_MODELS = listOf("gemini-2.5-flash-lite")
 
     internal fun modelQueue(available: List<String>?, strong: Boolean, search: Boolean): List<String> {
@@ -110,6 +111,7 @@ object GeminiRest {
                 coroutineContext.ensureActive()
                 if (outcome.kind == OK) return@withContext Reply(outcome.json, null, null, model)
                 if (outcome.kind == KEY_PROBLEM) return@withContext Reply(null, "KEY", outcome.message, model)
+                if (outcome.kind == BLOCKED) return@withContext Reply(null, "BLOCKED", outcome.message, model)
                 if (outcome.cooldownMs > 0L) {
                     val until = SystemClock.elapsedRealtime() + outcome.cooldownMs
                     routing.cooldown.merge(model, until) { a, b -> maxOf(a, b) }
@@ -131,7 +133,14 @@ object GeminiRest {
                 val text = response.body?.string().orEmpty()
                 if (response.isSuccessful) {
                     try {
-                        Outcome(OK, JSONObject(text), "")
+                        val json = JSONObject(text)
+                        val reason = finishReason(json)
+                        val blocked = json.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
+                        if ((blocked.isNotBlank() && blocked != "BLOCK_REASON_UNSPECIFIED") || reason in setOf("SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII")) {
+                            Outcome(BLOCKED, null, "Request blocked by provider policy")
+                        } else if (extractText(json).isBlank()) {
+                            Outcome(RETRY, null, "empty model answer", 15_000L)
+                        } else Outcome(OK, json, "")
                     } catch (e: Exception) {
                         Outcome(RETRY, null, "unreadable response")
                     }
@@ -143,7 +152,7 @@ object GeminiRest {
                             val seconds = response.header("Retry-After")?.toLongOrNull()?.coerceIn(60L, 86_400L) ?: 60L
                             Outcome(RETRY, null, "HTTP 429: quota limited", seconds * 1000L)
                         }
-                        404 -> Outcome(RETRY, null, "HTTP 404: model unavailable", 300_000L)
+                        404, 410 -> Outcome(RETRY, null, "HTTP " + response.code + ": model unavailable", 300_000L)
                         503 -> Outcome(RETRY, null, "HTTP 503: provider unavailable", 30_000L)
                         401, 403 -> Outcome(KEY_PROBLEM, null, "HTTP " + response.code + ": key or project denied")
                         400 -> if (msg.contains("API key", ignoreCase = true)) {

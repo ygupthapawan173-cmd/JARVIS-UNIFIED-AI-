@@ -43,12 +43,13 @@ class GeminiLiveWebSocket(
 
     private val client = sharedClient
 
-    private var activeModel: String = when (model) {
+    @Volatile private var activeModel: String = when (model) {
         GeminiConstants.MODEL_3_8_LIVE -> GeminiConstants.MODEL_3_8_LIVE
         GeminiConstants.MODEL_3_1_FLASH_AGENT -> GeminiConstants.MODEL_3_1_FLASH
         else -> if (model.isNotBlank() && !model.contains("2.5")) model else GeminiConstants.DEFAULT_MODEL
     }
 
+    private val rejectedLiveModels = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private var webSocket: WebSocket? = null
     private val isConnected = AtomicBoolean(false)
     private val isSetupComplete = AtomicBoolean(false)
@@ -64,6 +65,7 @@ class GeminiLiveWebSocket(
     fun connect(scope: CoroutineScope) {
         coroutineScope = scope
         isManuallyStopped.set(false)
+        rejectedLiveModels.clear()
         initiateConnection()
     }
 
@@ -128,7 +130,7 @@ class GeminiLiveWebSocket(
                     if (isQuotaError) {
                         Log.w(TAG, "Gemini rate-limited or connection collision (code=$code, reason=$reason). Retrying in cooldown...")
                         listener.onConnectionStateChanged("COOLDOWN • RETRYING")
-                        scheduleReconnect()
+                        scheduleReconnect(60_000L)
                         return
                     }
 
@@ -137,13 +139,10 @@ class GeminiLiveWebSocket(
                                            reason.contains("not found", ignoreCase = true) ||
                                            reason.contains("not supported", ignoreCase = true)
                         if (isModelError) {
-                            if (activeModel != GeminiConstants.MODEL_3_8_LIVE) {
-                                Log.w(TAG, "Model $activeModel rejected by Gemini ($reason). Auto-falling back to ${GeminiConstants.MODEL_3_8_LIVE}")
-                                activeModel = GeminiConstants.MODEL_3_8_LIVE
-                                listener.onConnectionStateChanged("RECONNECTING...")
-                                scheduleReconnect()
-                                return
-                            }
+                            rejectedLiveModels.add(activeModel)
+                            listener.onConnectionStateChanged("RECONNECTING...")
+                            scheduleReconnect(discoverAlternative = true)
+                            return
                         }
                         listener.onError("Gemini setup was rejected: $reason", isFatal = true, errorCode = "SETUP_REJECTED")
                         listener.onConnectionStateChanged("OFFLINE")
@@ -187,7 +186,7 @@ class GeminiLiveWebSocket(
                     if (isQuotaError) {
                         Log.w(TAG, "Quota / rate limit hit (HTTP $code: $errorMsg). Retrying in cooldown...")
                         listener.onConnectionStateChanged("COOLDOWN • RETRYING")
-                        scheduleReconnect()
+                        scheduleReconnect(60_000L)
                         return
                     }
 
@@ -940,15 +939,49 @@ class GeminiLiveWebSocket(
         }
     }
 
-    private fun scheduleReconnect() {
+    private fun scheduleReconnect(waitMs: Long = 500L, discoverAlternative: Boolean = false) {
         reconnectJob?.cancel()
         reconnectJob = coroutineScope?.launch(Dispatchers.IO) {
-            delay(500)
+            delay(waitMs)
             if (!isManuallyStopped.get()) {
+                if (discoverAlternative) {
+                    val alternate = discoverLiveAlternative()
+                    if (!isActive || isManuallyStopped.get()) return@launch
+                    if (alternate == null) {
+                        listener.onError("No compatible Live model available.", isFatal = true, errorCode = "SETUP_REJECTED")
+                        listener.onConnectionStateChanged("OFFLINE")
+                        return@launch
+                    }
+                    activeModel = alternate
+                }
+                if (!isActive || isManuallyStopped.get()) return@launch
                 Log.d(TAG, "Attempting auto-reconnect...")
                 initiateConnection()
             }
         }
+    }
+
+    private fun discoverLiveAlternative(): String? {
+        val allowed = listOf(GeminiConstants.MODEL_3_1_FLASH, GeminiConstants.MODEL_3_8_LIVE)
+            .filterNot { it in rejectedLiveModels }
+        if (allowed.isEmpty()) return null
+        val available: Set<String>? = try {
+            val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200")
+                .header("x-goog-api-key", apiKey).build()
+            client.newBuilder().callTimeout(5, TimeUnit.SECONDS).followRedirects(false)
+                .followSslRedirects(false).build().newCall(req).execute().use { response ->
+                    if (!response.isSuccessful) return@use null
+                    val json = JSONObject(response.body?.string().orEmpty())
+                    if (json.optString("nextPageToken").isNotBlank()) return@use null
+                    val models = json.optJSONArray("models") ?: return@use null
+                    (0 until models.length()).mapNotNull { i ->
+                        val item = models.optJSONObject(i) ?: return@mapNotNull null
+                        val methods = item.optJSONArray("supportedGenerationMethods") ?: return@mapNotNull null
+                        if ((0 until methods.length()).any { methods.optString(it).equals("bidiGenerateContent", true) }) item.optString("name") else null
+                    }.toSet()
+                }
+        } catch (_: Exception) { null }
+        return allowed.firstOrNull { available == null || it in available }
     }
 
     private fun stopTimers() {

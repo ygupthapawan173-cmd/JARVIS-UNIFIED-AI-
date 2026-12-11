@@ -1749,16 +1749,17 @@ class JarvisConversationService : Service() {
                             }
                         } else {
                             // 2. Native app launch via AppLauncher
+                            val expectedNativePackages = com.jarvis.assistant.util.AppLauncher.expectedPackages(this@JarvisConversationService, appName)
                             val launched = executeSerializedTaskMutation("open-app:$appName") {
                                 com.jarvis.assistant.util.AppLauncher.launchApp(this@JarvisConversationService, appName, appNumber)
                             }
                             if (launched) {
                                 Log.i("JarvisService", "open_app: launched native app '$appName'")
                                 result.put("success", true)
-                                result.put("message", "Opened $appName app.")
+                                result.put("message", "Launch requested for $appName; awaiting foreground verification.")
                                 val orchestrator = com.jarvis.assistant.vision.VisualTaskOrchestrator.getInstance()
                                 val startupWait = orchestrator.waitForUiState(
-                                    expectedPackage = expectedPackageForTask(autonomousTaskGoal),
+                                    expectedPackage = expectedNativePackages.singleOrNull() ?: expectedPackageForTask(appName),
                                     timeoutMs = 12_000L
                                 )
                                 val summary = com.jarvis.assistant.vision.UiGroundingEngine().formatElementsSummary(startupWait.elements, startupWait.root)
@@ -1769,14 +1770,14 @@ class JarvisConversationService : Service() {
                                 }
                                 val foregroundPackage = com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.instance
                                     ?.getActiveRootNode()?.packageName?.toString().orEmpty()
-                                val expectedPackage = expectedPackageForTask(autonomousTaskGoal)
-                                val appVerified = startupWait.ready &&
-                                    (expectedPackage?.let { foregroundPackage.contains(it, ignoreCase = true) } ?: foregroundPackage.isNotBlank())
+                                val appVerified = startupWait.ready && foregroundPackage in expectedNativePackages
                                 result.put("verified", appVerified)
+                                result.put("success", appVerified)
+                                result.put("message", if (appVerified) "Opened $appName app." else "Launch requested but not verified. Unlock the device or check Accessibility and inspect the current screen.")
                                 val spotifyPlaybackRequest = expectedPackageForTask(autonomousTaskGoal) == "spotify" &&
                                     listOf("play", "bajao", "chalao", "gaana chala", "gana chala")
                                         .any { autonomousTaskGoal.contains(it, ignoreCase = true) }
-                                if (launched && spotifyPlaybackRequest && appName.contains("spotify", ignoreCase = true)) {
+                                if (appVerified && spotifyPlaybackRequest && appName.contains("spotify", ignoreCase = true)) {
                                     val playback = orchestrator.runSpotifySmartSearch(autonomousTaskGoal)
                                     result.put("success", playback.success)
                                     result.put("verified", playback.verified ?: false)

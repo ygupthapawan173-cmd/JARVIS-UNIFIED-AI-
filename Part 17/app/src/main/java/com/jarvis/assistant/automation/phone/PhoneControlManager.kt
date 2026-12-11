@@ -40,6 +40,10 @@ class PhoneControlManager(
             "insta" to "com.instagram.android",
             "whatsapp" to "com.whatsapp",
             "whats app" to "com.whatsapp",
+            "whatsapp business" to "com.whatsapp.w4b",
+            "వాట్సాప్" to "com.whatsapp",
+            "వాట్సప్" to "com.whatsapp",
+            "యూట్యూబ్" to "com.google.android.youtube",
             "facebook" to "com.facebook.katana",
             "fb" to "com.facebook.katana",
             "messenger" to "com.facebook.orca",
@@ -627,6 +631,20 @@ class PhoneControlManager(
     // App Launching (Smart resolution with 100+ aliases)
     // -------------------------------------------------------------
 
+    suspend fun openAppVerified(appNameOrPackage: String): String {
+        val expected = com.jarvis.assistant.util.AppLauncher.expectedPackages(context, appNameOrPackage)
+        val requested = openApp(appNameOrPackage)
+        if (expected.isEmpty() || !requested.startsWith("Launch requested")) return requested
+        val a11y = com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.instance
+            ?: return "Launch requested for $appNameOrPackage; foreground not verified."
+        repeat(20) {
+            val foreground = a11y.getActiveRootNode()?.packageName?.toString()
+            if (foreground in expected) return "Opened $appNameOrPackage."
+            kotlinx.coroutines.delay(150L)
+        }
+        return "Launch requested for $appNameOrPackage, but not verified. Check the unlocked screen."
+    }
+
     fun openApp(appNameOrPackage: String): String {
         val clean = appNameOrPackage.trim().lowercase(Locale.ROOT)
         Log.i(TAG, "openApp called with: '$clean'")
@@ -711,8 +729,8 @@ class PhoneControlManager(
         }
 
         // Step 2: Search installed launcher activities and applications
-        if (targetPackage == null) {
-            targetPackage = resolveInstalledPackageByName(clean)
+        if (targetPackage == null || context.packageManager.getLaunchIntentForPackage(targetPackage) == null) {
+            targetPackage = com.jarvis.assistant.util.AppLauncher.findMatchingApps(context, clean).firstOrNull { !it.isDualOrWorkProfile }?.packageName ?: resolveInstalledPackageByName(clean)
         }
 
         if (targetPackage != null) {
@@ -722,8 +740,8 @@ class PhoneControlManager(
             if (launchIntent != null) {
                 return try {
                     val launched = ActivityLauncherHelper.startActivitySafely(context, launchIntent)
-                    Log.i(TAG, "Successfully launched via ActivityLauncherHelper: $targetPackage ($launched)")
-                    "Opening ${clean.replaceFirstChar { it.uppercase() }}."
+                    Log.i(TAG, "Launch requested via ActivityLauncherHelper: $targetPackage ($launched)")
+                    if (launched) "Launch requested for ${clean.replaceFirstChar { it.uppercase() }}." else "Could not launch $clean. Unlock the phone or enable Accessibility if needed."
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to launch $targetPackage: ${e.message}")
                     "Failed to launch app."

@@ -51,7 +51,7 @@ class CommandExecutor(
                     phoneManager.setVolumePercent(command.level)
                 }
             }
-            is JarvisCommand.OpenApp -> phoneManager.openApp(command.packageName)
+            is JarvisCommand.OpenApp -> phoneManager.openAppVerified(command.packageName)
             is JarvisCommand.OpenWebUrls -> phoneManager.openMultipleUrls(command.urls)
             is JarvisCommand.PhoneCall -> phoneManager.makePhoneCall(command.contactOrNumber)
             is JarvisCommand.SearchWeb -> phoneManager.searchWeb(command.query)

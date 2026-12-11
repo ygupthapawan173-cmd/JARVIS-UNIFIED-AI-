@@ -83,6 +83,7 @@ object WebSearchEngine {
             return fallbackSearch(query, parsed.error + " (model " + reply.model + ")")
         }
 
+        if (reply.error == "BLOCKED") return SearchResult("", emptyList(), reply.detail ?: "Request blocked by provider policy.")
         val friendly = when (reply.error) {
             "NO_KEY" -> "No Gemini API key is saved. Ask the user to add it in Settings."
             "KEY" -> "Google rejected the Gemini API key. Ask the user to check it in Settings."
@@ -136,8 +137,7 @@ object WebSearchEngine {
                 }
                 val links = Regex("class=\"result__a\"[^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
                     .findAll(html).toList()
-                val snippets = Regex("class=\"result__snippet\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
-                    .findAll(html).toList()
+                // Pair each snippet with its own result block.
                 if (links.isEmpty()) {
                     return@withContext SearchResult("", emptyList(), "No results found.", whyGeminiFailed)
                 }
@@ -147,8 +147,13 @@ object WebSearchEngine {
                     if (sources.size >= 6) break
                     val title = clean(m.groupValues[2])
                     val link = decodeDdgLink(m.groupValues[1])
-                    if (title.isEmpty() || link.isEmpty()) continue
-                    val snippet = if (i < snippets.size) clean(snippets[i].groupValues[1]) else ""
+                    if (title.isEmpty() || link.isEmpty() || sources.any { it.uri == link }) continue
+                    val host = runCatching { java.net.URI(link).host }.getOrNull()?.lowercase() ?: continue
+                    if (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com")) continue
+                    val end = links.getOrNull(i + 1)?.range?.first ?: html.length
+                    val block = html.substring(m.range.last + 1, end)
+                    val snippet = Regex("class=\"result__snippet\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
+                        .find(block)?.groupValues?.get(1)?.let { clean(it) }.orEmpty()
                     sources.add(Source(title, link))
                     sb.append("\u2022 ").append(title)
                     if (snippet.isNotEmpty()) sb.append(" - ").append(snippet)
