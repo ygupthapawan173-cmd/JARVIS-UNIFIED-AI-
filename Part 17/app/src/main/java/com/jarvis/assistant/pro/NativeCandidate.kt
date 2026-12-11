@@ -274,6 +274,53 @@ internal object NativeCandidate {
         return ids
     }
 
+    internal data class SelectedFeatures(val ids: List<Int>, val request: String, val targets: List<String>)
+
+    internal fun selectedFeatures(rawIds: String): SelectedFeatures {
+        val ids = parseFeatureIds(rawIds)
+        val ideas = ids.map { id -> featureIdeas.single { it.id == id } }
+        val targets = editableSelection(ideas.flatMap { it.files })
+        require(targets.size == ideas.flatMap { it.files }.distinct().size) { "Feature contains an unsupported source target." }
+        return SelectedFeatures(ids, "Implement these explicitly selected feature improvements together; preserve existing behavior: " +
+            ideas.joinToString("; ") { it.title + ": " + it.detail }, targets)
+    }
+
+    // Structured IDs must agree with the actual spoken selection.
+    // This authorizes development only, never release.
+    internal fun explicitFeatureSelection(request: String, rawIds: String): SelectedFeatures {
+        val q = request.lowercase(java.util.Locale.ROOT)
+        val words = q.split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.isNotBlank() }
+        require(words.any { it in setOf("add", "implement", "యాడ్", "జోడించు", "చేర్చు", "జోడించుకో", "చేర్చుకో") }) {
+            "Explicitly ask to add the numbered features."
+        }
+        require(words.none { it in setOf("not", "never", "dont", "no", "cancel", "వద్దు", "కాదు", "ఆపు") } &&
+            !q.contains("don't") && !q.contains("చేయకు") && !q.contains("చెయ్యకు")) {
+            "Negative or cancelled feature selection."
+        }
+        val ordinals = listOf(
+            setOf("1", "first", "one", "మొదటిది", "ఒకటి"),
+            setOf("2", "second", "two", "రెండోది", "రెండవది", "రెండు", "రెండో", "రెండవ"),
+            setOf("3", "third", "three", "మూడోది", "మూడవది", "మూడు", "మూడో"),
+            setOf("4", "fourth", "four", "నాలుగోది", "నాలుగవది", "నాలుగు", "నాలుగో"),
+            setOf("5", "fifth", "five", "ఐదోది", "ఐదవది", "ఐదు", "ఐదో")
+        )
+        val spoken = words.mapNotNull { word ->
+            ordinals.indexOfFirst { word in it }.takeIf { it >= 0 }?.plus(1)
+        }.toSet()
+        val selection = selectedFeatures(rawIds)
+        require(spoken == selection.ids.toSet()) { "Spoken feature numbers do not match; repeat the exact selection." }
+        return selection
+    }
+
+    suspend fun resolveSelectedFeatures(request: String, rawIds: String): SelectedFeatures {
+        val selection = explicitFeatureSelection(request, rawIds)
+        val catalog = discoverPublicSources()
+        require(selection.ids.all { id -> availableFeatureIdeas(catalog).any { it.id == id } }) {
+            "Selected source files are unavailable at the current revision."
+        }
+        return selection
+    }
+
     suspend fun featureDiscoveryReport(): String {
         val catalog = discoverPublicSources()
         val ideas = availableFeatureIdeas(catalog)

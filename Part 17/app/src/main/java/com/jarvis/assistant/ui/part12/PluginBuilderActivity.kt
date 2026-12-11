@@ -25,6 +25,7 @@ class PluginBuilderActivity : AppCompatActivity() {
         const val EXTRA_VOICE_OPERATION = "native_voice_operation"
         const val EXTRA_VOICE_PATH = "native_voice_path"
         const val EXTRA_VOICE_REQUEST = "native_voice_request"
+        const val EXTRA_FEATURE_IDS = "native_feature_ids"
     }
     private lateinit var status: TextView
     private var category = "apps"
@@ -204,11 +205,15 @@ class PluginBuilderActivity : AppCompatActivity() {
         card.addView(UiKit.label(this, "Optional: after two reviews and verified Green CI, release only existing decorative accent color literal changes without a second prompt. Kotlin, layouts, status colors, permissions and security changes require owner review. Android installation still requires confirmation.", 12f, muted = true))
         val voiceOperation = intent.getStringExtra(EXTRA_VOICE_OPERATION).orEmpty().takeIf { it in NativeCandidate.voiceOperations }
         val voicePath = NativeCandidate.voicePath(intent.getStringExtra(EXTRA_VOICE_PATH).orEmpty(), voiceOperation == "read_source")
-        val voiceRequest = if (voiceOperation != null) intent.getStringExtra(EXTRA_VOICE_REQUEST).orEmpty().take(6000) else ""
-        val voiceBatches = if (voicePath == null && voiceOperation != "read_source")
-            NativeCandidate.planBatches(NativeCandidate.suggestAllPaths(voiceRequest)) else emptyList()
+        val voiceFeatureIds = intent.getStringExtra(EXTRA_FEATURE_IDS)
+        val selectedFeatures = voiceFeatureIds?.let { ids -> runCatching { NativeCandidate.selectedFeatures(ids) }.getOrNull() }
+        val voiceRequest = if (voiceFeatureIds != null) selectedFeatures?.request.orEmpty()
+            else if (voiceOperation != null) intent.getStringExtra(EXTRA_VOICE_REQUEST).orEmpty().take(6000) else ""
+        val voiceBatches = if (voiceFeatureIds != null) NativeCandidate.planBatches(selectedFeatures?.targets.orEmpty())
+            else if (voicePath == null && voiceOperation != "read_source")
+                NativeCandidate.planBatches(NativeCandidate.suggestAllPaths(voiceRequest)) else emptyList()
         val chosen = linkedSetOf<String>()
-        if (voicePath != null) chosen.add(voicePath) else if (voiceBatches.size <= 1)
+        if (voicePath != null && voiceFeatureIds == null) chosen.add(voicePath) else if (voiceBatches.size <= 1)
             chosen.addAll(voiceBatches.firstOrNull().orEmpty())
         val targetLabel = UiKit.label(this, "", 12f, muted = true)
         fun showTargets() { targetLabel.text = chosen.joinToString("\n") { path ->
@@ -360,7 +365,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                         record(completed.describe())
                         if (completed.verifiedGreen) {
                             val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-                            if (autoRepair && NativeCandidate.automaticPaletteReleaseEnabled(this@PluginBuilderActivity) &&
+                            if (voiceFeatureIds == null && autoRepair && NativeCandidate.automaticPaletteReleaseEnabled(this@PluginBuilderActivity) &&
                                 NativeCandidate.savedAutomationToken(this@PluginBuilderActivity) == token &&
                                 lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && keyguard?.isDeviceLocked != true &&
                                 NativeCandidate.eligibleForAutomaticPaletteRelease(active)) {
@@ -683,8 +688,8 @@ class PluginBuilderActivity : AppCompatActivity() {
                     if (!CodingEngine.hasConfigured(this)) {
                         result.text = "Save a Kilo or NVIDIA coding key, then generate the candidate."
                     } else if (voiceBatches.size > 1) {
-                        result.text = "Request spans " + voiceBatches.size + " candidates. Select a batch; no partial upgrade was started."
-                        showBatchPlan(voiceBatches)
+                        result.text = "Request spans " + voiceBatches.size + " candidates. No partial upgrade was started. Combined verification is required."
+                        if (voiceFeatureIds == null) showBatchPlan(voiceBatches)
                     } else if (NativeCandidate.editableSelection(chosen.toList()).isEmpty()) {
                         result.text = "Select supported source files for this request first."
                     } else {

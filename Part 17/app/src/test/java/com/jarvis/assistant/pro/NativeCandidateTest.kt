@@ -76,6 +76,19 @@ class NativeCandidateTest {
         org.junit.Assert.assertFalse("plan_features" in NativeCandidate.voiceOperations)
     }
 
+    @Test fun spokenFeatureAddRequiresMatchingExplicitIds() {
+        val selected = NativeCandidate.explicitFeatureSelection("రెండోది నాలుగోది యాడ్ చెయ్ జార్విస్", "2,4")
+        assertEquals(listOf(2,4), selected.ids)
+        assertEquals(6, selected.targets.size)
+        org.junit.Assert.assertTrue(selected.request.contains("Calculator history improvements"))
+        org.junit.Assert.assertTrue(selected.request.contains("Chat readability"))
+        assertEquals(selected, NativeCandidate.explicitFeatureSelection("Add second and fourth", "2,4"))
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.explicitFeatureSelection("Add second", "2,4") }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.explicitFeatureSelection("Second and fourth", "2,4") }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.explicitFeatureSelection("Do not add second", "2") }.isFailure)
+        org.junit.Assert.assertFalse("prepare_features" in NativeCandidate.voiceOperations)
+    }
+
     @Test fun automaticPaletteScopeIsLiteralAndDecorativeOnly() {
         val source = "<resources>\n<color name=\"primary_cyan\">#2563EB</color>\n<color name=\"status_red\">#EF4444</color>\n</resources>"
         org.junit.Assert.assertTrue(NativeCandidate.isDecorativePaletteOnly(source, source.replace("#2563EB", "#123ABC")))

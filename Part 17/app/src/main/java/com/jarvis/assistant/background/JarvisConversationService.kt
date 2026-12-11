@@ -1791,6 +1791,33 @@ class JarvisConversationService : Service() {
                                 result.put("success", false)
                                 result.put("message", e.message ?: "Read-only feature planning failed.")
                             }
+                        } else if (operation == "prepare_features" && request.isNotBlank() && request.length <= 6000) {
+                            if (keyguard?.isDeviceLocked == true) {
+                                result.put("success", false)
+                                result.put("message", "Unlock before starting a feature candidate.")
+                            } else {
+                                try {
+                                    val selected = native.resolveSelectedFeatures(request, args.optString("feature_ids", ""))
+                                    val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
+                                    val intent = Intent(this@JarvisConversationService, screen)
+                                        .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_OPERATION, "add_feature")
+                                        .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_REQUEST, request)
+                                        .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_FEATURE_IDS, selected.ids.joinToString(","))
+                                    val launched = withContext(Dispatchers.Main) {
+                                        com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(this@JarvisConversationService, intent)
+                                    }
+                                    result.put("success", launched)
+                                    result.put("verified", false)
+                                    result.put("message", if (launched)
+                                        "Selected features sent to the reviewed builder. With configured keys and automatic testing enabled, a supported candidate can be generated, reviewed twice and tested. No release verified."
+                                    else "Could not open the reviewed builder.")
+                                    result.put("system_directive", "Do not click approval buttons, type tokens or claim a successful release. Feature selection authorizes preparation only.")
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (e: Exception) {
+                                    result.put("success", false)
+                                    result.put("message", e.message ?: "Feature selection failed.")
+                                }
+                            }
                         } else if (operation !in native.voiceOperations || request.isBlank() || request.length > 6000) {
                             result.put("success", false)
                             result.put("message", "An explicit spoken native development request (up to 6000 characters) is required. Ask the user to repeat it.")
