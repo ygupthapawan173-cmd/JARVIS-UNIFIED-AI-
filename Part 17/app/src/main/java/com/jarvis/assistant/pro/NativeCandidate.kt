@@ -19,6 +19,26 @@ internal object NativeCandidate {
     private const val API = "https://api.github.com/repos/$REPO"
     const val CHECKS_URL = "https://github.com/$REPO/actions/workflows/candidate-check.yml"
     val paths = listOf("util/MathSolver.kt", "util/MathEngine.kt", "util/MathHistory.kt", "util/CurrencyRepository.kt", "pro/Planner.kt")
+    // The same reviewed allowlist applies to voice and manual native development.
+    val voiceOperations = setOf("read_source", "self_upgrade", "self_repair", "add_feature")
+
+    fun voicePath(value: String): String? {
+        val target = value.trim()
+        if (target.isEmpty()) return null
+        return paths.singleOrNull { it.equals(target, true) || it.substringAfterLast('/').equals(target, true) }
+    }
+
+    data class SourceSnapshot(val base: String, val path: String, val text: String)
+
+    suspend fun readSource(path: String): SourceSnapshot = withContext(Dispatchers.IO) {
+        require(path in paths) { "Unsupported source path" }
+        val base = JSONObject(get("$API/git/ref/heads/main", 64_000)).getJSONObject("object").getString("sha")
+        require(Regex("[0-9a-f]{40}").matches(base)) { "Invalid GitHub commit" }
+        val full = ROOT + path
+        val rawUrl = "https://raw.githubusercontent.com/$REPO/$base/" + full.replace(" ", "%20")
+        SourceSnapshot(base, full, get(rawUrl, 48_000))
+    }
+
     private val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
         .callTimeout(25, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false)
         .retryOnConnectionFailure(false).build()

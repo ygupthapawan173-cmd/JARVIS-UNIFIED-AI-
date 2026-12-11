@@ -1702,6 +1702,37 @@ class JarvisConversationService : Service() {
                 val result = JSONObject()
 
                 when (name) {
+                    "native_development" -> {
+                        val operation = args.optString("operation", "")
+                        val request = currentTurnUserText.toString().trim()
+                        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                        val native = com.jarvis.assistant.pro.NativeCandidate
+                        if (operation !in native.voiceOperations || request.isBlank() || request.length > 6000) {
+                            result.put("success", false)
+                            result.put("message", "An explicit spoken native development request (up to 6000 characters) is required. Ask the user to repeat it.")
+                        } else if (keyguard?.isDeviceLocked == true) {
+                            result.put("success", false)
+                            result.put("message", "Unlock the phone before opening the reviewed native development workflow.")
+                        } else {
+                            val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
+                            val path = native.voicePath(args.optString("path", ""))
+                            val intent = Intent(this@JarvisConversationService, screen)
+                                .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_OPERATION, operation)
+                                .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_REQUEST, request)
+                            if (path != null) intent.putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_PATH, path)
+                            val launched = withContext(Dispatchers.Main) {
+                                com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(this@JarvisConversationService, intent)
+                            }
+                            result.put("success", launched)
+                            result.put("verified", false)
+                            result.put("message", if (launched) {
+                                "Native development screen launch requested. " +
+                                    (if (path == null) "Select one supported source file; your spoken request is filled in. " else "Source read or candidate generation can start on the screen. ") +
+                                    "No source change, test, promotion or release has been verified. Wait for the user's review."
+                            } else "Could not confirm the screen launch. Open App & Skill Builder or tap the launch notification if shown.")
+                            result.put("system_directive", "Do not click approval buttons, type GitHub tokens, or claim a completed upgrade. Stop automation here; the owner reviews the source or proposal on screen.")
+                        }
+                    }
                     "open_app" -> {
                         val appName = args.optString("app_name", "")
                         val appNumber = if (args.has("app_number")) args.optInt("app_number", 1) else null

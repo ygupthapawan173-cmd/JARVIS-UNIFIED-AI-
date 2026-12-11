@@ -21,6 +21,15 @@ class NativeCandidateTest {
         assertEquals("android {\n    versionCode = 162\n    versionName = \"8.0.9\"\n}\n", NativeCandidate.nextVersion(source))
     }
 
+    @Test fun voiceOperationsUseExistingAllowlist() {
+        assertEquals(setOf("read_source", "self_upgrade", "self_repair", "add_feature"), NativeCandidate.voiceOperations)
+        assertEquals("util/MathSolver.kt", NativeCandidate.voicePath("MathSolver.kt"))
+        assertEquals("pro/Planner.kt", NativeCandidate.voicePath("PRO/PLANNER.KT"))
+        assertNull(NativeCandidate.voicePath("../MathSolver.kt"))
+        assertNull(NativeCandidate.voicePath("network/GeminiLiveWebSocket.kt"))
+        assertNull(NativeCandidate.voicePath(""))
+    }
+
     @Test fun utf8Hash() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", NativeCandidate.sha("abc"))
     }

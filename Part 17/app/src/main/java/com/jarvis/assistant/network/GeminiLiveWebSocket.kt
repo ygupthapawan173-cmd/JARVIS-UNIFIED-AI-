@@ -242,6 +242,26 @@ class GeminiLiveWebSocket(
                 })
                 put("tools", JSONArray().put(JSONObject().apply {
                     put("functionDeclarations", JSONArray().apply {
+                        // Native development only opens a reviewed workflow; never authorizes GitHub writes.
+                        put(JSONObject().apply {
+                            put("name", "native_development")
+                            put("description", "For an explicit user request to read JARVIS native source, upgrade JARVIS itself, repair its own code, or add a native feature. Opens the existing reviewed builder. Does not approve, test, push or install changes. For Telugu or English requests use this tool, not general app-opening or PC coding tools.")
+                            put("parameters", JSONObject().apply {
+                                put("type", "OBJECT")
+                                put("properties", JSONObject().apply {
+                                    put("operation", JSONObject().apply {
+                                        put("type", "STRING")
+                                        put("enum", JSONArray().put("read_source").put("self_upgrade").put("self_repair").put("add_feature"))
+                                    })
+                                    put("path", JSONObject().apply {
+                                        put("type", "STRING")
+                                        put("description", "Optional supported file: util/MathSolver.kt, util/MathEngine.kt, util/MathHistory.kt, util/CurrencyRepository.kt, pro/Planner.kt. Select only when the user's request clearly identifies the relevant file; otherwise omit.")
+                                    })
+                                })
+                                put("required", JSONArray().put("operation"))
+                            })
+                        })
+
                         // 1. open_app
                         put(JSONObject().apply {
                             put("name", "open_app")
