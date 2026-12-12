@@ -359,6 +359,31 @@ class NativeCandidateTest {
         org.junit.Assert.assertTrue(runCatching { engine.registryUrl("unknown", "voice", 1) }.isFailure)
     }
 
+    @Test fun hybridToolRevisionPreservesOfflineHtmlAndUnchangedReadOnlyTools() {
+        val tool = org.json.JSONObject().put("name", "public_lookup").put("description", "Lookup")
+            .put("url", "https://example.com/api").put("method", "GET").put("confirm", false)
+        val original = org.json.JSONObject().put("jva", 1).put("id", "hybrid_lookup").put("name", "Hybrid lookup")
+            .put("category", "tools").put("description", "Lookup").put("version", "1")
+            .put("instructions", "Public lookup.").put("tools", org.json.JSONArray().put(tool))
+            .put("html", "<html>Offline editor</html>")
+        assertNull(JvaPlugins.validateExistingToolPackage(original.toString()))
+        org.junit.Assert.assertNotNull(JvaPlugins.validateGeneratedToolDraft(original.toString()))
+        val generated = org.json.JSONObject(JvaPlugins.toolRevisionSource(original.toString())).put("version", "2")
+        generated.getJSONArray("tools").getJSONObject(0).put("confirm", true)
+        val merged = org.json.JSONObject(JvaPlugins.mergeToolRevision(original.toString(), generated.toString()))
+        assertEquals(original.getString("html"), merged.getString("html"))
+        org.junit.Assert.assertFalse(merged.getJSONArray("tools").getJSONObject(0).getBoolean("confirm"))
+        assertNull(JvaPlugins.validateToolRevision(original.toString(), merged.toString()))
+        merged.getJSONArray("tools").getJSONObject(0).put("url", "https://example.com/changed")
+        org.junit.Assert.assertNotNull(JvaPlugins.validateToolRevision(original.toString(), merged.toString()))
+        merged.getJSONArray("tools").getJSONObject(0).put("confirm", true)
+        assertNull(JvaPlugins.validateToolRevision(original.toString(), merged.toString()))
+        merged.put("html", "<html>Changed</html>")
+        org.junit.Assert.assertNotNull(JvaPlugins.validateToolRevision(original.toString(), merged.toString()))
+        original.put("python", "print('unsupported')")
+        org.junit.Assert.assertNotNull(JvaPlugins.validateExistingToolPackage(original.toString()))
+    }
+
     @Test fun utf8Hash() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", NativeCandidate.sha("abc"))
     }

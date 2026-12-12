@@ -169,12 +169,13 @@ object PluginManager {
     }
 
     @Synchronized
-    internal fun replaceReviewedBatch(context: Context, before: Map<String, String>, after: Map<String, String>, finish: () -> Unit) {
+    internal fun replaceReviewedBatch(context: Context, before: Map<String, String>, after: Map<String, String>, restore: Boolean, finish: () -> Unit) {
         require(before.isNotEmpty() && before.keys == after.keys)
         for ((name, definition) in after) {
             val old = parse(before.getValue(name)).first ?: error("Invalid previous tool.")
             val next = parse(definition).first ?: error("Invalid revised tool.")
-            require(old.name == name && next.name == name && old.confirm && next.confirm)
+            require(old.name == name && next.name == name && (old.confirm || old.method == "GET"))
+            require(next.confirm || (next.method == "GET" && (restore || definition == before.getValue(name))))
         }
         val files = before.keys.associateWith { File(dir(context), it + ".json") }
         val original = files.mapValues { (_, file) ->
@@ -201,6 +202,7 @@ object PluginManager {
         val touched = mutableListOf<String>()
         try {
             for ((name, definition) in after) {
+                if (definition == before.getValue(name)) continue
                 touched.add(name)
                 write(files.getValue(name), definition)
             }

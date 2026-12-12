@@ -94,7 +94,7 @@ class PluginsActivity : AppCompatActivity() {
                         }.setNegativeButton("Cancel", null).show()
                 })
             }
-            if (local != null && JvaPlugins.validateGeneratedToolDraft(local) == null) {
+            if (local != null && JvaPlugins.validateExistingToolPackage(local) == null) {
                 card.addView(UiKit.button(this, "Improve / repair tool plugin") {
                     startActivity(android.content.Intent(this, PluginBuilderActivity::class.java)
                         .putExtra(PluginBuilderActivity.EXTRA_REVISION_ID, p.id))

@@ -144,8 +144,49 @@ object JvaPlugins {
         }
     }
 
+    // Imported and hybrid public tool packages may contain an offline HTML editor.
+    // Preserve that HTML exactly during tool revisions; do not send it to the coding provider.
+    internal fun toolRevisionSource(text: String): String {
+        require(text.toByteArray(Charsets.UTF_8).size <= 1_048_576)
+        val tokener = org.json.JSONTokener(text)
+        val original = tokener.nextValue() as? JSONObject ?: error("Expected a plugin object.")
+        require(tokener.nextClean() == '\u0000')
+        require(original.keys().asSequence().all {
+            it in setOf("jva", "id", "name", "category", "description", "version", "instructions", "tools", "html")
+        }) { "Unsupported package fields; PC scripts cannot use this revision workflow." }
+        require(original.optInt("jva") == 1 && original.optString("category", "tools") == "tools")
+        require(!original.has("html") || original.opt("html") is String)
+        require(original.optString("html").length <= 1_000_000)
+        val projected = JSONObject(original.toString())
+        projected.remove("html")
+        if (!projected.has("category")) projected.put("category", "tools")
+        if (!projected.has("description")) projected.put("description", projected.optString("name"))
+        if (!projected.has("version")) projected.put("version", "1")
+        if (!projected.has("instructions")) projected.put("instructions", "")
+        val tools = projected.getJSONArray("tools")
+        for (i in 0 until tools.length()) {
+            val tool = tools.getJSONObject(i)
+            val parsed = PluginManager.parse(tool.toString()).first ?: error("Invalid existing tool.")
+            require(parsed.confirm || parsed.method == "GET") { "Unreviewed write tool is not eligible." }
+            val url = java.net.URLDecoder.decode(parsed.url, "UTF-8")
+            require(!Regex("(?i)[?&](?:api[_-]?key|access[_-]?token|token|secret|password|signature|auth|key)=").containsMatchIn(url)) {
+                "Remove credential-bearing URLs before using AI revision."
+            }
+        }
+        val validation = JSONObject(projected.toString())
+        val checks = validation.getJSONArray("tools")
+        for (i in 0 until checks.length()) checks.getJSONObject(i).put("confirm", true)
+        validateGeneratedToolDraft(validation.toString())?.let { error(it) }
+        return projected.toString()
+    }
+
+    internal fun validateExistingToolPackage(text: String): String? = try {
+        toolRevisionSource(text)
+        null
+    } catch (e: Exception) { e.message ?: "Unsupported tool package." }
+
     private fun toolDefinitions(text: String): Map<String, String> {
-        validateGeneratedToolDraft(text)?.let { error(it) }
+        validateExistingToolPackage(text)?.let { error(it) }
         val tools = JSONObject(text).getJSONArray("tools")
         return (0 until tools.length()).associate { index ->
             val tool = tools.getJSONObject(index)
@@ -153,21 +194,65 @@ object JvaPlugins {
         }
     }
 
-    internal fun validateToolRevision(previous: String, next: String): String? = try {
+    internal fun validateToolRevision(previous: String, next: String): String? =
+        validateToolRevision(previous, next, false)
+
+    private fun validateToolRevision(previous: String, next: String, restore: Boolean): String? = try {
         val before = toolDefinitions(previous)
         val after = toolDefinitions(next)
         val old = JSONObject(previous)
         val revised = JSONObject(next)
         require(old.getString("id") == revised.getString("id")) { "Plugin ID must be preserved." }
         require(before.keys == after.keys) { "Existing tool names must be preserved; create a separate plugin for new tools." }
+        require(old.has("html") == revised.has("html") && old.optString("html") == revised.optString("html")) {
+            "Existing offline HTML must be preserved."
+        }
+        for ((name, definition) in after) {
+            val tool = PluginManager.parse(definition).first ?: error("Invalid revised tool.")
+            require(tool.confirm || (tool.method == "GET" && (restore || definition == before.getValue(name)))) {
+                "Changed tools require execution confirmation."
+            }
+        }
         require(old.toString() != revised.toString()) { "No revision changes." }
         null
     } catch (e: Exception) { e.message ?: "Unsupported tool revision." }
 
+    internal fun mergeToolRevision(previous: String, generated: String): String {
+        val before = toolDefinitions(previous)
+        validateGeneratedToolDraft(generated)?.let { error(it) }
+        val next = JSONObject(generated)
+        val tools = next.getJSONArray("tools")
+        for (i in 0 until tools.length()) {
+            val tool = tools.getJSONObject(i)
+            val original = before[tool.getString("name")] ?: continue
+            val prior = JSONObject(original)
+            val normalized = JSONObject(original).put("confirm", true)
+            // Compare JSON values structurally rather than relying on the model's field ordering.
+            if (canonicalToolJson(normalized) == canonicalToolJson(tool)) tools.put(i, prior)
+        }
+        val old = JSONObject(previous)
+        if (old.has("html")) next.put("html", old.getString("html"))
+        val merged = next.toString(2)
+        validateToolRevision(previous, merged)?.let { error(it) }
+        return merged
+    }
+
+    private fun canonicalToolJson(value: Any?): String = when (value) {
+        is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") {
+            JSONObject.quote(it) + ":" + canonicalToolJson(value.get(it))
+        }
+        is JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { canonicalToolJson(value.get(it)) }
+        is String -> JSONObject.quote(value)
+        else -> value?.toString() ?: "null"
+    }
+
     @Synchronized
-    fun installReviewedToolRevision(context: Context, expectedPrevious: String, next: String): String? {
+    fun installReviewedToolRevision(context: Context, expectedPrevious: String, next: String): String? =
+        installReviewedToolRevision(context, expectedPrevious, next, false)
+
+    private fun installReviewedToolRevision(context: Context, expectedPrevious: String, next: String, restore: Boolean): String? {
         return try {
-            validateToolRevision(expectedPrevious, next)?.let { error(it) }
+            validateToolRevision(expectedPrevious, next, restore)?.let { error(it) }
             val id = JSONObject(next).getString("id")
             val file = File(dir(context), id + ".jva")
             require(file.isFile && file.readText(Charsets.UTF_8) == expectedPrevious) { "Plugin changed since review. Reopen it." }
@@ -181,7 +266,7 @@ object JvaPlugins {
             val key = "tool:" + id
             val oldHistory = prefs.getString(key, null)
             val history = JSONObject().put("previous", expectedPrevious).put("currentHash", digest(next)).toString()
-            PluginManager.replaceReviewedBatch(context, before, after) {
+            PluginManager.replaceReviewedBatch(context, before, after, restore) {
                 try {
                     check(prefs.edit().putString(key, history).commit()) { "Could not save previous revision." }
                     atomicWrite(file, next)
@@ -209,17 +294,26 @@ object JvaPlugins {
             val current = rawText(context, id) ?: error("Plugin missing.")
             val record = JSONObject(revisionHistory(context).getString("tool:" + id, null) ?: error("No previous tool revision."))
             require(record.getString("currentHash") == digest(current)) { "Plugin changed since revision; restore stopped." }
-            installReviewedToolRevision(context, current, record.getString("previous"))
+            installReviewedToolRevision(context, current, record.getString("previous"), true)
         } catch (e: Exception) { e.message ?: "Tool restore failed." }
     }
 
-    fun latestGeneratedToolDraft(context: Context): File? =
+    fun latestGeneratedToolDraft(context: Context, revisionId: String? = null): File? =
         File(context.applicationContext.filesDir, "jva_drafts").listFiles()
             ?.filter { it.isFile && Regex("[a-z0-9_-]{2,40}-[0-9a-f]{12}\\.jva").matches(it.name) && it.length() in 1L..1_048_576L }
+            ?.filter { file ->
+                runCatching {
+                    val text = file.readText(Charsets.UTF_8)
+                    if (revisionId == null) validateGeneratedToolDraft(text) == null
+                    else JSONObject(text).optString("id") == revisionId && validateExistingToolPackage(text) == null
+                }.getOrDefault(false)
+            }
             ?.maxByOrNull { it.lastModified() }
 
-    fun saveGeneratedToolDraft(context: Context, text: String): File {
-        validateGeneratedToolDraft(text)?.let { error(it) }
+    fun saveGeneratedToolDraft(context: Context, text: String, expectedPrevious: String? = null): File {
+        val validation = if (expectedPrevious == null) validateGeneratedToolDraft(text)
+            else validateToolRevision(expectedPrevious, text)
+        validation?.let { error(it) }
         val id = JSONObject(text).getString("id")
         val folder = File(context.applicationContext.filesDir, "jva_drafts")
         check(folder.isDirectory || folder.mkdirs()) { "Could not create draft storage." }
