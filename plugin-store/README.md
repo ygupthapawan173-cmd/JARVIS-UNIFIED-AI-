@@ -41,4 +41,8 @@ The four VEELA companion skills share compatible natural-language style preferen
 
 Android 8.0.51 restores independent plugin prompt loading instead of the retired Unbound X controller. Original VEELA v1.0 and four companion files remain unchanged; v1.0 contributes compatible style preferences, not provider-safeguard overrides. Anti-Repeat applies only with Unbound installed and the Pari persona selected. Cached Unbound X packages no longer contribute instructions; uninstall them locally if still listed. Refresh the Store, install Anti-Repeat and restart Live. This skill is prompt-based, not a native duplicate validator, and adds no tools, storage or provider calls.
 
+- `jarvis_telugu_regional_pro.jva` — JARVIS Telugu Regional Pro v1.0 (skills): Clean Telugu regional dialogue and voice delivery.
+
+Android 8.0.52+ automatically applies the built-in profile to Jarvis Pro in Telugu or Auto (the model uses it only for Telugu turns). It includes 116 example phrases across six regional groups and shared everyday speech. The store skill is a compact compatibility profile; the new APK avoids injecting it twice. Other personas and explicit non-Telugu language selections are unaffected. Existing voice/model/audio settings are unchanged; dialect, pacing and intonation are prompt-guided and need physical-device testing. Reopen Live after changing persona or language to refresh the setup prompt. No new tools or API keys.
+
 New native Android features require the reviewed candidate and signed APK update workflow. Plugin installation alone does not change native code.

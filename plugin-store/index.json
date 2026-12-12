@@ -12,6 +12,7 @@
     "jarvis_plugin_update_manager.jva",
     "jarvis_proactive_advisor.jva",
     "jarvis_source_reader.jva",
+    "jarvis_telugu_regional_pro.jva",
     "jarvis_voice_interruption.jva",
     "memory_match.jva",
     "pool_clear.jva",

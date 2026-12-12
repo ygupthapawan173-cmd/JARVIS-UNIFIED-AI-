@@ -503,6 +503,7 @@ object JvaPlugins {
         val hasUnbound = installed.any { it.id == "veela_unbound" && it.instructions.isNotBlank() }
         val items = installed.filter {
             it.instructions.isNotBlank() && it.id != "veela_unbound_x" &&
+                it.id != TeluguRegionalProfile.STORE_ID &&
                 (it.id != "veela_anti_repeat" || (pari && hasUnbound))
         }
         if (items.isEmpty()) return ""
