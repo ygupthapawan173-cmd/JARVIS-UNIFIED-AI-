@@ -493,12 +493,25 @@ object JvaPlugins {
         return out
     }
 
-    /** Added to the chat and live-voice prompts: whatever the plugin files say. */
+    private fun isGirlfriendPersona(): Boolean = try {
+        com.jarvis.assistant.JarvisApp.instance.preferences.personality ==
+            com.jarvis.assistant.data.model.GeminiConstants.PERSONALITY_GIRLFRIEND
+    } catch (_: Exception) { false }
+
+    fun isVeelaEnabled(context: Context): Boolean =
+        VeelaConversationPolicy.enabled(isGirlfriendPersona(), list(context).map { it.id })
+
+    /** Chat and live voice share one VEELA policy, not six conflicting/truncated prompts. */
     fun promptBlock(context: Context): String {
-        val items = list(context).filter { it.instructions.isNotBlank() }
-        if (items.isEmpty()) return ""
-        val sb = StringBuilder("[INSTALLED .jva PLUGINS - follow these extra instructions when they apply]\n")
-        for (p in items) sb.append("- ").append(p.name).append(" (").append(p.category).append("): ").append(p.instructions.take(1500)).append('\n')
+        val installed = list(context)
+        val items = installed.filter { it.instructions.isNotBlank() && it.id !in VeelaConversationPolicy.skillIds }
+        val veela = VeelaConversationPolicy.enabled(isGirlfriendPersona(), installed.map { it.id })
+        val sb = StringBuilder()
+        if (items.isNotEmpty()) {
+            sb.append("[INSTALLED .jva PLUGINS - follow these extra instructions when they apply]\n")
+            for (p in items) sb.append("- ").append(p.name).append(" (").append(p.category).append("): ").append(p.instructions.take(1500)).append('\n')
+        }
+        if (veela) sb.append('\n').append(VeelaConversationPolicy.prompt)
         return sb.toString().trim()
     }
 
