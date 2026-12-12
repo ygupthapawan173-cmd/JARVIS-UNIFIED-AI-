@@ -11,6 +11,7 @@ import com.jarvis.assistant.pro.JvaPlugins
 import com.jarvis.assistant.pro.PluginImporter
 import com.jarvis.assistant.util.ThemeManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -27,6 +28,30 @@ class PluginStoreActivity : AppCompatActivity() {
     companion object {
         internal const val DEFAULT_SOURCE = "ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/plugin-store"
         internal const val FEATURED_FILE = "universal_tool_studio_rw.jva"
+        internal const val RAW_INDEX_FILE = "index.json"
+        private const val DEFAULT_RAW_BASE = "https://raw.githubusercontent.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/main/plugin-store/"
+        internal fun rawIndexUrl(source: String): String? =
+            if (source == DEFAULT_SOURCE) DEFAULT_RAW_BASE + RAW_INDEX_FILE else null
+
+        /** Convert the first-party raw index to the same listing shape used by the REST API. */
+        internal fun rawIndexListing(source: String, text: String): JSONArray {
+            require(source == DEFAULT_SOURCE) { "Raw catalog is only available for the official store." }
+            val index = JSONObject(text)
+            require(index.optInt("schemaVersion") == 1) { "Unsupported catalog schema." }
+            val files = index.getJSONArray("files")
+            require(files.length() in 1..200) { "Invalid catalog size." }
+            val seen = mutableSetOf<String>()
+            val listing = JSONArray()
+            for (i in 0 until files.length()) {
+                val name = files.getString(i)
+                require(Regex("^[a-zA-Z0-9_-]{1,100}\\.jva$").matches(name) && seen.add(name)) {
+                    "Invalid or duplicate catalog filename."
+                }
+                listing.put(JSONObject().put("name", name).put("type", "file")
+                    .put("download_url", DEFAULT_RAW_BASE + name))
+            }
+            return listing
+        }
         internal fun listingUrl(source: String): String {
             val parts = source.split("/")
             require(parts.size >= 3 && parts.all { it.isNotBlank() && it != "." && it != ".." }) {
@@ -138,23 +163,47 @@ class PluginStoreActivity : AppCompatActivity() {
             o.optString("description"), conv.message, o.optString("version"))
     }
 
-    private fun fetchAll(selectedSource: String, featured: Item?): StoreLoad {
+    private suspend fun fetchAll(selectedSource: String, featured: Item?): StoreLoad {
         val found = linkedMapOf<String, Item>()
         if (featured != null) found[featured.id] = featured
+        var listingNote = ""
         val arr = try {
             JSONArray(get(listingUrl(selectedSource)))
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) {
-            return StoreLoad(found.values.toList(), "Loaded " + found.size + " plugin(s). Store index: " +
-                (e.message ?: "Network unavailable").take(180) + ". Use Refresh to retry.")
+            val primaryError = (e.message ?: "Network unavailable").take(120)
+            val rawUrl = rawIndexUrl(selectedSource)
+                ?: return StoreLoad(found.values.toList(), "Loaded " + found.size +
+                    " plugin(s). Store index: " + primaryError + ". Use Refresh to retry.")
+            try {
+                val raw = get(rawUrl)
+                rawIndexListing(selectedSource, raw).also {
+                    prefs().edit().putString("official_raw_catalog", raw).apply()
+                    listingNote = " Raw catalog fallback active."
+                }
+            } catch (rawError: kotlinx.coroutines.CancellationException) { throw rawError }
+            catch (rawError: Exception) {
+                val cached = prefs().getString("official_raw_catalog", null)
+                try {
+                    require(!cached.isNullOrBlank()) { "No saved catalog." }
+                    rawIndexListing(selectedSource, cached).also {
+                        listingNote = " Saved catalog fallback; refresh when online."
+                    }
+                } catch (cacheError: Exception) {
+                    return StoreLoad(found.values.toList(), "Loaded " + found.size +
+                        " plugin(s). Store index: " + primaryError + "; raw catalog: " +
+                        (rawError.message ?: "Unavailable").take(120) + ". Use Refresh to retry.")
+                }
+            }
         }
         var failed = 0
         var firstError = ""
         var skipped = 0
         for (i in 0 until arr.length()) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val f = arr.optJSONObject(i) ?: continue
             val name = f.optString("name")
-            if (f.optString("type") != "file" || name.startsWith("README", true)) continue
+            if (f.optString("type") != "file" || name.startsWith("README", true) || name == RAW_INDEX_FILE) continue
             if (f.optLong("size") > 1_500_000) { skipped++; continue }
             if (featured != null && name == featured.file) continue
             try {
@@ -168,7 +217,7 @@ class PluginStoreActivity : AppCompatActivity() {
             }
         }
         return StoreLoad(found.values.toList(),
-            "Loaded " + found.size + " plugin(s)." +
+            "Loaded " + found.size + " plugin(s)." + listingNote +
                 (if (failed > 0) " " + failed + " failed (" + firstError + "). Refresh to retry." else "") +
                 (if (skipped > 0) " " + skipped + " oversized file(s) skipped." else ""))
     }
@@ -177,9 +226,14 @@ class PluginStoreActivity : AppCompatActivity() {
         // keep the top rows (source, buttons, status): remove only previous cards
         for (i in col.childCount - 1 downTo 0) if (col.getChildAt(i).tag == "item" || col.getChildAt(i).tag == "filter") col.removeViewAt(i)
         val installed = JvaPlugins.list(this).map { it.id }.toSet()
-        val bar = LinearLayout(this).apply { tag = "filter" }
+        val bar = LinearLayout(this)
         for (c in listOf("all", "games", "coding", "tools", "apps", "skills")) bar.addView(UiKit.chip(this, c, filter == c) { filter = c; render() })
-        col.addView(bar)
+        val filters = android.widget.HorizontalScrollView(this).apply {
+            tag = "filter"
+            isHorizontalScrollBarEnabled = false
+            addView(bar)
+        }
+        col.addView(filters)
         for (it in items.filter { filter == "all" || it.category == filter }) {
             val card = UiKit.card(this); card.tag = "item"
             card.addView(UiKit.label(this, it.name + "  \u00B7  " + it.category, 16f, bold = true))

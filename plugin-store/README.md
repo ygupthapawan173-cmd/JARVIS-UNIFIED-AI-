@@ -4,7 +4,7 @@ Open Settings > Plugins > Plugin Store > Refresh. Review permissions before inst
 
 ## Skill discovery catalog
 
-This catalog is a snapshot; the live GitHub tree and Plugin Store UI are authoritative for availability. Update the catalog when publishing new skills.
+This catalog is a snapshot; the live GitHub tree and Plugin Store UI are authoritative for availability. Update the catalog and `index.json` together when publishing, renaming or removing plugins. The official Android store uses `index.json` via raw GitHub when the directory API is unavailable; the manifest contains filenames only (no credentials or external URLs).
 
 - `air_hockey.jva` — Air Hockey (games): Real-physics air hockey against an AI (3 levels), first to 7.
 - `bug_hunter.jva` — Bug Hunter (coding): Systematic debugging mode.
@@ -30,5 +30,7 @@ This catalog is a snapshot; the live GitHub tree and Plugin Store UI are authori
 - `veela_passion_x.jva` — VEELA Passion X v1.2 (skills): Playful flirting and mature relationship or sexual-health discussion.
 - `veela_roleplay_x.jva` — VEELA Roleplay X v1.2 (skills): Fictional scenarios, characters and interactive Telugu storytelling.
 - `veela_ultra_voice_x.jva` — VEELA Ultra Voice X v1.2 (skills): Coordinates VEELA modes and requests smooth Telugu speech through the existing voice engine.
+
+- `universal_tool_studio_rw.jva` — Universal Tool Studio (tools): AI plugin creator and offline JVA editor.
 
 New native Android features require the reviewed candidate and signed APK update workflow. Plugin installation alone does not change native code.
