@@ -214,8 +214,7 @@ class GeminiLiveWebSocket(
     }
 
     private fun sendSetupMessage(ws: WebSocket) {
-        // Refresh a bounded session-only suffix on existing transport reconnects, never send an extra turn.
-        val effectivePrompt = promptProvider?.invoke() ?: systemPrompt
+        val effectivePrompt = systemPrompt
         val setup = JSONObject().apply {
             put("setup", JSONObject().apply {
                 put("model", activeModel)

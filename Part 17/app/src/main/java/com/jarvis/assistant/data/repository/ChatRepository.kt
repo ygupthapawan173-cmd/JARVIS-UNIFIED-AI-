@@ -68,7 +68,6 @@ class ChatRepository(private val preferences: AppPreferences) {
 
     @Synchronized
     fun clearHistory() {
-        com.jarvis.assistant.pro.VeelaChatSession.state.reset()
         _turns.value = emptyList()
         preferences.clearChatHistory()
     }
