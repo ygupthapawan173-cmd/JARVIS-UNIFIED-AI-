@@ -30,6 +30,9 @@ internal object NativeCandidate {
     internal const val MAX_CANDIDATE_BYTES = 1_048_576
     private const val INLINE_CANDIDATE_BYTES = 60_000
     private const val CHECKPOINT_KEY = "native_reviewed_partial_v1"
+    private const val QUEUE_KEY = "native_preparation_queue_v1"
+    private const val MAX_QUEUED = 8
+    private val queueLock = Any()
     private val preparationLock = Mutex()
 
     // Separate Keystore-backed vault. SecurityActivity excludes jarvis_secure* from backups.
@@ -735,6 +738,79 @@ internal object NativeCandidate {
     private fun removeCheckpoint(context: Context): Boolean = try {
         automationPrefs(context).edit().remove(CHECKPOINT_KEY).commit()
     } catch (_: Exception) { false }
+
+    // Owner-managed, encrypted FIFO of preparation requests. No credentials,
+    // candidate approvals or automatic execution are persisted with the queue.
+    data class QueuedTask(val id: String, val request: String, val targets: List<String>, val references: List<String>)
+
+    internal fun queuedTask(request: String, targets: List<String>, references: List<String>): QueuedTask {
+        val clean = request.trim()
+        require(clean.isNotBlank() && clean.length <= 6000 && safeRepairDiagnostics(clean) == clean) {
+            "Enter a request without credentials (1–6000 characters)."
+        }
+        require(targets.size in 1..MAX_TOTAL_FILES && targets == editableSelection(targets)) { "Choose supported editable files first." }
+        require(references == referenceSelection(references)) { "Invalid reference selection." }
+        val identity = JSONObject().put("request", clean).put("targets", org.json.JSONArray(targets))
+            .put("references", org.json.JSONArray(references))
+        return QueuedTask(sha(identity.toString()), clean, targets.toList(), references.toList())
+    }
+
+    internal fun encodeQueue(tasks: List<QueuedTask>): String {
+        require(tasks.size <= MAX_QUEUED && tasks.map { it.id }.distinct().size == tasks.size)
+        val rows = org.json.JSONArray()
+        for (task in tasks) {
+            require(task == queuedTask(task.request, task.targets, task.references))
+            rows.put(JSONObject().put("id", task.id).put("request", task.request)
+                .put("targets", org.json.JSONArray(task.targets)).put("references", org.json.JSONArray(task.references)))
+        }
+        return rows.toString().also { require(it.toByteArray(Charsets.UTF_8).size <= 256_000) }
+    }
+
+    internal fun decodeQueue(raw: String): List<QueuedTask> {
+        require(raw.toByteArray(Charsets.UTF_8).size <= 256_000)
+        val rows = org.json.JSONArray(raw)
+        require(rows.length() <= MAX_QUEUED)
+        val tasks = (0 until rows.length()).map { i ->
+            val row = rows.getJSONObject(i)
+            require(row.keys().asSequence().toSet() == setOf("id", "request", "targets", "references"))
+            fun strings(key: String): List<String> {
+                val values = row.getJSONArray(key)
+                require(values.length() <= MAX_TOTAL_FILES)
+                return (0 until values.length()).map { j -> values.get(j) as? String ?: error("Invalid queued path") }
+            }
+            val task = queuedTask(row.getString("request"), strings("targets"), strings("references"))
+            require(row.getString("id") == task.id) { "Queued task identity mismatch." }
+            task
+        }
+        require(tasks.map { it.id }.distinct().size == tasks.size)
+        return tasks
+    }
+
+    private fun readQueue(context: Context): List<QueuedTask> =
+        decodeQueue(automationPrefs(context).getString(QUEUE_KEY, "[]") ?: "[]")
+
+    suspend fun queuedTasks(context: Context): List<QueuedTask> = withContext(Dispatchers.IO) {
+        synchronized(queueLock) { readQueue(context) }
+    }
+
+    suspend fun enqueueTask(context: Context, task: QueuedTask): Int = withContext(Dispatchers.IO) {
+        synchronized(queueLock) {
+            val queue = readQueue(context)
+            require(queue.none { it.id == task.id }) { "Identical task already queued." }
+            require(queue.size < MAX_QUEUED) { "Queue is full (8 tasks)." }
+            val updated = queue + task
+            check(automationPrefs(context).edit().putString(QUEUE_KEY, encodeQueue(updated)).commit()) { "Could not save queue." }
+            updated.size
+        }
+    }
+
+    suspend fun removeQueuedTask(context: Context, id: String): Boolean = withContext(Dispatchers.IO) {
+        synchronized(queueLock) {
+            val queue = readQueue(context)
+            val updated = queue.filterNot { it.id == id }
+            updated.size != queue.size && automationPrefs(context).edit().putString(QUEUE_KEY, encodeQueue(updated)).commit()
+        }
+    }
 
     // Keep provider contexts bounded while giving the complete upgrade one CI identity.
     internal fun sizedBatches(targets: List<String>, sizes: Map<String, Int>): List<List<String>> {

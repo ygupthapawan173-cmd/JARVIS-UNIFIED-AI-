@@ -120,6 +120,20 @@ class NativeCandidateTest {
         assertEquals(targets, NativeCandidate.targetedRepairPaths(targets, "MathSolver.kt:42 Error"))
     }
 
+    @Test fun persistentQueueRoundTripsInOrderAndRejectsDuplicatesOrUnsafeTasks() {
+        val targets = listOf("util/MathSolver.kt")
+        val first = NativeCandidate.queuedTask(" Improve math ", targets, emptyList())
+        val second = NativeCandidate.queuedTask("Improve math again", targets, emptyList())
+        assertEquals("Improve math", first.request)
+        assertEquals(listOf(first, second), NativeCandidate.decodeQueue(NativeCandidate.encodeQueue(listOf(first, second))))
+        assertEquals(emptyList<NativeCandidate.QueuedTask>(), NativeCandidate.decodeQueue("[]"))
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.encodeQueue(listOf(first, first)) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.queuedTask("ghp_fakecredential", targets, emptyList()) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.queuedTask("upgrade", listOf("pro/NativeCandidate.kt"), emptyList()) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.decodeQueue(NativeCandidate.encodeQueue(listOf(first)).replace(first.id, "0".repeat(64))) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.encodeQueue((1..9).map { NativeCandidate.queuedTask("task " + it, targets, emptyList()) }) }.isFailure)
+    }
+
     @Test fun sourcePlanUsesOnlyPinnedExistingSupportedTargets() {
         val path = "util/MathSolver.kt"
         val catalog = NativeCandidate.SourceCatalog("a".repeat(40), listOf(NativeCandidate.repoPath(path),

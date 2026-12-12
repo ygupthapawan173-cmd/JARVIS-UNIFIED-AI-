@@ -603,16 +603,28 @@ class PluginBuilderActivity : AppCompatActivity() {
             }
         })
 
-        fun generateCandidate() {
-            if (busy || task.text.isBlank()) return
-            val selectedTargets = NativeCandidate.editableSelection(chosen.toList())
-            val automaticPlan = selectedTargets.isEmpty() ||
+        val queueLabel = UiKit.label(this, "Queue: use Refresh to view saved tasks.", 12f, muted = true)
+        fun displayQueue(tasks: List<NativeCandidate.QueuedTask>) {
+            queueLabel.text = if (tasks.isEmpty()) "Queue: empty" else
+                "Queue (" + tasks.size + "/8):\n" + tasks.mapIndexed { i, item ->
+                    (i + 1).toString() + ". " + item.request.take(90) + " · " + item.targets.size + " files"
+                }.joinToString("\n")
+        }
+
+        fun generateCandidate(queued: NativeCandidate.QueuedTask? = null) {
+            if (busy || (queued == null && task.text.isBlank())) return
+            if (queued != null) {
+                task.setText(queued.request)
+                chosen.clear(); chosen.addAll(queued.targets); chosen.addAll(queued.references); showTargets()
+            }
+            val selectedTargets = queued?.targets ?: NativeCandidate.editableSelection(chosen.toList())
+            val automaticPlan = queued == null && (selectedTargets.isEmpty() ||
                 (voiceOperation != null && voiceOperation != "read_source" && voicePath == null &&
-                    voiceFeatureIds == null && selectedTargets == NativeCandidate.editableSelection(voiceBatches.flatten()))
-            val request = task.text.toString().trim()
+                    voiceFeatureIds == null && selectedTargets == NativeCandidate.editableSelection(voiceBatches.flatten())))
+            val request = queued?.request ?: task.text.toString().trim()
             candidate = null
             candidateRequest = request
-            candidateReferences = NativeCandidate.referenceSelection(chosen.toList())
+            candidateReferences = queued?.references ?: NativeCandidate.referenceSelection(chosen.toList())
             repairAttempts = 0
             busy = true
             result.text = "Reading selected source and generating patch…"
@@ -634,6 +646,13 @@ class PluginBuilderActivity : AppCompatActivity() {
                         result.text = it
                     }
                     record("Preparation and reviews: " + ((android.os.SystemClock.elapsedRealtime() - generationStart) / 1000L) + "s")
+                    if (queued != null) {
+                        val removed = NativeCandidate.removeQueuedTask(this@PluginBuilderActivity, queued.id)
+                        record(if (removed) "Queued preparation completed; review required." else "Prepared; queue entry could not be removed.")
+                        displayQueue(NativeCandidate.queuedTasks(this@PluginBuilderActivity))
+                        reviewCandidate(draft)
+                        return@launch
+                    }
                     val saved = NativeCandidate.savedAutomationToken(this@PluginBuilderActivity)
                     if (saved != null && NativeCandidate.automaticTestsEnabled(this@PluginBuilderActivity)) {
                         candidate = draft
@@ -653,6 +672,63 @@ class PluginBuilderActivity : AppCompatActivity() {
             }
         }
         card.addView(UiKit.button(this, "Generate native candidate") { generateCandidate() })
+        card.addView(UiKit.label(this, "Encrypted development queue (up to 8 requests). Choose files and queue a request; Run next prepares the oldest task against current main. A task is removed after preparation, before owner review. No automatic background execution.", 12f, muted = true))
+        card.addView(queueLabel)
+        card.addView(UiKit.button(this, "Queue selected request") {
+            if (busy) return@button
+            busy = true
+            val request = task.text.toString()
+            val targets = NativeCandidate.editableSelection(chosen.toList())
+            val refs = NativeCandidate.referenceSelection(chosen.toList())
+            lifecycleScope.launch {
+                try {
+                    val item = NativeCandidate.queuedTask(request, targets, refs)
+                    NativeCandidate.enqueueTask(this@PluginBuilderActivity, item)
+                    displayQueue(NativeCandidate.queuedTasks(this@PluginBuilderActivity))
+                    result.text = "Request saved in encrypted queue."
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { result.text = e.message ?: "Could not save task." }
+                finally { busy = false }
+            }
+        })
+        card.addView(UiKit.button(this, "Refresh saved tasks") {
+            if (busy) return@button
+            busy = true
+            lifecycleScope.launch {
+                try { displayQueue(NativeCandidate.queuedTasks(this@PluginBuilderActivity)) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { result.text = "Could not read saved queue." }
+                finally { busy = false }
+            }
+        })
+        card.addView(UiKit.button(this, "Run next queued task") {
+            if (busy) return@button
+            busy = true
+            lifecycleScope.launch {
+                val next = try { NativeCandidate.queuedTasks(this@PluginBuilderActivity).firstOrNull() }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { result.text = "Could not read saved queue."; null }
+                    finally { busy = false }
+                if (next != null) generateCandidate(next)
+                else result.text = "No available queued task."
+            }
+        })
+        card.addView(UiKit.button(this, "Remove oldest queued task") {
+            if (busy) return@button
+            busy = true
+            lifecycleScope.launch {
+                try {
+                    val next = NativeCandidate.queuedTasks(this@PluginBuilderActivity).firstOrNull()
+                    if (next != null) {
+                        val removed = NativeCandidate.removeQueuedTask(this@PluginBuilderActivity, next.id)
+                        result.text = if (removed) "Oldest queued task removed." else "Queue was not changed."
+                    } else result.text = "Queue is empty."
+                    displayQueue(NativeCandidate.queuedTasks(this@PluginBuilderActivity))
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { result.text = "Could not update saved queue." }
+                finally { busy = false }
+            }
+        })
         card.addView(UiKit.label(this, "Interrupted multi-batch preparation: repeat the same request and file selection at the same repository revision to resume encrypted partial edits. Both AI reviews run again; no approval or release is restored.", 12f, muted = true))
         card.addView(UiKit.button(this, "Clear saved preparation checkpoint") {
             if (busy) return@button
