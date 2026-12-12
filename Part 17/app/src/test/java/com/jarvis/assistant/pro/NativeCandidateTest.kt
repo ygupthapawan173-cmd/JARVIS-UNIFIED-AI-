@@ -134,6 +134,20 @@ class NativeCandidateTest {
         org.junit.Assert.assertTrue(runCatching { NativeCandidate.encodeQueue((1..9).map { NativeCandidate.queuedTask("task " + it, targets, emptyList()) }) }.isFailure)
     }
 
+    @Test fun sourceOutlineIgnoresCommentsAndStringsAndFindsRelevantDeclaration() {
+        val source = "package com.example\n" +
+            "// class Fake\n/* outer /* fun Hidden */ class HiddenToo */\n" +
+            "val message = \"class NotReal\"\n" +
+            "class Actual\n" + "\n".repeat(3800) + "fun calculateTotal(): Int = 42\n"
+        val symbols = NativeCandidate.sourceSymbols(source)
+        assertEquals(listOf("message", "Actual", "calculateTotal"), symbols.map { it.name })
+        val excerpt = NativeCandidate.planningExcerpt("util/Example.kt", source, "fix calculateTotal")
+        org.junit.Assert.assertTrue(excerpt.contains("fun calculateTotal(): Int = 42"))
+        org.junit.Assert.assertTrue(excerpt.length <= 3500)
+        assertEquals("short", NativeCandidate.planningExcerpt("util/Example.kt", "short", "fix"))
+        assertEquals(listOf("Actual"), NativeCandidate.sourceSymbols("/* class Fake */ class Actual").map { it.name })
+    }
+
     @Test fun sourcePlanUsesOnlyPinnedExistingSupportedTargets() {
         val path = "util/MathSolver.kt"
         val catalog = NativeCandidate.SourceCatalog("a".repeat(40), listOf(NativeCandidate.repoPath(path),
