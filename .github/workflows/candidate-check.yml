@@ -29,6 +29,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Restore trusted Gradle cache (candidate read only)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
       - name: Validate and apply exact candidate in runner only
         env:
           CANDIDATE: ${{ inputs.candidate }}

@@ -65,6 +65,11 @@ internal object CodingEngine {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).also { cached = it }
     }
 
+    fun configuredProviderCount(context: Context): Int = try {
+        val p = prefs(context)
+        providers.count { !p.getString(it.id, "").isNullOrBlank() }
+    } catch (_: Exception) { 0 }
+
     fun hasConfigured(context: Context): Boolean = try {
         val p = prefs(context)
         providers.any { !p.getString(it.id, "").isNullOrBlank() }

@@ -75,6 +75,22 @@ class NativeCandidateTest {
         }.isFailure)
     }
 
+    @Test fun independentBatchesRunInBoundedWavesAndDependenciesStaySerial() {
+        val a = "util/Alpha.kt"
+        val b = "pro/Beta.kt"
+        val c = "data/model/Gamma.kt"
+        val batches = listOf(listOf(a), listOf(b), listOf(c))
+        val separate = mapOf(a to "class Alpha", b to "class Beta", c to "class Gamma")
+        assertEquals(listOf(batches.take(2), batches.drop(2)), NativeCandidate.executionWaves(batches, separate, 2))
+        assertEquals(batches.map { listOf(it) }, NativeCandidate.executionWaves(batches, separate, 1))
+        val linked = separate + (b to "class Beta : Alpha()")
+        org.junit.Assert.assertFalse(NativeCandidate.independentBatches(listOf(a), listOf(b), linked))
+        org.junit.Assert.assertFalse(NativeCandidate.independentBatches(listOf(a), listOf(b), separate + (b to null)))
+        org.junit.Assert.assertFalse(NativeCandidate.independentBatches(listOf(a), listOf("util/Other.kt"), separate + ("util/Other.kt" to "class Other")))
+        org.junit.Assert.assertFalse(NativeCandidate.independentBatches(listOf(a), listOf(a), separate))
+        org.junit.Assert.assertFalse(NativeCandidate.independentBatches(listOf(a), listOf("res/values/colors.xml"), separate))
+    }
+
     @Test fun sourcePlanUsesOnlyPinnedExistingSupportedTargets() {
         val path = "util/MathSolver.kt"
         val catalog = NativeCandidate.SourceCatalog("a".repeat(40), listOf(NativeCandidate.repoPath(path),

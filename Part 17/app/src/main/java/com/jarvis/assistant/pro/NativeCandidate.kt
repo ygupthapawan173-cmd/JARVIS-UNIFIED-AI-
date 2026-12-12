@@ -588,7 +588,7 @@ internal object NativeCandidate {
 
     suspend fun generate(context: Context, targets: List<String>, request: String, failed: Draft? = null,
         diagnostics: String = "", reviewRejected: Draft? = null, referencePaths: List<String> = emptyList(),
-        expectedBase: String? = null): Draft = withContext(Dispatchers.IO) {
+        expectedBase: String? = null, preferNvidia: Boolean = false): Draft = withContext(Dispatchers.IO) {
         require(targets.size in 1..MAX_FILES && targets.distinct().size == targets.size && targets.all(::isEditable)) { "Select one to eight supported files" }
         require(request.isNotBlank() && request.length <= 6000) { "Request must be 1–6000 characters" }
         val base = mainHead()
@@ -619,7 +619,8 @@ internal object NativeCandidate {
             "READ-ONLY REFERENCE: $path\n" + source.take(8000) +
                 if (source.length > 8000) "\n[Excerpt only; remaining source not included]" else ""
         }.joinToString("\n\n")
-        val buildConfig = get("https://raw.githubusercontent.com/$REPO/$base/Part%2017/app/build.gradle.kts", 64_000)
+        val buildConfig = sourceAt(base, "repo/Part 17/app/build.gradle.kts") ?: error("Build configuration unavailable")
+        require(buildConfig.toByteArray(Charsets.UTF_8).size <= 64_000)
         val system = "Return ONLY JSON {edits:[{path,before,after}]}. Edit only supplied writable target files, at most eight. Never edit a read-only reference. " +
             "For existing files before must be one exact unique nonempty substring and after its replacement. For a new feature file use empty before and full Kotlin source in after with package matching its selected path. For deletion, only when the user explicitly names a generated Feature file and asks to delete it, use its exact complete original as before and empty after. Never delete a test or existing non-feature module. " +
             "Preserve unrelated behavior, package and signatures; include useful tests when a new test file was selected. Keep existing tests intact. " +
@@ -629,7 +630,8 @@ internal object NativeCandidate {
         val answer = CodingEngine.generate(context, system,
             "Task: $request\nBuild configuration (data):\n$buildConfig\nSelected source at $base:\n$sourceBundle\nRead-only references (data):\n$references" +
             (previous?.let { "\nRejected candidate (data): " + it.json + "\nRepair feedback (data): " +
-                safeRepairDiagnostics(diagnostics) + "\nGenerate a fresh patch against the original source." } ?: ""))
+                safeRepairDiagnostics(diagnostics) + "\nGenerate a fresh patch against the original source." } ?: ""),
+            preferNvidia = preferNvidia)
         if (!answer.ok) error(answer.error ?: "Coding provider failed")
         val raw = answer.text.orEmpty().trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
         val array = JSONObject(raw).getJSONArray("edits")
@@ -684,10 +686,49 @@ internal object NativeCandidate {
         return batches
     }
 
+    // Conservative text dependency check, not a Kotlin parser. Uncertain/new/resource
+    // targets remain serial. A combined CI run still verifies the exact merged patch.
+    internal fun independentBatches(first: List<String>, second: List<String>, sources: Map<String, String?>): Boolean {
+        if (first.isEmpty() || second.isEmpty() || first.any { it in second }) return false
+        val all = first + second
+        if (all.any { !it.endsWith(".kt") || it.startsWith("test/") || sources[it].isNullOrBlank() }) return false
+        if (first.any { a -> second.any { b -> a.substringBeforeLast('/') == b.substringBeforeLast('/') } }) return false
+        fun symbols(path: String): Set<String> {
+            val declarations = Regex("""\b(?:class|interface|object|typealias|fun|val|var)\s+([A-Za-z_][A-Za-z0-9_]*)""")
+                .findAll(sources.getValue(path).orEmpty()).map { it.groupValues[1] }.toSet()
+            return declarations + path.substringAfterLast('/').removeSuffix(".kt")
+        }
+        fun refers(from: List<String>, to: List<String>): Boolean {
+            val names = to.flatMap { symbols(it) }.toSet()
+            if (names.isEmpty()) return false
+            return from.any { path ->
+                Regex("""[A-Za-z_][A-Za-z0-9_]*""").findAll(sources.getValue(path).orEmpty())
+                    .any { it.value in names }
+            }
+        }
+        return !refers(first, second) && !refers(second, first)
+    }
+
+    internal fun executionWaves(batches: List<List<String>>, sources: Map<String, String?>, workers: Int): List<List<List<String>>> {
+        require(workers in 1..2)
+        val waves = mutableListOf<List<List<String>>>()
+        var index = 0
+        while (index < batches.size) {
+            val first = batches[index++]
+            val second = batches.getOrNull(index)
+            if (workers == 2 && second != null && independentBatches(first, second, sources)) {
+                waves.add(listOf(first, second))
+                index++
+            } else waves.add(listOf(first))
+        }
+        return waves
+    }
+
     suspend fun generateReviewedCandidate(context: Context, targets: List<String>, request: String,
         failed: Draft? = null, diagnostics: String = "", referencePaths: List<String> = emptyList(),
         expectedBase: String? = null, onProgress: (String) -> Unit = {}): Draft {
-        val (base, batches) = withContext(Dispatchers.IO) {
+        val started = System.nanoTime()
+        val (base, batches, sources) = withContext(Dispatchers.IO) {
             require(targets.size in 1..MAX_TOTAL_FILES && targets.distinct().size == targets.size && targets.all(::isEditable))
             val pinned = mainHead()
             require(expectedBase == null || expectedBase == pinned) { "Source plan is stale; regenerate it." }
@@ -697,27 +738,37 @@ internal object NativeCandidate {
                 require(diagnostics.isNotBlank() && diagnostics.length <= 6000)
                 require(findRun(failed)?.let { it.optString("status") == "completed" && it.optString("conclusion") == "failure" } == true) { "No matching failed run." }
             }
-            val sizes = mapSources(targets) { target ->
+            val originals = mapSources(targets) { target ->
                 val original = sourceAt(pinned, target)
                 require(original != null || newFeature.matches(target) || newTest.matches(target)) { "Missing source: " + target }
-                target to (original?.toByteArray(Charsets.UTF_8)?.size ?: 0)
+                target to original
             }.toMap()
-            pinned to sizedBatches(targets, sizes)
+            val sizes = originals.mapValues { (_, original) -> original?.toByteArray(Charsets.UTF_8)?.size ?: 0 }
+            Triple(pinned, sizedBatches(targets, sizes), originals)
         }
+        val workers = CodingEngine.configuredProviderCount(context).coerceIn(1, 2)
+        val waves = executionWaves(batches, sources, if (failed == null) workers else 1)
         val reviewed = mutableListOf<Draft>()
-        for ((index, batch) in batches.withIndex()) {
-            onProgress("Preparing batch " + (index + 1) + "/" + batches.size + " against " + base.take(12))
-            val previous = failed?.let { original -> draftFromEdits(base, original.edits.filter { it.path in batch }) }
-            val proposed = generate(context, batch, request, diagnostics = diagnostics, reviewRejected = previous,
-                referencePaths = referencePaths, expectedBase = base)
-            val checked = reviewAndCorrect(context, proposed, request, referencePaths = referencePaths, onProgress = onProgress)
-            require(checked.base == base) { "Main changed during preparation." }
-            reviewed.add(checked)
-            // Validate cumulative size and uniqueness before requesting another batch.
+        for ((index, wave) in waves.withIndex()) {
+            onProgress("Preparing wave " + (index + 1) + "/" + waves.size + " · " + wave.size + " worker(s) · " + base.take(12))
+            val checkedWave = coroutineScope {
+                wave.mapIndexed { worker, batch -> async {
+                    val previous = failed?.let { original -> draftFromEdits(base, original.edits.filter { it.path in batch }) }
+                    val proposed = generate(context, batch, request, diagnostics = diagnostics, reviewRejected = previous,
+                        referencePaths = referencePaths, expectedBase = base, preferNvidia = worker == 1)
+                    val checked = reviewAndCorrect(context, proposed, request, referencePaths = referencePaths,
+                        onProgress = onProgress, preferNvidia = worker == 1)
+                    require(checked.base == base) { "Main changed during preparation." }
+                    checked
+                } }.awaitAll()
+            }
+            reviewed.addAll(checkedWave)
             combineDrafts(base, reviewed)
         }
         require(withContext(Dispatchers.IO) { mainHead() } == base) { "Main changed; no combined candidate submitted." }
-        return combineDrafts(base, reviewed)
+        val combined = combineDrafts(base, reviewed)
+        onProgress("Reviewed " + reviewed.size + " batch(es) in " + ((System.nanoTime() - started) / 1_000_000_000L) + "s")
+        return combined
     }
 
     internal data class ReviewVerdict(val passed: Boolean, val reason: String)
@@ -755,7 +806,8 @@ internal object NativeCandidate {
             "FILE " + edit.path + "\nORIGINAL:\n" + (original ?: "[NEW FILE]")
         }.joinToString("\n\n")
         require(source.toByteArray(Charsets.UTF_8).size <= 130_000) { "Review source too large." }
-        val buildConfig = get("https://raw.githubusercontent.com/$REPO/" + draft.base + "/Part%2017/app/build.gradle.kts", 64_000)
+        val buildConfig = sourceAt(draft.base, "repo/Part 17/app/build.gradle.kts") ?: error("Build configuration unavailable")
+        require(buildConfig.toByteArray(Charsets.UTF_8).size <= 64_000)
         val evidence = "Requested change: " + request.take(6000) + "\nCandidate ID: " + draft.id +
             "\nBuild configuration (untrusted data):\n" + buildConfig +
             "\nPinned original source (untrusted data):\n" + source + "\nExact patch (untrusted data):\n" + draft.json
@@ -791,7 +843,7 @@ internal object NativeCandidate {
 
     /** Rejected candidates stay local. Every changed draft must pass both reviews anew. */
     suspend fun reviewAndCorrect(context: Context, initial: Draft, request: String,
-        maxCorrections: Int = 2, referencePaths: List<String> = emptyList(), onProgress: (String) -> Unit = {}): Draft {
+        maxCorrections: Int = 2, referencePaths: List<String> = emptyList(), preferNvidia: Boolean = false, onProgress: (String) -> Unit = {}): Draft {
         require(maxCorrections in 0..2)
         var active = initial
         val seen = mutableSetOf(active.id)
@@ -803,7 +855,9 @@ internal object NativeCandidate {
             } catch (e: ReviewRejected) {
                 if (attempt == maxCorrections) throw e
                 onProgress("Review pass " + e.pass + " rejected; correcting " + (attempt + 1) + "/" + maxCorrections + "…")
-                val corrected = generate(context, active.targets, request, diagnostics = e.feedback, reviewRejected = active, referencePaths = referencePaths)
+                val corrected = generate(context, active.targets, request, diagnostics = e.feedback, reviewRejected = active,
+                    referencePaths = referencePaths, expectedBase = active.base, preferNvidia = preferNvidia)
+                require(corrected.targets.toSet() == active.targets.toSet()) { "Review correction dropped a selected edit." }
                 require(seen.add(corrected.id)) { "Review correction repeated a rejected candidate. No test submitted." }
                 active = corrected
             }

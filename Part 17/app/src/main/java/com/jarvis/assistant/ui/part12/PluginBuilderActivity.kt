@@ -215,7 +215,7 @@ class PluginBuilderActivity : AppCompatActivity() {
     private fun addNativeCandidateCard(col: LinearLayout, allowAutoStart: Boolean) {
         val card = UiKit.card(this)
         card.addView(UiKit.label(this, "Source Read / Self-Upgrade / Self-Repair / Add Feature", 16f, bold = true))
-        card.addView(UiKit.label(this, "Voice-first native development (up to 64 supported files across reviewed batches; 1 MiB combined candidate). Save a repository-scoped GitHub token once to prepare voice requests automatically and test approved candidates. Only opted-in decorative palette updates can publish automatically; other changes require confirmation. Public selected source and your request go to the configured coding provider; never include secrets.", 12f, muted = true))
+        card.addView(UiKit.label(this, "Voice-first native development (up to 64 supported files across reviewed batches; 1 MiB combined candidate). Independent Kotlin batches may use two configured coding providers concurrently; uncertain dependencies and repair batches stay serial. Save a repository-scoped GitHub token once to prepare voice requests automatically and test approved candidates. Only opted-in decorative palette updates can publish automatically; other changes require confirmation. Public selected source and your request go to the configured coding provider; never include secrets.", 12f, muted = true))
         val tokenStatus = UiKit.label(this, "", 12f, muted = true)
         fun updateTokenStatus() {
             tokenStatus.text = if (NativeCandidate.savedAutomationToken(this) != null)
@@ -626,10 +626,12 @@ class PluginBuilderActivity : AppCompatActivity() {
                         candidateRequest = request + "\nRead-only implementation blueprint (advisory):\n" + plan.blueprint
                         record("Pinned source plan: " + plan.base.take(12) + " · " + targets.size + " files")
                     }
+                    val generationStart = android.os.SystemClock.elapsedRealtime()
                     val draft = NativeCandidate.generateReviewedCandidate(this@PluginBuilderActivity, targets, candidateRequest,
                         referencePaths = candidateReferences, expectedBase = plan?.base) {
                         result.text = it
                     }
+                    record("Preparation and reviews: " + ((android.os.SystemClock.elapsedRealtime() - generationStart) / 1000L) + "s")
                     val saved = NativeCandidate.savedAutomationToken(this@PluginBuilderActivity)
                     if (saved != null && NativeCandidate.automaticTestsEnabled(this@PluginBuilderActivity)) {
                         candidate = draft
