@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -28,6 +29,8 @@ internal object NativeCandidate {
     internal const val MAX_TOTAL_FILES = 64
     internal const val MAX_CANDIDATE_BYTES = 1_048_576
     private const val INLINE_CANDIDATE_BYTES = 60_000
+    private const val CHECKPOINT_KEY = "native_reviewed_partial_v1"
+    private val preparationLock = Mutex()
 
     // Separate Keystore-backed vault. SecurityActivity excludes jarvis_secure* from backups.
     private var automationVault: SharedPreferences? = null
@@ -665,6 +668,74 @@ internal object NativeCandidate {
         return draftFromEdits(base, drafts.flatMap { it.edits })
     }
 
+    // Local, bounded, encrypted checkpoint for a partial reviewed preparation.
+    // It conveys no owner approval, GitHub authorization or release decision.
+    internal fun checkpointIdentity(base: String, batches: List<List<String>>, request: String, references: List<String>): String {
+        val rows = org.json.JSONArray()
+        for (batch in batches) rows.put(org.json.JSONArray(batch))
+        return sha(JSONObject().put("schema", 1).put("base", base).put("batches", rows)
+            .put("request", request).put("references", org.json.JSONArray(references)).toString())
+    }
+
+    internal fun encodeCheckpoint(identity: String, drafts: List<Draft>): String {
+        require(Regex("[0-9a-f]{64}").matches(identity) && drafts.isNotEmpty())
+        combineDrafts(drafts.first().base, drafts)
+        val rows = org.json.JSONArray()
+        for (draft in drafts) rows.put(JSONObject(draft.json))
+        return JSONObject().put("identity", identity).put("drafts", rows).toString().also {
+            require(it.toByteArray(Charsets.UTF_8).size <= MAX_CANDIDATE_BYTES + 8192)
+        }
+    }
+
+    internal fun decodeCheckpoint(raw: String, identity: String, base: String, batches: List<List<String>>): List<Draft> {
+        require(raw.toByteArray(Charsets.UTF_8).size <= MAX_CANDIDATE_BYTES + 8192)
+        val root = JSONObject(raw)
+        require(root.keys().asSequence().toSet() == setOf("identity", "drafts") && root.getString("identity") == identity)
+        val rows = root.getJSONArray("drafts")
+        require(rows.length() in 1 until batches.size)
+        val drafts = (0 until rows.length()).map { index ->
+            val value = rows.getJSONObject(index)
+            require(value.keys().asSequence().toSet() == setOf("schema", "base", "edits") &&
+                value.getInt("schema") == 2 && value.getString("base") == base)
+            val edits = value.getJSONArray("edits")
+            require(edits.length() in 1..MAX_FILES)
+            val parsed = (0 until edits.length()).map { i ->
+                val e = edits.getJSONObject(i)
+                require(e.keys().asSequence().toSet() == setOf("path", "sha256", "before", "after"))
+                Edit(e.getString("path"), e.getString("sha256"), e.getString("before"), e.getString("after"))
+            }
+            require(parsed.all { it.path in batches[index] })
+            draftFromEdits(base, parsed)
+        }
+        combineDrafts(base, drafts)
+        return drafts
+    }
+
+    suspend fun clearPreparationCheckpoint(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (!preparationLock.tryLock()) return@withContext false
+        try { automationPrefs(context).edit().remove(CHECKPOINT_KEY).commit() }
+        catch (_: Exception) { false }
+        finally { preparationLock.unlock() }
+    }
+
+    private fun loadCheckpoint(context: Context, identity: String, base: String,
+        batches: List<List<String>>, sources: Map<String, String?>): List<Draft> {
+        return try {
+            val raw = automationPrefs(context).getString(CHECKPOINT_KEY, null) ?: return emptyList()
+            val drafts = decodeCheckpoint(raw, identity, base, batches)
+            for (draft in drafts) for (edit in draft.edits) applyEdit(edit, sources[edit.path])
+            drafts
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun storeCheckpoint(context: Context, identity: String, drafts: List<Draft>): Boolean = try {
+        automationPrefs(context).edit().putString(CHECKPOINT_KEY, encodeCheckpoint(identity, drafts)).commit()
+    } catch (_: Exception) { false }
+
+    private fun removeCheckpoint(context: Context): Boolean = try {
+        automationPrefs(context).edit().remove(CHECKPOINT_KEY).commit()
+    } catch (_: Exception) { false }
+
     // Keep provider contexts bounded while giving the complete upgrade one CI identity.
     internal fun sizedBatches(targets: List<String>, sizes: Map<String, Int>): List<List<String>> {
         require(targets.size in 1..MAX_TOTAL_FILES && targets.distinct().size == targets.size && targets.all(::isEditable))
@@ -727,6 +798,18 @@ internal object NativeCandidate {
     suspend fun generateReviewedCandidate(context: Context, targets: List<String>, request: String,
         failed: Draft? = null, diagnostics: String = "", referencePaths: List<String> = emptyList(),
         expectedBase: String? = null, onProgress: (String) -> Unit = {}): Draft {
+        require(preparationLock.tryLock()) { "A native preparation is already running. Finish or cancel it first." }
+        try {
+            return prepareReviewedCandidate(context, targets, request, failed, diagnostics, referencePaths, expectedBase, onProgress)
+        } finally {
+            preparationLock.unlock()
+        }
+    }
+
+    private suspend fun prepareReviewedCandidate(context: Context, targets: List<String>, request: String,
+        failed: Draft?, diagnostics: String, referencePaths: List<String>, expectedBase: String?,
+        onProgress: (String) -> Unit): Draft {
+        require(request.isNotBlank() && request.length <= 6000)
         val started = System.nanoTime()
         val (base, batches, sources) = withContext(Dispatchers.IO) {
             require(targets.size in 1..MAX_TOTAL_FILES && targets.distinct().size == targets.size && targets.all(::isEditable))
@@ -747,8 +830,21 @@ internal object NativeCandidate {
             Triple(pinned, sizedBatches(targets, sizes), originals)
         }
         val workers = CodingEngine.configuredProviderCount(context).coerceIn(1, 2)
-        val waves = executionWaves(batches, sources, if (failed == null) workers else 1)
+        val identity = checkpointIdentity(base, batches, request, referenceSelection(referencePaths))
         val reviewed = mutableListOf<Draft>()
+        if (failed == null) {
+            val restored = withContext(Dispatchers.IO) { loadCheckpoint(context, identity, base, batches, sources) }
+            if (restored.isNotEmpty()) {
+                onProgress("Resuming " + restored.size + " saved batch(es); verifying exact edits again…")
+                for (draft in restored) {
+                    reviewTwice(context, draft, request)
+                    reviewed.add(draft)
+                }
+            } else {
+                withContext(Dispatchers.IO) { removeCheckpoint(context) }
+            }
+        }
+        val waves = executionWaves(batches.drop(reviewed.size), sources, if (failed == null) workers else 1)
         for ((index, wave) in waves.withIndex()) {
             onProgress("Preparing wave " + (index + 1) + "/" + waves.size + " · " + wave.size + " worker(s) · " + base.take(12))
             val checkedWave = coroutineScope {
@@ -764,9 +860,14 @@ internal object NativeCandidate {
             }
             reviewed.addAll(checkedWave)
             combineDrafts(base, reviewed)
+            if (failed == null && reviewed.size < batches.size) {
+                val saved = withContext(Dispatchers.IO) { storeCheckpoint(context, identity, reviewed) }
+                if (!saved) onProgress("Checkpoint unavailable; continuing without durable resume.")
+            }
         }
         require(withContext(Dispatchers.IO) { mainHead() } == base) { "Main changed; no combined candidate submitted." }
         val combined = combineDrafts(base, reviewed)
+        if (failed == null) withContext(Dispatchers.IO) { removeCheckpoint(context) }
         onProgress("Reviewed " + reviewed.size + " batch(es) in " + ((System.nanoTime() - started) / 1_000_000_000L) + "s")
         return combined
     }

@@ -651,6 +651,17 @@ class PluginBuilderActivity : AppCompatActivity() {
             }
         }
         card.addView(UiKit.button(this, "Generate native candidate") { generateCandidate() })
+        card.addView(UiKit.label(this, "Interrupted multi-batch preparation: repeat the same request and file selection at the same repository revision to resume encrypted partial edits. Both AI reviews run again; no approval or release is restored.", 12f, muted = true))
+        card.addView(UiKit.button(this, "Clear saved preparation checkpoint") {
+            if (busy) return@button
+            busy = true
+            lifecycleScope.launch {
+                try {
+                    result.text = if (NativeCandidate.clearPreparationCheckpoint(this@PluginBuilderActivity))
+                        "Saved preparation cleared." else "Could not clear checkpoint; another preparation may be running."
+                } finally { busy = false }
+            }
+        })
         val advanced = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
         card.addView(UiKit.button(this, "Show / hide advanced test controls") {
             advanced.visibility = if (advanced.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE

@@ -91,6 +91,22 @@ class NativeCandidateTest {
         org.junit.Assert.assertFalse(NativeCandidate.independentBatches(listOf(a), listOf("res/values/colors.xml"), separate))
     }
 
+    @Test fun partialCheckpointIsBoundToExactRequestRevisionAndBatchOrder() {
+        val base = "a".repeat(40)
+        val paths = NativeCandidate.paths.take(2)
+        val batches = paths.map { listOf(it) }
+        val first = NativeCandidate.draftFromEdits(base, listOf(NativeCandidate.Edit(paths.first(), "b".repeat(64), "old", "new")))
+        val identity = NativeCandidate.checkpointIdentity(base, batches, "upgrade", emptyList())
+        val raw = NativeCandidate.encodeCheckpoint(identity, listOf(first))
+        assertEquals(listOf(first), NativeCandidate.decodeCheckpoint(raw, identity, base, batches))
+        val changed = NativeCandidate.checkpointIdentity(base, batches, "different", emptyList())
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.decodeCheckpoint(raw, changed, base, batches) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.decodeCheckpoint(raw, identity, "c".repeat(40), batches) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.decodeCheckpoint(raw, identity, base, batches.reversed()) }.isFailure)
+        org.junit.Assert.assertTrue(runCatching { NativeCandidate.decodeCheckpoint(raw, identity, base, batches.take(1)) }.isFailure)
+        org.junit.Assert.assertTrue(identity != NativeCandidate.checkpointIdentity(base, batches, "upgrade", listOf("reference")))
+    }
+
     @Test fun sourcePlanUsesOnlyPinnedExistingSupportedTargets() {
         val path = "util/MathSolver.kt"
         val catalog = NativeCandidate.SourceCatalog("a".repeat(40), listOf(NativeCandidate.repoPath(path),
