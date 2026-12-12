@@ -163,6 +163,23 @@ class NativeCandidateTest {
         assertEquals(0L, timing.elapsed(0L))
     }
 
+    @Test fun compilerSymbolIndexRequiresExactSourceHashAndValidOffsets() {
+        val source = "package com.example\n" + "\n".repeat(3600) + "fun String.calculateTotal() = length"
+        val offset = source.indexOf("calculateTotal")
+        val symbols = org.json.JSONArray().put(org.json.JSONObject().put("kind", "fun")
+            .put("name", "calculateTotal").put("offset", offset))
+        val index = org.json.JSONObject().put("schema", 1)
+            .put("files", org.json.JSONObject().put(NativeCandidate.sha(source), symbols))
+        val result = NativeCandidate.indexedSymbols(index, source)
+        assertEquals(listOf(NativeCandidate.SourceSymbol("fun", "calculateTotal", offset)), result)
+        val excerpt = NativeCandidate.planningExcerpt("util/Example.kt", source, "calculateTotal", result)
+        org.junit.Assert.assertTrue(excerpt.contains("exact-source Kotlin PSI index"))
+        org.junit.Assert.assertTrue(excerpt.contains("fun String.calculateTotal()"))
+        assertNull(NativeCandidate.indexedSymbols(index, source + "\n"))
+        symbols.getJSONObject(0).put("offset", -1)
+        assertNull(NativeCandidate.indexedSymbols(index, source))
+    }
+
     @Test fun sourcePlanUsesOnlyPinnedExistingSupportedTargets() {
         val path = "util/MathSolver.kt"
         val catalog = NativeCandidate.SourceCatalog("a".repeat(40), listOf(NativeCandidate.repoPath(path),
