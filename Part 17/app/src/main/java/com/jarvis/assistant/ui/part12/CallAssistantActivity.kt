@@ -30,7 +30,7 @@ class CallAssistantActivity : AppCompatActivity() {
 
     private lateinit var col: LinearLayout
 
-    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { render() }
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { CallAssistantService.startWatch(this); render() }
     private val pickContact = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val uri = r.data?.data
         if (r.resultCode == Activity.RESULT_OK && uri != null) {
@@ -94,13 +94,21 @@ class CallAssistantActivity : AppCompatActivity() {
         mr.addView(UiKit.chip(this, "Voice answer", mode == "voice") { CallAssistantStore.setMode(this, "voice"); render() })
         mr.addView(UiKit.chip(this, "SMS only", mode == "sms") { CallAssistantStore.setMode(this, "sms"); render() })
         m.addView(mr)
-        m.addView(UiKit.label(this, if (mode == "voice") "Voice: Jarvis picks up and talks. Many phones block the microphone during calls; then the caller cannot be heard." else "SMS only: Jarvis declines the call and texts the caller what you are doing. Works on every phone (needs SMS permission).", 12f, muted = true))
+        m.addView(UiKit.label(this, if (mode == "voice") "Voice (experimental): JARVIS attempts to answer. Android may block cellular call audio; SMS fallback is recommended." else "SMS only: JARVIS declines eligible calls and submits a text. Requires SMS permission and carrier support.", 12f, muted = true))
         val fb = Switch(this).apply {
             text = "Voice answer: also text the caller when I could not hear them"; isChecked = CallAssistantStore.smsFallback(this@CallAssistantActivity)
             setTextColor(UiKit.primary(this@CallAssistantActivity)); textSize = 13f
             setOnCheckedChangeListener { _: CompoundButton, on: Boolean -> CallAssistantStore.setSmsFallback(this@CallAssistantActivity, on) }
         }
         m.addView(fb)
+        val cloud = Switch(this).apply {
+            text = "Allow caller voice messages to be processed by Gemini (experimental)"
+            isChecked = CallAssistantStore.cloudVoiceEnabled(this@CallAssistantActivity)
+            setTextColor(UiKit.primary(this@CallAssistantActivity)); textSize = 13f
+            setOnCheckedChangeListener { _, enabled -> CallAssistantStore.setCloudVoiceEnabled(this@CallAssistantActivity, enabled) }
+        }
+        m.addView(cloud)
+        m.addView(UiKit.label(this, "Caller receives an AI processing notice. Voice upload is off by default. Use only where permitted and with caller agreement. When off, real calls use the availability reply and optional SMS instead.", 12f, muted = true))
         col.addView(m)
 
         // ---- 1. question

@@ -25,15 +25,22 @@ class JarvisCallScreeningService : CallScreeningService() {
             sel == null -> { CallAssistantStore.trace(c, "screening $shown: no option selected, rings you"); respondToCall(details, allow); return }
             number.isNotBlank() && CallAssistantStore.isFavorite(c, number) -> { CallAssistantStore.trace(c, "screening $shown: favorite, rings you"); respondToCall(details, allow); return }
         }
-        if (!CallActions.claim(number)) { respondToCall(details, allow); return }
-        CallAssistantStore.trace(c, "screening $shown: Jarvis handles it (you are: $sel, mode ${CallAssistantStore.mode(c)})")
         if (CallAssistantStore.mode(c) == "sms") {
-            respondToCall(details, CallResponse.Builder().setDisallowCall(true).setRejectCall(true).setSkipNotification(true).build())
+            if (!CallActions.canSendSms(c, number)) {
+                respondToCall(details, allow)
+                CallAssistantStore.trace(c, "SMS unavailable; call allowed to ring")
+                return
+            }
+            if (!CallActions.claim(number)) { respondToCall(details, allow); return }
+            CallAssistantStore.trace(c, "screening: SMS mode")
+            respondToCall(details, CallResponse.Builder().setDisallowCall(true).setRejectCall(true).setSkipNotification(false).build())
             val sent = CallActions.sendSms(c, number, CallActions.smsText(c, sel))
             CallActions.record(c, number.ifBlank { "Hidden number" }, sel, "SMS mode: call declined, " + if (sent) "text message sent" else "text message could not be sent", "", number)
         } else {
-            respondToCall(details, CallResponse.Builder().setSilenceCall(true).build())
-            CallAssistantService.start(c, number, false)
+            // Never silence an incoming call before the assistant can actually handle it.
+            // The foreground watcher or PHONE_STATE receiver handles voice mode after ringing.
+            respondToCall(details, allow)
+            CallAssistantStore.trace(c, "voice mode: call allowed; waiting for foreground watcher")
         }
     }
 }

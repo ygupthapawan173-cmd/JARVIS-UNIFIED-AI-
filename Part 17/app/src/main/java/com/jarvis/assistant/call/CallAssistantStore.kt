@@ -82,6 +82,10 @@ object CallAssistantStore {
     fun mode(c: Context): String = p(c).getString("mode", "voice") ?: "voice"
     fun setMode(c: Context, m: String) = p(c).edit().putString("mode", if (m == "sms") "sms" else "voice").apply()
     /** When the voice answer could not hear the caller, also send an SMS. */
+    // Explicit owner opt-in; the caller hears an AI-processing notice before a message.
+    fun cloudVoiceEnabled(c: Context): Boolean = p(c).getBoolean("cloud_voice", false)
+    fun setCloudVoiceEnabled(c: Context, v: Boolean) = p(c).edit().putBoolean("cloud_voice", v).apply()
+
     fun smsFallback(c: Context): Boolean = p(c).getBoolean("sms_fallback", true)
     fun setSmsFallback(c: Context, v: Boolean) = p(c).edit().putBoolean("sms_fallback", v).apply()
 

@@ -16,12 +16,16 @@ object CallActions {
     private var claimedNumber = ""
     private var claimedAt = 0L
 
+    fun canSendSms(c: Context, number: String): Boolean = number.isNotBlank() &&
+        ContextCompat.checkSelfPermission(c, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+
     /** True for the first path that asks about this call; the other path then leaves it alone. */
     @Synchronized
     fun claim(number: String): Boolean {
-        val now = System.currentTimeMillis()
-        if (now - claimedAt < 25_000 && number == claimedNumber) return false
-        claimedNumber = number; claimedAt = now
+        val now = android.os.SystemClock.elapsedRealtime()
+        val normalized = CallAssistantStore.digits(number)
+        if (now - claimedAt < 25_000 && normalized == claimedNumber) return false
+        claimedNumber = normalized; claimedAt = now
         return true
     }
 
@@ -32,7 +36,7 @@ object CallActions {
         return try {
             val sm = if (Build.VERSION.SDK_INT >= 31) c.getSystemService(SmsManager::class.java) else SmsManager.getDefault()
             sm.sendMultipartTextMessage(number, null, sm.divideMessage(text), null, null)
-            CallAssistantStore.trace(c, "SMS sent to the caller"); true
+            CallAssistantStore.trace(c, "SMS submitted to the carrier"); true
         } catch (e: Exception) { CallAssistantStore.trace(c, "SMS failed: " + e.javaClass.simpleName); false }
     }
 

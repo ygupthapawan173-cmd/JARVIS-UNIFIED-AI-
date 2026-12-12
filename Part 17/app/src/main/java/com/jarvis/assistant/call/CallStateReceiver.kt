@@ -24,9 +24,11 @@ class CallStateReceiver : BroadcastReceiver() {
         if (CallAssistantStore.selected(app) == null) return           // no option selected: the call comes to the user
         if (CallAssistantStore.isFavorite(app, number)) return         // favorite: rings directly, no question
         if (!CallAssistantService.hasCallPermissions(app)) { CallAssistantStore.trace(app, "ringing: missing call permissions"); return }
-        if (CallAssistantService.watching) return                     // the watcher service handles it
-        val now = System.currentTimeMillis()
+        if (CallAssistantService.watching || CallAssistantService.busy) return
+        if (CallAssistantStore.mode(app) == "sms" && !CallActions.canSendSms(app, number)) return
+        val now = android.os.SystemClock.elapsedRealtime()
         if (number == lastNumber && now - lastAt < 30_000) return      // already handled this ring
+        if (!CallActions.claim(number)) return
         lastNumber = number; lastAt = now
         CallAssistantStore.trace(app, "ringing $number: watcher was not running, starting the service")
         CallAssistantService.start(app, number, false)

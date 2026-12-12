@@ -34,7 +34,11 @@ import com.jarvis.assistant.ai.ChatEngine
 import com.jarvis.assistant.ai.ChatNotifier
 import com.jarvis.assistant.data.CustomPersonas
 import com.jarvis.assistant.pro.PhoneLink
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -60,9 +64,12 @@ class CallAssistantService : Service() {
         @Volatile var busy = false
         @Volatile var watching = false
 
+        private fun greeting(context: Context, user: String): String =
+            "Hello, I am the AI assistant of $user. Your message may be processed by Gemini AI. If you prefer not to share a voice message, please hang up and send a text. " + CallAssistantStore.question(context)
+
         /** Call this while the app is on screen (Settings screen / app start). */
         fun startWatch(context: Context) {
-            if (!CallAssistantStore.isEnabled(context)) return
+            if (!CallAssistantStore.isEnabled(context) || !hasCallPermissions(context)) return
             val i = Intent(context.applicationContext, CallAssistantService::class.java).setAction(ACTION_WATCH)
             try { ContextCompat.startForegroundService(context.applicationContext, i) } catch (e: Exception) { CallAssistantStore.trace(context, "cannot start watcher: " + e.message) }
         }
@@ -75,7 +82,7 @@ class CallAssistantService : Service() {
                 try {
                     val prefs = JarvisApp.instance.preferences
                     val persona = CustomPersonas.find(app, prefs.personality)
-                    GeminiTts.prepare(app, "Hello, I am the assistant of " + prefs.userName + ". " + CallAssistantStore.question(app), persona?.voice ?: prefs.voice, persona?.tone.orEmpty())
+                    GeminiTts.prepare(app, greeting(app, prefs.userName), persona?.voice ?: prefs.voice, persona?.tone.orEmpty())
                 } catch (e: Exception) { }
             }
         }
@@ -101,7 +108,7 @@ class CallAssistantService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun foreground(text: String) {
+    private fun foreground(text: String): Boolean {
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (nm.getNotificationChannel(CHANNEL) == null) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Call assistant", NotificationManager.IMPORTANCE_LOW))
@@ -110,27 +117,33 @@ class CallAssistantService : Service() {
             .setContentTitle("Jarvis Call Assistant").setContentText(text).setOngoing(true).setPriority(NotificationCompat.PRIORITY_LOW).build()
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(4712, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(4712, n)
-        } catch (e: Exception) { CallAssistantStore.trace(this, "startForeground refused: " + e.message) }
+            return true
+        } catch (e: Exception) { CallAssistantStore.trace(this, "startForeground refused: " + e.message); return false }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_WATCH) {
-            foreground(if (CallAssistantStore.selected(this) == null) "On. No option selected: calls ring you." else "On. Now I am: " + CallAssistantStore.selected(this))
+        if (intent == null || intent.action == ACTION_WATCH) {
+            if (!CallAssistantStore.isEnabled(this) || !hasCallPermissions(this)) { stopSelf(); return START_NOT_STICKY }
+            if (!foreground(if (CallAssistantStore.selected(this) == null) "On. No option selected: calls ring you." else "On. Now I am: " + CallAssistantStore.selected(this))) {
+                stopSelf(); return START_NOT_STICKY
+            }
             registerWatcher()
             return START_STICKY
         }
-        foreground("Answering a call")
+        if (!foreground("Answering a call")) { stopSelf(); return START_NOT_STICKY }
         val number = intent?.getStringExtra(EXTRA_NUMBER).orEmpty()
         val test = intent?.getBooleanExtra(EXTRA_TEST, false) ?: false
         launchHandle(number, test)
         return if (watching) START_STICKY else START_NOT_STICKY
     }
 
+    @Synchronized
     private fun launchHandle(number: String, test: Boolean) {
-        if (busy) { CallAssistantStore.trace(this, "already busy with another call"); if (!watching) stopSelf(); return }
+        if (busy) { CallAssistantStore.trace(this, "already busy with another call"); return }
         busy = true
         scope.launch {
             try { handle(number, test) }
+            catch (e: CancellationException) { throw e }
             catch (e: Exception) { CallAssistantStore.trace(this@CallAssistantService, "FAILED: " + e.javaClass.simpleName + " " + (e.message ?: "")) }
             finally { busy = false; if (!watching) stopSelf() else foreground("On. Waiting for calls.") }
         }
@@ -146,7 +159,8 @@ class CallAssistantService : Service() {
                 onRinging(number)
             }
         }
-        registerReceiver(receiver, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED))
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED), Context.RECEIVER_EXPORTED)
+        else registerReceiver(receiver, IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED))
         watching = true
         CallAssistantStore.trace(this, "watcher running")
         prewarm(this)
@@ -154,17 +168,15 @@ class CallAssistantService : Service() {
 
     /** Decides whether Jarvis answers. A blank number first waits for the second broadcast that carries the number. */
     private fun onRinging(number: String) {
-        val app = applicationContext
-        if (number.isBlank()) {
-            scope.launch { delay(1500); if (System.currentTimeMillis() - lastAt > 3000) decide("") }
-            return
-        }
+        // The second PHONE_STATE broadcast can supply the number. Unknown callers ring normally.
+        if (number.isBlank()) return
         decide(number)
     }
 
     private fun decide(number: String) {
         val app = applicationContext
-        val now = System.currentTimeMillis()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (busy || (CallAssistantStore.mode(app) == "sms" && !CallActions.canSendSms(app, number))) return
         if (number.isNotBlank() && number == lastNumber && now - lastAt < 30_000) return
         lastNumber = number; lastAt = now
         val shown = number.ifBlank { "hidden number" }
@@ -182,13 +194,21 @@ class CallAssistantService : Service() {
     override fun onDestroy() {
         try { receiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }
         receiver = null; watching = false
+        scope.cancel()
         super.onDestroy()
     }
 
     // ------------------------------------------------------------------------------------------ the flow for one call
+    @Suppress("DEPRECATION")
+    private fun callState(): Int? = try {
+        (getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager).callState
+    } catch (_: Exception) { null }
+
     private suspend fun handle(number: String, test: Boolean) {
         val ctx: Context = this
-        val status = CallAssistantStore.selected(ctx) ?: CallAssistantStore.NOTHING
+        val status = CallAssistantStore.selected(ctx) ?: return
+        if (!test && (!CallAssistantStore.isEnabled(ctx) || !hasCallPermissions(ctx) ||
+                number.isBlank() || CallAssistantStore.isFavorite(ctx, number) || callState() != TelephonyManager.CALL_STATE_RINGING)) return
         val takeMessage = status == CallAssistantStore.NOTHING
         val question = CallAssistantStore.question(ctx)
         val prefs = JarvisApp.instance.preferences
@@ -205,34 +225,50 @@ class CallAssistantService : Service() {
         fun t(m: String) = CallAssistantStore.trace(ctx, m)
 
         if (smsOnly && !test) {
-            t("SMS mode: declining the call")
-            try { telecom.endCall(); t("call declined") } catch (e: Exception) { t("could not decline the call: " + e.javaClass.simpleName) }
+            if (Build.VERSION.SDK_INT < 28 || !CallActions.canSendSms(ctx, number) ||
+                callState() != TelephonyManager.CALL_STATE_RINGING) { t("SMS mode unavailable; leaving call alone"); return }
+            t("SMS mode: preparing response")
             val sent = sendSms(number, CallActions.smsText(ctx, status))
+            if (sent && callState() == TelephonyManager.CALL_STATE_RINGING) {
+                // Keep the system notification; only reject when SMS submission succeeded.
+                try { t(if (telecom.endCall()) "call declined" else "call decline not confirmed") }
+                catch (e: Exception) { t("could not decline the call: " + e.javaClass.simpleName) }
+            }
             finish(ctx, name, status, "SMS mode: " + if (sent) "text message sent" else "text message could not be sent", "", number)
             return
         }
 
         // The opening question is made while the phone is still ringing, so it plays the moment the call is picked up.
         t("preparing the question")
-        val greeting = "Hello, I am the assistant of $user. $question"
+        val greeting = greeting(ctx, user)
         val greetPcm = GeminiTts.prepare(ctx, greeting, voice, style)
         t(if (greetPcm != null) "question audio ready" else "question audio not ready: using the phone's voice")
         if (!test) {
             delay(250)
+            if (!CallAssistantStore.isEnabled(ctx) || CallAssistantStore.selected(ctx) != status ||
+                CallAssistantStore.isFavorite(ctx, number) || callState() != TelephonyManager.CALL_STATE_RINGING) {
+                t("ring ended or settings changed before pickup"); return
+            }
             try { telecom.acceptRingingCall(); t("call accepted") } catch (e: SecurityException) { t("cannot accept: ANSWER_PHONE_CALLS refused"); return } catch (e: Exception) { t("cannot accept: " + e.javaClass.simpleName); return }
             delay(450)
+            if (callState() != TelephonyManager.CALL_STATE_OFFHOOK) { t("pickup not confirmed"); return }
+        }
+        @Suppress("DEPRECATION") val previousSpeaker = audio.isSpeakerphoneOn
+        try {
+        if (!test) {
             @Suppress("DEPRECATION") try { audio.isSpeakerphoneOn = true; t("speaker on") } catch (e: Exception) { t("speaker could not be turned on") }
         }
         t("asking the question")
         GeminiTts.speakPrepared(ctx, greetPcm, greeting, pitch, speed, null)
 
         t("listening to the caller")
-        val wav = recordCaller()
+        val wav = if ((test || callState() == TelephonyManager.CALL_STATE_OFFHOOK) &&
+            (test || CallAssistantStore.cloudVoiceEnabled(ctx))) recordCaller(test) else null
         t(if (wav == null) "heard nothing (the phone blocks the microphone during calls, or the caller was silent)" else "heard the caller (" + wav.size / 1024 + " KB)")
         var language = ""
         var reason = ""
         var reply = ""
-        if (wav != null && AiSettings.key(ctx, AiProvider.GEMINI).isNotEmpty()) {
+        if (wav != null && (test || CallAssistantStore.cloudVoiceEnabled(ctx)) && AiSettings.key(ctx, AiProvider.GEMINI).isNotEmpty()) {
             val system = ChatEngine.personaBlock(ctx) + "\n" + """
 You are answering a phone call for $user, ${if (takeMessage) "who cannot take calls right now (do NOT say what they are doing)" else "who is currently: $status"}. The caller was asked: "$question".
 Listen to the audio and answer ONLY with JSON (no markdown):
@@ -242,27 +278,32 @@ Listen to the audio and answer ONLY with JSON (no markdown):
             if (r.ok) {
                 try {
                     val o = JSONObject(r.text!!.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim())
-                    language = o.optString("language"); reason = o.optString("reason"); reply = o.optString("reply")
+                    language = o.optString("language").take(80); reason = o.optString("reason").take(500); reply = o.optString("reply").take(500)
                     t("understood: $language / $reason")
-                } catch (e: Exception) { reply = r.text!!.take(300); t("AI answer was not JSON, used as text") }
+                } catch (e: Exception) { t("AI returned invalid JSON; using safe fallback") }
             } else t("AI failed: " + r.error)
         } else if (wav != null) t("no Gemini key: cannot understand the caller (add it in Settings > AI Providers)")
         if (reply.isBlank()) reply = if (takeMessage) "Sorry, $user cannot take your call right now. Please call again later." else "Sorry, $user is $status right now. Please call again later."
         if (reason.isBlank()) reason = if (wav == null) "Could not hear the caller" else "no answer heard"
         t("answering the caller")
-        GeminiTts.speak(ctx, reply, voice, style, pitch, speed, language.ifBlank { null })
+        if (test || callState() == TelephonyManager.CALL_STATE_OFFHOOK) GeminiTts.speak(ctx, reply, voice, style, pitch, speed, language.ifBlank { null })
 
         var extra = ""
         if (!test) {
             delay(500)
-            @Suppress("DEPRECATION") try { audio.isSpeakerphoneOn = false } catch (e: Exception) { }
-            try { telecom.endCall(); t("call ended") } catch (e: Exception) { t("could not end the call: " + e.javaClass.simpleName) }
-            if (wav == null && CallAssistantStore.smsFallback(ctx)) {
+            if (Build.VERSION.SDK_INT >= 28 && callState() == TelephonyManager.CALL_STATE_OFFHOOK) {
+                try { t(if (telecom.endCall()) "call ended" else "call end not confirmed") }
+                catch (e: Exception) { t("could not end the call: " + e.javaClass.simpleName) }
+            }
+            if ((wav == null || reason == "no answer heard") && CallAssistantStore.smsFallback(ctx)) {
                 val sent = sendSms(number, CallActions.smsText(ctx, status))
                 extra = if (sent) " (text message sent to the caller)" else ""
             }
         }
-        finish(ctx, name, status, reason + extra, language, number)
+        if (test) t("test complete: " + reason.take(300)) else finish(ctx, name, status, reason + extra, language, number)
+        } finally {
+            if (!test) { @Suppress("DEPRECATION") try { audio.isSpeakerphoneOn = previousSpeaker } catch (_: Exception) { } }
+        }
     }
 
     private fun finish(ctx: Context, name: String, status: String, reason: String, language: String, number: String) {
@@ -297,7 +338,7 @@ Listen to the audio and answer ONLY with JSON (no markdown):
     }
 
     /** Records up to 12 s (stops 1.4 s after the caller stops talking). Returns a WAV file or null when nothing could be recorded. */
-    private suspend fun recordCaller(): ByteArray? {
+    private suspend fun recordCaller(test: Boolean): ByteArray? {
         val rate = 16000
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (min <= 0 || ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
@@ -310,13 +351,17 @@ Listen to the audio and answer ONLY with JSON (no markdown):
         var heardSpeech = false
         var quiet = 0
         var loudest = 0.0
-        val started = System.currentTimeMillis()
-        rec.startRecording()
+        val started = android.os.SystemClock.elapsedRealtime()
         try {
-            while (System.currentTimeMillis() - started < 12_000) {
-                val n = rec.read(buf, 0, buf.size)
-                if (n <= 0) { delay(10); continue }
-                pcm.write(buf, 0, n)
+            rec.startRecording()
+            if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) return null
+            while (android.os.SystemClock.elapsedRealtime() - started < 12_000) {
+                coroutineContext.ensureActive()
+                if (!test && (callState() != TelephonyManager.CALL_STATE_OFFHOOK || !CallAssistantStore.cloudVoiceEnabled(this))) return null
+                val n = rec.read(buf, 0, buf.size, AudioRecord.READ_NON_BLOCKING)
+                if (n < 0) return null
+                if (n < 2) { delay(20); continue }
+                pcm.write(buf, 0, n - n % 2)
                 var e = 0.0
                 var i = 0
                 while (i + 1 < n) { val v = ((buf[i + 1].toInt() shl 8) or (buf[i].toInt() and 0xFF)).toShort().toDouble(); e += v * v; i += 2 }
@@ -324,9 +369,15 @@ Listen to the audio and answer ONLY with JSON (no markdown):
                 if (rms > loudest) loudest = rms
                 if (rms > 600) { heardSpeech = true; quiet = 0 } else quiet++
                 if (heardSpeech && quiet > 14) break
-                if (!heardSpeech && System.currentTimeMillis() - started > 7_000) break
+                if (!heardSpeech && android.os.SystemClock.elapsedRealtime() - started > 7_000) break
+                delay(20)
             }
-        } finally { rec.stop(); rec.release() }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { return null }
+        finally {
+            try { if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop() } catch (_: Exception) { }
+            rec.release()
+        }
         if (!heardSpeech || loudest < 300) return null
         val data = pcm.toByteArray()
         val out = ByteArrayOutputStream()
