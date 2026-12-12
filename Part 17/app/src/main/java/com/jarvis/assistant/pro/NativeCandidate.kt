@@ -747,6 +747,32 @@ internal object NativeCandidate {
 
     // Local, bounded, encrypted checkpoint for a partial reviewed preparation.
     // It conveys no owner approval, GitHub authorization or release decision.
+    // Session-local monotonic wall clock measurements. No source, token or user text.
+    internal class DevelopmentTiming(private val startedMs: Long) {
+        private val stages = linkedMapOf<String, Long>()
+        fun record(stage: String, durationMs: Long) {
+            require(stage in setOf("Planning", "Preparation + reviews", "Candidate CI", "Repair + reviews", "Promotion", "Signed release", "APK verification"))
+            require(durationMs >= 0)
+            stages[stage] = (stages[stage] ?: 0L) + durationMs
+        }
+        fun elapsed(nowMs: Long): Long = (nowMs - startedMs).coerceAtLeast(0L)
+        fun report(nowMs: Long, verifiedApk: Boolean = false): String {
+            val total = elapsed(nowMs)
+            val measured = stages.values.sum()
+            val lines = stages.map { (name, ms) -> name + ": " + formatDuration(ms) }
+            val other = (total - measured).coerceAtLeast(0L)
+            val outcome = if (!verifiedApk) "Partial session; target not evaluated"
+                else if (total <= 900_000L) "15-minute target met"
+                else "15-minute target exceeded"
+            return (lines + listOf("Other / owner wait: " + formatDuration(other),
+                "Session elapsed: " + formatDuration(total), outcome)).joinToString("\n")
+        }
+        private fun formatDuration(ms: Long): String {
+            val seconds = ms / 1000L
+            return (seconds / 60L).toString() + "m " + (seconds % 60L) + "s"
+        }
+    }
+
     internal fun checkpointIdentity(base: String, batches: List<List<String>>, request: String, references: List<String>): String {
         val rows = org.json.JSONArray()
         for (batch in batches) rows.put(org.json.JSONArray(batch))

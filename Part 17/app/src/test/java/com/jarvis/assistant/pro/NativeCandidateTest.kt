@@ -148,6 +148,21 @@ class NativeCandidateTest {
         assertEquals(listOf("Actual"), NativeCandidate.sourceSymbols("/* class Fake */ class Actual").map { it.name })
     }
 
+    @Test fun developmentTimingCountsRetriesAndOnlyEvaluatesVerifiedCompletion() {
+        val timing = NativeCandidate.DevelopmentTiming(1_000L)
+        timing.record("Planning", 5_000L)
+        timing.record("Candidate CI", 120_000L)
+        timing.record("Candidate CI", 180_000L)
+        timing.record("Repair + reviews", 60_000L)
+        val partial = timing.report(600_000L)
+        org.junit.Assert.assertTrue(partial.contains("Candidate CI: 5m 0s"))
+        org.junit.Assert.assertTrue(partial.contains("Partial session; target not evaluated"))
+        org.junit.Assert.assertTrue(timing.report(901_000L, true).contains("15-minute target met"))
+        org.junit.Assert.assertTrue(timing.report(901_001L, true).contains("15-minute target exceeded"))
+        org.junit.Assert.assertTrue(runCatching { timing.record("Candidate CI", -1L) }.isFailure)
+        assertEquals(0L, timing.elapsed(0L))
+    }
+
     @Test fun sourcePlanUsesOnlyPinnedExistingSupportedTargets() {
         val path = "util/MathSolver.kt"
         val catalog = NativeCandidate.SourceCatalog("a".repeat(40), listOf(NativeCandidate.repoPath(path),

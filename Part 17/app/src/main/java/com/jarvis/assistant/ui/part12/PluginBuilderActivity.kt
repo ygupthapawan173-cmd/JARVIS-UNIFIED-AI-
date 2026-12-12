@@ -364,6 +364,13 @@ class PluginBuilderActivity : AppCompatActivity() {
         val result = UiKit.label(this, "No candidate generated.", 12f, muted = true)
         var monitorJob: Job? = null
         var verifiedApk: java.io.File? = null
+        var timing: NativeCandidate.DevelopmentTiming? = null
+        val timingLabel = UiKit.label(this, "No measured upgrade session yet.", 12f, muted = true)
+        fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
+        fun recordTiming(stage: String, began: Long) {
+            timing?.record(stage, (nowMs() - began).coerceAtLeast(0L))
+            timingLabel.text = timing?.report(nowMs()) ?: "No measured upgrade session yet."
+        }
 
         fun openVerifiedUpdate() {
             val apk = verifiedApk ?: run { result.text = "No verified update downloaded in this session."; return }
@@ -383,6 +390,7 @@ class PluginBuilderActivity : AppCompatActivity() {
 
         suspend fun trackPromotedRelease(promotion: NativeCandidate.Promotion) {
             if (!promotion.confirmed) return
+            val releaseStarted = nowMs()
             val release = withTimeoutOrNull(40 * 60_000L) {
                 var finished: NativeCandidate.ReleaseStatus? = null
                 while (finished == null) {
@@ -392,6 +400,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 }
                 finished
             }
+            recordTiming("Signed release", releaseStarted)
             if (release == null) {
                 result.text = "Release monitoring timed out. Check Updates; GitHub may still be building."
                 return
@@ -399,12 +408,15 @@ class PluginBuilderActivity : AppCompatActivity() {
             record(release.message)
             if (!release.ready) return
             result.text = "Signed release confirmed. Downloading and verifying the APK…"
+            val apkStarted = nowMs()
             verifiedApk = SecureApkUpdater.downloadLatest(applicationContext, promotion.tag, promotion.commit)
+            recordTiming("APK verification", apkStarted)
             if (verifiedApk == null) {
                 result.text = "No newer APK than the installed version."
                 return
             }
             result.text = "APK verified. Android installation confirmation required."
+            timingLabel.text = timing?.report(nowMs(), verifiedApk = true) ?: "No measured upgrade session yet."
             record("Verified signed update " + promotion.tag)
             val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && keyguard?.isDeviceLocked != true) {
@@ -421,6 +433,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                     var active = draft
                     val request = candidateRequest.ifBlank { task.text.toString().trim() }
                     while (true) {
+                        val ciStarted = nowMs()
                         val existingRun = NativeCandidate.testStatus(active)
                         if (existingRun == null) {
                             val submitted = NativeCandidate.dispatch(active, token)
@@ -438,6 +451,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                             }
                             finished
                         }
+                        recordTiming("Candidate CI", ciStarted)
                         if (completed == null) {
                             result.text = "Monitoring timed out. Check candidate status; GitHub test may still be active."
                             break
@@ -450,7 +464,9 @@ class PluginBuilderActivity : AppCompatActivity() {
                                 lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && keyguard?.isDeviceLocked != true &&
                                 NativeCandidate.eligibleForAutomaticPaletteRelease(active)) {
                                 result.text = "Green decorative palette candidate verified. Promoting authorized change…"
+                                val promotionStarted = nowMs()
                                 val promotion = NativeCandidate.promotePalette(this@PluginBuilderActivity, active, token)
+                                recordTiming("Promotion", promotionStarted)
                                 record(promotion.describe())
                                 result.text = promotion.describe()
                                 trackPromotedRelease(promotion)
@@ -478,10 +494,12 @@ class PluginBuilderActivity : AppCompatActivity() {
                         val repairScope = NativeCandidate.targetedRepairPaths(active.targets, diagnostic)
                         record("Repair scope: " + repairScope.size + "/" + active.targets.size + " files")
                         result.text = "Preparing repair " + repairAttempts + "/2 from pinned source…"
+                        val repairStarted = nowMs()
                         val repaired = NativeCandidate.generateReviewedCandidate(this@PluginBuilderActivity, active.targets, request,
                             active, NativeCandidate.safeRepairDiagnostics(diagnostic), referencePaths = candidateReferences) {
                             result.text = it
                         }
+                        recordTiming("Repair + reviews", repairStarted)
                         require(repaired.id != active.id) { "Repair returned to failed candidate." }
                         require(NativeCandidate.automaticTestsEnabled(this@PluginBuilderActivity) &&
                             NativeCandidate.savedAutomationToken(this@PluginBuilderActivity) == token) { "Automatic testing disabled." }
@@ -623,6 +641,9 @@ class PluginBuilderActivity : AppCompatActivity() {
                     voiceFeatureIds == null && selectedTargets == NativeCandidate.editableSelection(voiceBatches.flatten())))
             val request = queued?.request ?: task.text.toString().trim()
             candidate = null
+            timing = NativeCandidate.DevelopmentTiming(nowMs())
+            timingLabel.text = "Measuring current upgrade session…"
+            verifiedApk = null
             candidateRequest = request
             candidateReferences = queued?.references ?: NativeCandidate.referenceSelection(chosen.toList())
             repairAttempts = 0
@@ -630,6 +651,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             result.text = "Reading selected source and generating patch…"
             lifecycleScope.launch {
                 try {
+                    val planningStarted = nowMs()
                     val plan = if (automaticPlan) {
                         result.text = "Discovering supported source and preparing implementation blueprint…"
                         NativeCandidate.discoverSourcePlan(this@PluginBuilderActivity, request)
@@ -640,12 +662,14 @@ class PluginBuilderActivity : AppCompatActivity() {
                         candidateRequest = request + "\nRead-only implementation blueprint (advisory):\n" + plan.blueprint
                         record("Pinned source plan: " + plan.base.take(12) + " · " + targets.size + " files")
                     }
-                    val generationStart = android.os.SystemClock.elapsedRealtime()
+                    recordTiming("Planning", planningStarted)
+                    val generationStart = nowMs()
                     val draft = NativeCandidate.generateReviewedCandidate(this@PluginBuilderActivity, targets, candidateRequest,
                         referencePaths = candidateReferences, expectedBase = plan?.base) {
                         result.text = it
                     }
-                    record("Preparation and reviews: " + ((android.os.SystemClock.elapsedRealtime() - generationStart) / 1000L) + "s")
+                    recordTiming("Preparation + reviews", generationStart)
+                    record("Preparation and reviews: " + ((nowMs() - generationStart) / 1000L) + "s")
                     if (queued != null) {
                         val removed = NativeCandidate.removeQueuedTask(this@PluginBuilderActivity, queued.id)
                         record(if (removed) "Queued preparation completed; review required." else "Prepared; queue entry could not be removed.")
@@ -810,10 +834,12 @@ class PluginBuilderActivity : AppCompatActivity() {
             result.text = "Generating a repair proposal against original source…"
             lifecycleScope.launch {
                 try {
+                    val repairStarted = nowMs()
                     val repaired = NativeCandidate.generateReviewedCandidate(this@PluginBuilderActivity, draft.targets, request,
                         draft, NativeCandidate.safeRepairDiagnostics(diagnostics), referencePaths = candidateReferences) {
                         result.text = it
                     }
+                    recordTiming("Repair + reviews", repairStarted)
                     require(repaired.id != draft.id) { "Repair returned to failed candidate." }
                     reviewCandidate(repaired)
                 } catch (e: CancellationException) { throw e }
@@ -846,7 +872,9 @@ class PluginBuilderActivity : AppCompatActivity() {
                     result.text = "Verifying Green candidate and promoting…"
                     monitorJob = lifecycleScope.launch {
                         try {
+                            val promotionStarted = nowMs()
                             val promotion = NativeCandidate.promote(draft, value)
+                            recordTiming("Promotion", promotionStarted)
                             result.text = promotion.describe()
                             record(promotion.describe())
                             trackPromotedRelease(promotion)
@@ -867,6 +895,9 @@ class PluginBuilderActivity : AppCompatActivity() {
         card.addView(result)
         card.addView(UiKit.label(this, "Session history (no tokens)", 13f, bold = true))
         card.addView(historyLabel)
+        card.addView(UiKit.label(this, "Upgrade performance · current session", 13f, bold = true))
+        card.addView(timingLabel)
+        card.addView(UiKit.label(this, "Wall time includes owner approval and GitHub waiting; cached or existing CI runs measure only the time observed in this session. Target is evaluated only after verified APK download. Report resets when a new request or screen session starts.", 12f, muted = true))
         card.addView(UiKit.label(this, "For dependency, manifest, protected-core or rollback changes, review with the maintainer and publish a new higher-version signed build. No silent downgrade.", 12f, muted = true))
         col.addView(card)
         // Consume a voice launch once; never rerun a provider request on rotation.
