@@ -174,17 +174,8 @@ class PersonaActivity : AppCompatActivity() {
         }
 
         val voice = getSelectedVoice()
-        val previousPersona = preferences.personality
         preferences.voice = voice
         preferences.personality = currentSelectedPersona
-        // Rebuild only the already-active session when entering/leaving Pari.
-        val girlfriend = GeminiConstants.PERSONALITY_GIRLFRIEND
-        val service = com.jarvis.assistant.background.JarvisConversationService
-        if (previousPersona != currentSelectedPersona &&
-            (previousPersona == girlfriend || currentSelectedPersona == girlfriend) &&
-            service.isSessionOn.value && !service.isStandby.value) {
-            service.restartSession()
-        }
 
         val personaDisplayName = when (currentSelectedPersona) {
             GeminiConstants.PERSONALITY_GIRLFRIEND -> "Pari (Girlfriend Mode)"

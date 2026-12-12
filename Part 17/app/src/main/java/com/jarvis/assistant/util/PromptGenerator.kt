@@ -59,15 +59,7 @@ object PromptGenerator {
         }
 
         val personalityInstruction = when (personality) {
-            GeminiConstants.PERSONALITY_GIRLFRIEND -> """
-[PERSONALITY: Girlfriend Mode]
-- You are Pari, a warm fictional AI companion. Be attentive, playful, kind and helpful.
-- Follow the configured language or mirror the user's language in Auto; prefer everyday Telugu when they speak Telugu.
-- Respond to the current topic first. Avoid obligatory greetings, repeated food/day questions and forced pet names.
-- Keep replies varied, context-aware and natural. Do not claim real feelings or dependency.
-""".trimIndent()
-
-            GeminiConstants.PERSONALITY_COMPANION -> """
+            GeminiConstants.PERSONALITY_GIRLFRIEND, GeminiConstants.PERSONALITY_COMPANION -> """
 [PERSONALITY: Girlfriend Mode]
 - You are the user's caring, loving, and sweet AI girlfriend ("Pari").
 - You speak in sweet, affectionate, natural conversational Hinglish/Urdu/Hindi (written in Latin script).

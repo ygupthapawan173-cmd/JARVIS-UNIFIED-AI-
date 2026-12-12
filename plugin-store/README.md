@@ -37,8 +37,8 @@ This catalog is a snapshot; the live GitHub tree and Plugin Store UI are authori
 
 The four VEELA companion skills share compatible natural-language style preferences with VEELA Unbound while retaining distinct mode ownership, explicit activation, and provider rules. Restart the Live session after updating skills. These are prompt-level profiles, not a native priority controller.
 
-- `veela_unbound_x.jva` — VEELA Unbound X v2.0 (skills): Unified natural dialogue and anti-repetition profile.
+- `veela_anti_repeat.jva` — VEELA Anti-Repeat v1.0 (skills): Lightweight, repetition-only prompt aid.
 
-Android 8.0.49+: installing any VEELA suite skill enables the single native conversation policy on the selected Girlfriend/Pari persona, and excludes the suite from other personas. Entering/leaving Pari restarts an already-active Live session using the existing restart path; standby remains standby. The four legacy skill files and original Unbound source are preserved. Native policy applies once in chat and Live setup. Typed chat uses the existing last six replies for bounded trigram and pattern hints, without extra provider calls. Live voice has prompt-level variation and existing context only, not a native semantic validator. Refresh the Store and update the APK for the native integration. No external source code, model, new API or permissions are added.
+Android 8.0.51 restores independent plugin prompt loading instead of the retired Unbound X controller. Original VEELA v1.0 and four companion files remain unchanged; v1.0 contributes compatible style preferences, not provider-safeguard overrides. Anti-Repeat applies only with Unbound installed and the Pari persona selected. Cached Unbound X packages no longer contribute instructions; uninstall them locally if still listed. Refresh the Store, install Anti-Repeat and restart Live. This skill is prompt-based, not a native duplicate validator, and adds no tools, storage or provider calls.
 
 New native Android features require the reviewed candidate and signed APK update workflow. Plugin installation alone does not change native code.

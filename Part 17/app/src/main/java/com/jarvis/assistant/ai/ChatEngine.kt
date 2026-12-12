@@ -99,11 +99,7 @@ ${SystemKnowledge.build(context)}
             val last = messages.removeAt(messages.size - 1)
             messages.add(AiMessage("user", last.text.ifBlank { "Summarize this PDF and list its key points." }, docBase64 = AiClient.toBase64(attachment.pdfBytes)))
         }
-        val veelaHints = if (mode == "normal" && attachment == null &&
-            com.jarvis.assistant.pro.JvaPlugins.isVeelaEnabled(app)) {
-            com.jarvis.assistant.pro.VeelaConversationPolicy.recentPatternHint(history.map { it.jarvisResponse })
-        } else ""
-        val system = systemPrompt(app) + memoryBlock(text) + veelaHints
+        val system = systemPrompt(app) + memoryBlock(text)
         val r = when {
             mode == "deep" && attachment == null -> deepThink(app, system, messages)
             mode == "research" -> DeepResearch.run(app, system, text)

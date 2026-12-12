@@ -493,25 +493,28 @@ object JvaPlugins {
         return out
     }
 
-    private fun isGirlfriendPersona(): Boolean = try {
-        com.jarvis.assistant.JarvisApp.instance.preferences.personality ==
-            com.jarvis.assistant.data.model.GeminiConstants.PERSONALITY_GIRLFRIEND
-    } catch (_: Exception) { false }
-
-    fun isVeelaEnabled(context: Context): Boolean =
-        VeelaConversationPolicy.enabled(isGirlfriendPersona(), list(context).map { it.id })
-
-    /** Chat and live voice share one VEELA policy, not six conflicting/truncated prompts. */
+    /** Independent skill prompts; retired Unbound X packages are ignored even if cached locally. */
     fun promptBlock(context: Context): String {
         val installed = list(context)
-        val items = installed.filter { it.instructions.isNotBlank() && it.id !in VeelaConversationPolicy.skillIds }
-        val veela = VeelaConversationPolicy.enabled(isGirlfriendPersona(), installed.map { it.id })
-        val sb = StringBuilder()
-        if (items.isNotEmpty()) {
-            sb.append("[INSTALLED .jva PLUGINS - follow these extra instructions when they apply]\n")
-            for (p in items) sb.append("- ").append(p.name).append(" (").append(p.category).append("): ").append(p.instructions.take(1500)).append('\n')
+        val pari = try {
+            com.jarvis.assistant.JarvisApp.instance.preferences.personality ==
+                com.jarvis.assistant.data.model.GeminiConstants.PERSONALITY_GIRLFRIEND
+        } catch (_: Exception) { false }
+        val hasUnbound = installed.any { it.id == "veela_unbound" && it.instructions.isNotBlank() }
+        val items = installed.filter {
+            it.instructions.isNotBlank() && it.id != "veela_unbound_x" &&
+                (it.id != "veela_anti_repeat" || (pari && hasUnbound))
         }
-        if (veela) sb.append('\n').append(VeelaConversationPolicy.prompt)
+        if (items.isEmpty()) return ""
+        val sb = StringBuilder("[INSTALLED .jva PLUGINS - follow these extra instructions when they apply]\n")
+        for (p in items) {
+            // Keep the original package intact. Only forward its compatible style preferences,
+            // not instructions that purport to remove the provider's safeguards.
+            val instructions = if (p.id == "veela_unbound")
+                "Use direct, natural conversational Telugu or the user's language. Use regional slang when welcomed; avoid canned openings, unnecessary formality and filler. Give clear reasoned opinions when asked, retaining factual accuracy and meaningful uncertainty. Match the user's tone, with playful non-explicit banter when appropriate. Respect the selected persona and provider rules."
+            else p.instructions.take(1500)
+            sb.append("- ").append(p.name).append(" (").append(p.category).append("): ").append(instructions).append('\n')
+        }
         return sb.toString().trim()
     }
 
