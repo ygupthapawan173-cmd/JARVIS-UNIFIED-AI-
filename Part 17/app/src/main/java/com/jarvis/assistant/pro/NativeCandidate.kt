@@ -757,6 +757,16 @@ internal object NativeCandidate {
         return batches
     }
 
+    // Narrow repairs only on exact, line-numbered source paths in compiler diagnostics.
+    // Unrecognized paths or missing location evidence fall back to the complete candidate.
+    internal fun targetedRepairPaths(targets: List<String>, diagnostics: String): List<String> {
+        val byRepoPath = targets.associateBy { repoPath(it).removePrefix("Part 17/") }
+        val locations = Regex("""(?:^|/)((?:Part 17/)?app/src/(?:main|test)/[A-Za-z0-9_./-]+\.(?:kt|java|xml)):\s*(?:\d+|\(\d+,\s*\d+\))""", RegexOption.MULTILINE)
+            .findAll(diagnostics).map { it.groupValues[1].removePrefix("Part 17/") }.toSet()
+        if (locations.isEmpty() || locations.any { it !in byRepoPath }) return targets
+        return targets.filter { repoPath(it).removePrefix("Part 17/") in locations }
+    }
+
     // Conservative text dependency check, not a Kotlin parser. Uncertain/new/resource
     // targets remain serial. A combined CI run still verifies the exact merged patch.
     internal fun independentBatches(first: List<String>, second: List<String>, sources: Map<String, String?>): Boolean {
@@ -844,16 +854,32 @@ internal object NativeCandidate {
                 withContext(Dispatchers.IO) { removeCheckpoint(context) }
             }
         }
+        val repairTargets = if (failed == null) targets.toSet() else targetedRepairPaths(targets, diagnostics).toSet()
+        if (failed != null && repairTargets.size < targets.size) {
+            onProgress("Targeted repair: " + repairTargets.size + "/" + targets.size + " files; preserving other edits.")
+        }
         val waves = executionWaves(batches.drop(reviewed.size), sources, if (failed == null) workers else 1)
         for ((index, wave) in waves.withIndex()) {
             onProgress("Preparing wave " + (index + 1) + "/" + waves.size + " · " + wave.size + " worker(s) · " + base.take(12))
             val checkedWave = coroutineScope {
                 wave.mapIndexed { worker, batch -> async {
-                    val previous = failed?.let { original -> draftFromEdits(base, original.edits.filter { it.path in batch }) }
-                    val proposed = generate(context, batch, request, diagnostics = diagnostics, reviewRejected = previous,
-                        referencePaths = referencePaths, expectedBase = base, preferNvidia = worker == 1)
-                    val checked = reviewAndCorrect(context, proposed, request, referencePaths = referencePaths,
-                        onProgress = onProgress, preferNvidia = worker == 1)
+                    val selected = batch.filter { it in repairTargets }
+                    val unchanged = failed?.edits.orEmpty().filter { it.path in batch && it.path !in repairTargets }
+                    val repaired = if (selected.isEmpty()) null else {
+                        val previous = failed?.let { original -> draftFromEdits(base, original.edits.filter { it.path in selected }) }
+                        val proposed = generate(context, selected, request, diagnostics = diagnostics, reviewRejected = previous,
+                            referencePaths = referencePaths, expectedBase = base, preferNvidia = worker == 1)
+                        val checked = reviewAndCorrect(context, proposed, request, referencePaths = referencePaths,
+                            onProgress = onProgress, preferNvidia = worker == 1)
+                        if (failed != null) require(checked.targets.toSet() == selected.toSet()) { "Repair omitted an existing edit." }
+                        checked
+                    }
+                    val checked = if (unchanged.isEmpty()) requireNotNull(repaired) else {
+                        // Re-review the combined exact edits, including preserved files.
+                        val merged = draftFromEdits(base, (unchanged + repaired?.edits.orEmpty()).sortedBy { batch.indexOf(it.path) })
+                        reviewTwice(context, merged, request)
+                        merged
+                    }
                     require(checked.base == base) { "Main changed during preparation." }
                     checked
                 } }.awaitAll()
@@ -867,6 +893,7 @@ internal object NativeCandidate {
         }
         require(withContext(Dispatchers.IO) { mainHead() } == base) { "Main changed; no combined candidate submitted." }
         val combined = combineDrafts(base, reviewed)
+        if (failed != null) require(combined.targets.toSet() == failed.targets.toSet()) { "Repair changed the selected file set." }
         if (failed == null) withContext(Dispatchers.IO) { removeCheckpoint(context) }
         onProgress("Reviewed " + reviewed.size + " batch(es) in " + ((System.nanoTime() - started) / 1_000_000_000L) + "s")
         return combined

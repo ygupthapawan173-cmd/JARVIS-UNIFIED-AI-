@@ -475,6 +475,8 @@ class PluginBuilderActivity : AppCompatActivity() {
                             break
                         }
                         repairAttempts++
+                        val repairScope = NativeCandidate.targetedRepairPaths(active.targets, diagnostic)
+                        record("Repair scope: " + repairScope.size + "/" + active.targets.size + " files")
                         result.text = "Preparing repair " + repairAttempts + "/2 from pinned source…"
                         val repaired = NativeCandidate.generateReviewedCandidate(this@PluginBuilderActivity, active.targets, request,
                             active, NativeCandidate.safeRepairDiagnostics(diagnostic), referencePaths = candidateReferences) {

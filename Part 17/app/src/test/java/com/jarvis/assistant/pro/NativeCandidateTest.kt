@@ -107,6 +107,19 @@ class NativeCandidateTest {
         org.junit.Assert.assertTrue(identity != NativeCandidate.checkpointIdentity(base, batches, "upgrade", listOf("reference")))
     }
 
+    @Test fun targetedRepairUsesExactDiagnosticPathsAndFailsBackToFullScope() {
+        val a = "util/MathSolver.kt"
+        val b = "util/ThemeManager.kt"
+        val targets = listOf(a, b)
+        val full = NativeCandidate.repoPath(a)
+        assertEquals(listOf(a), NativeCandidate.targetedRepairPaths(targets, full + ":42 Unresolved reference"))
+        assertEquals(listOf(a), NativeCandidate.targetedRepairPaths(targets, "e: file:///home/runner/work/repo/" + full + ": (42, 5): Error"))
+        assertEquals(listOf(a), NativeCandidate.targetedRepairPaths(targets, full.removePrefix("Part 17/") + ":42 Error"))
+        assertEquals(targets, NativeCandidate.targetedRepairPaths(targets, "Compilation failed"))
+        assertEquals(targets, NativeCandidate.targetedRepairPaths(targets, full + ":42 Error\napp/src/main/java/com/jarvis/assistant/Other.kt:9 Error"))
+        assertEquals(targets, NativeCandidate.targetedRepairPaths(targets, "MathSolver.kt:42 Error"))
+    }
+
     @Test fun sourcePlanUsesOnlyPinnedExistingSupportedTargets() {
         val path = "util/MathSolver.kt"
         val catalog = NativeCandidate.SourceCatalog("a".repeat(40), listOf(NativeCandidate.repoPath(path),
