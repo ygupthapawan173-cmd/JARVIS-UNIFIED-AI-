@@ -9,6 +9,7 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
 import javax.inject.Inject
+import java.io.File as JavaFile
 
 plugins {
     id("com.android.application")
@@ -24,8 +25,8 @@ android {
         applicationId = "com.jarvis.assistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = 198
-        versionName = "8.0.45"
+        versionCode = 199
+        versionName = "8.0.46"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -175,8 +176,8 @@ abstract class JarvisPsiIndexTask @Inject constructor(
                 }
             }
         """.trimIndent())
-        val javaBin = java.io.File(System.getProperty("java.home"), "bin/" +
-            if (java.io.File.separatorChar == '\\') "java.exe" else "java")
+        val javaBin = JavaFile(System.getProperty("java.home"), "bin/" +
+            if (JavaFile.separatorChar == '\\') "java.exe" else "java")
         executor.exec {
             commandLine(javaBin.absolutePath, "-Xmx512m", "-Djava.awt.headless=true",
                 "--class-path", compilerClasspath.asPath, tool.absolutePath,
