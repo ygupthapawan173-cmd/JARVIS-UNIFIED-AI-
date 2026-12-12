@@ -177,6 +177,9 @@ class PersonaActivity : AppCompatActivity() {
         val previousPersona = preferences.personality
         preferences.voice = voice
         preferences.personality = currentSelectedPersona
+        if (previousPersona != currentSelectedPersona) {
+            com.jarvis.assistant.pro.VeelaChatSession.state.reset()
+        }
         // Rebuild only the already-active session when entering/leaving Pari.
         val girlfriend = GeminiConstants.PERSONALITY_GIRLFRIEND
         val service = com.jarvis.assistant.background.JarvisConversationService

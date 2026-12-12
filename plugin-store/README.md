@@ -37,8 +37,10 @@ This catalog is a snapshot; the live GitHub tree and Plugin Store UI are authori
 
 The four VEELA companion skills share compatible natural-language style preferences with VEELA Unbound while retaining distinct mode ownership, explicit activation, and provider rules. Restart the Live session after updating skills. These are prompt-level profiles, not a native priority controller.
 
-- `veela_unbound_x.jva` — VEELA Unbound X v2.0 (skills): Unified natural dialogue and anti-repetition profile.
+- `veela_unbound_x.jva` — VEELA Unbound X v2.1 (skills): Unified natural dialogue and anti-repetition profile.
 
 Android 8.0.49+: installing any VEELA suite skill enables the single native conversation policy on the selected Girlfriend/Pari persona, and excludes the suite from other personas. Entering/leaving Pari restarts an already-active Live session using the existing restart path; standby remains standby. The four legacy skill files and original Unbound source are preserved. Native policy applies once in chat and Live setup. Typed chat uses the existing last six replies for bounded trigram and pattern hints, without extra provider calls. Live voice has prompt-level variation and existing context only, not a native semantic validator. Refresh the Store and update the APK for the native integration. No external source code, model, new API or permissions are added.
+
+Android 8.0.50 adds separate RAM-only mode/tone and six-response histories for typed chat and Live, explicit Telugu/English mode commands, bounded lexical and common bilingual concept matching, and one optional same-provider rewrite for likely repeated ordinary typed replies. Live checks completed transcripts and reuses state on normal reconnect, without changing audio or injecting extra turns. It cannot retract played audio. Concept matching is heuristic, not a general embedding classifier. A retry uses existing provider quota; no new keys. Persona change, chat clear, and Live stop reset their respective state. Original Unbound v1.0 remains unchanged.
 
 New native Android features require the reviewed candidate and signed APK update workflow. Plugin installation alone does not change native code.

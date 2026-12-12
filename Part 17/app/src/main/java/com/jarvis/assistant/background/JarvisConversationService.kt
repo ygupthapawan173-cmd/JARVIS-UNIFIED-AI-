@@ -251,6 +251,7 @@ class JarvisConversationService : Service() {
     private var audioPlayer: AudioPlayer? = null
     private var liveWebSocket: GeminiLiveWebSocket? = null
     private var inactivityJob: Job? = null
+    private val veelaSession = com.jarvis.assistant.pro.VeelaSessionState()
     private val currentTurnAssistantText = StringBuilder()
     private val currentTurnUserText = StringBuilder()
     private var lastUserSpeechDetectedTime = 0L
@@ -733,6 +734,8 @@ class JarvisConversationService : Service() {
 
         val app = application as JarvisApp
         val preferences = app.preferences
+        veelaSession.reset()
+        veelaSession.activate(com.jarvis.assistant.pro.JvaPlugins.isVeelaEnabled(applicationContext))
         val apiKey = preferences.apiKey.trim()
         if (apiKey.isBlank()) {
             _liveError.value = JarvisLiveError(
@@ -1138,6 +1141,19 @@ class JarvisConversationService : Service() {
                                 checkAssistantTextForCommands(currentTurnAssistantText.toString())
                             }
 
+                            // Analyze completed conversational turns only, after owner and command checks.
+                            // No buffering, extra model turns, or changes to speech playback.
+                            if (!isAutonomousTaskRunning && !hasExecutedCommandInCurrentTurn &&
+                                !isExecutingTool && pendingToolCalls.isEmpty() && userUtterance.isNotBlank() &&
+                                assistantTurnText.isNotBlank() &&
+                                preferences.personality == com.jarvis.assistant.data.model.GeminiConstants.PERSONALITY_GIRLFRIEND) {
+                                veelaSession.observeUser(userUtterance)?.let { snapshot ->
+                                    if (veelaSession.remember(snapshot.epoch, assistantTurnText)) {
+                                        Log.d("JarvisService", "VEELA repeated reply pattern detected")
+                                    }
+                                }
+                            }
+
                             // Reset verification flag for the next conversational turn
                             if (preferences.isOwnerVoiceEnabled && preferences.hasOwnerVoiceProfile()) {
                                 // Keep verification active if within the owner session lease window.
@@ -1363,8 +1379,10 @@ class JarvisConversationService : Service() {
                         }
                     }
                 ).apply {
-                    // System prompt is already baked into the constructor; no need to regenerate on reconnect.
-                    // promptProvider removed to eliminate double-generation latency.
+                    // Keep the initial prompt; append only in-memory style hints on normal reconnect.
+                    if (veelaSession.snapshot() != null) {
+                        promptProvider = { systemPrompt + veelaSession.snapshot()?.promptHint().orEmpty() }
+                    }
                     connect(serviceScope)
                 }
             }
@@ -3081,6 +3099,7 @@ class JarvisConversationService : Service() {
     }
 
     private fun stopActiveConversation() {
+        veelaSession.reset()
         inactivityJob?.cancel()
         inactivityJob = null
         cancelAllActiveTools()

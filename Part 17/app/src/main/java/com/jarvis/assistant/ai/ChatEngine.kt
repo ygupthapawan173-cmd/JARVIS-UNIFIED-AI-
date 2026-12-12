@@ -99,18 +99,33 @@ ${SystemKnowledge.build(context)}
             val last = messages.removeAt(messages.size - 1)
             messages.add(AiMessage("user", last.text.ifBlank { "Summarize this PDF and list its key points." }, docBase64 = AiClient.toBase64(attachment.pdfBytes)))
         }
-        val veelaHints = if (mode == "normal" && attachment == null &&
-            com.jarvis.assistant.pro.JvaPlugins.isVeelaEnabled(app)) {
-            com.jarvis.assistant.pro.VeelaConversationPolicy.recentPatternHint(history.map { it.jarvisResponse })
-        } else ""
-        val system = systemPrompt(app) + memoryBlock(text) + veelaHints
-        val r = when {
+        val veelaState = com.jarvis.assistant.pro.VeelaChatSession.state
+        veelaState.activate(com.jarvis.assistant.pro.JvaPlugins.isVeelaEnabled(app))
+        val veelaSnapshot = if (mode == "normal" && attachment == null) veelaState.observeUser(text) else null
+        val system = systemPrompt(app) + memoryBlock(text) + veelaSnapshot?.promptHint().orEmpty()
+        var r = when {
             mode == "deep" && attachment == null -> deepThink(app, system, messages)
             mode == "research" -> DeepResearch.run(app, system, text)
             else -> AiClient.chat(app, system, messages, strong = attachment != null ||
                 text.length > 180 || Regex("(?i)research|analy[sz]e|compare|reason|explain|code|math|calculate|పరిశోధన|విశ్లేషణ|పోల్చు|లెక్క|వివరించు").containsMatchIn(text))
         }
+        // At most one retry on a likely duplicate, using the same configured provider.
+        val draft = r.text
+        if (veelaSnapshot != null && draft != null &&
+            com.jarvis.assistant.pro.VeelaSessionState.eligibleForRewrite(text) &&
+            com.jarvis.assistant.pro.VeelaSessionState.isDuplicate(draft, veelaSnapshot.replies) &&
+            com.jarvis.assistant.pro.JvaPlugins.isVeelaEnabled(app) &&
+            veelaState.snapshot()?.epoch == veelaSnapshot.epoch) {
+            val retry = AiClient.chat(app, system +
+                "\nGive a fresh, relevant reply to the latest user message. Avoid habitual repeated greetings, questions and paraphrasing recent assistant messages. Preserve accuracy and provider rules.",
+                messages, strong = false)
+            val revised = retry.text
+            if (revised != null && !com.jarvis.assistant.pro.VeelaSessionState.isDuplicate(revised, veelaSnapshot.replies)) r = retry
+        }
         val answer = r.text ?: ("\u26A0 " + (r.error ?: "No answer"))
+        if (r.ok && veelaSnapshot != null && com.jarvis.assistant.pro.JvaPlugins.isVeelaEnabled(app)) {
+            veelaState.remember(veelaSnapshot.epoch, answer)
+        }
         repo.complete(id, answer)
         if (r.ok) ChatNotifier.show(app, "Jarvis", answer)
     }
