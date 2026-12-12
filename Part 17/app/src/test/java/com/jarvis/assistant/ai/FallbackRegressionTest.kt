@@ -55,6 +55,12 @@ class FallbackRegressionTest {
         assertTrue(!result.ok)
         assertTrue(result.error.orEmpty().contains("HTTP 410"))
     }
+    @Test fun parallelReviewProviderPreferencePreservesFallback() {
+        assertEquals(listOf("kilo", "nvidia"), CodingEngine.preferredProviderIds(listOf("kilo", "nvidia"), false))
+        assertEquals(listOf("nvidia", "kilo"), CodingEngine.preferredProviderIds(listOf("kilo", "nvidia"), true))
+        assertEquals(listOf("kilo"), CodingEngine.preferredProviderIds(listOf("kilo"), true))
+        assertTrue(CodingEngine.preferredProviderIds(emptyList(), true).isEmpty())
+    }
     @Test fun unavailableCatalogModelNotSelected() {
         assertTrue(CodingEngine.eligibleNvidia(listOf("retired-model")).isEmpty())
         assertEquals(listOf("openai/gpt-oss-120b"), CodingEngine.eligibleNvidia(listOf("openai/gpt-oss-120b")))

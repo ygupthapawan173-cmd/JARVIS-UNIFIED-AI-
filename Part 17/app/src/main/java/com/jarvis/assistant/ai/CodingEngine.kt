@@ -25,8 +25,9 @@ internal object CodingEngine {
         Provider("kilo", "Kilo Auto Free", "https://ai-gateway.kilo.ai/api/v1/chat/completions", "kilo-auto/free"),
         Provider("nvidia", "NVIDIA NIM", "https://integrate.api.nvidia.com/v1/chat/completions", "qwen/qwen3.5-122b-a10b")
     )
-    private val mutex = Mutex()
-    private val cooldown = mutableMapOf<String, Long>()
+    // Keep quota/catalog state safe while different providers work concurrently.
+    private val providerLocks = providers.associate { it.id to Mutex() }
+    private val cooldown = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val nvidiaModels = listOf("qwen/qwen3.5-122b-a10b", "openai/gpt-oss-120b", "meta/llama-3.3-70b-instruct")
     private var catalogKey = ""
     private var catalogAt = -1L
@@ -161,25 +162,35 @@ internal object CodingEngine {
         catch (_: Exception) { AiResult(null, provider.label + ": connection or response failed") }
     }
 
-    suspend fun generate(context: Context, system: String, prompt: String): AiResult = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val p = try { prefs(context) } catch (_: Exception) {
-                return@withLock AiResult(null, "Encrypted coding key storage unavailable")
-            }
-            val configured = providers.filter { !p.getString(it.id, "").isNullOrBlank() }
-            if (configured.isEmpty()) return@withLock AiResult(null, "Configure Kilo or NVIDIA coding keys first.")
-            firstSuccess(configured) { provider ->
-                val key = p.getString(provider.id, "").orEmpty()
-                if ((cooldown[provider.id] ?: 0L) > SystemClock.elapsedRealtime()) AiResult(null, provider.label + ": quota cooldown")
+    internal fun preferredProviderIds(configured: List<String>, preferNvidia: Boolean): List<String> =
+        if (preferNvidia) configured.sortedBy { if (it == "nvidia") 0 else 1 } else configured
+
+    suspend fun generate(context: Context, system: String, prompt: String, preferNvidia: Boolean = false): AiResult = withContext(Dispatchers.IO) {
+        val p = try { prefs(context) } catch (_: Exception) {
+            return@withContext AiResult(null, "Encrypted coding key storage unavailable")
+        }
+        val configured = preferredProviderIds(providers.filter { !p.getString(it.id, "").isNullOrBlank() }.map { it.id }, preferNvidia)
+        if (configured.isEmpty()) return@withContext AiResult(null, "Configure Kilo or NVIDIA coding keys first.")
+        val errors = ArrayList<String>()
+        for (id in configured) {
+            val provider = providers.first { it.id == id }
+            val result = providerLocks.getValue(id).withLock {
+                val key = p.getString(id, "").orEmpty()
+                if (key.isBlank()) AiResult(null, provider.label + ": not configured")
+                else if ((cooldown[id] ?: 0L) > SystemClock.elapsedRealtime()) AiResult(null, provider.label + ": quota cooldown")
                 else callWithFallback(provider, key, system, prompt, false)
             }
+            if (result.ok && !result.text.isNullOrBlank()) return@withContext result
+            errors.add(result.error?.takeIf { it.isNotBlank() } ?: "Empty coding response")
         }
+        AiResult(null, errors.joinToString(" | ").ifBlank { "No eligible coding model." })
     }
 
     suspend fun test(context: Context): String = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            val p = try { prefs(context) } catch (_: Exception) { return@withLock "Encrypted key storage unavailable." }
-            providers.joinToString(" | ") { provider ->
+        val p = try { prefs(context) } catch (_: Exception) { return@withContext "Encrypted key storage unavailable." }
+        val results = ArrayList<String>()
+        for (provider in providers) {
+            results.add(providerLocks.getValue(provider.id).withLock {
                 val key = p.getString(provider.id, "").orEmpty()
                 if (key.isBlank()) provider.label + ": not configured"
                 else if ((cooldown[provider.id] ?: 0L) > SystemClock.elapsedRealtime()) provider.label + ": quota cooldown"
@@ -187,7 +198,8 @@ internal object CodingEngine {
                     val r = callWithFallback(provider, key, "Reply with the single word ready.", "Connection test", true)
                     if (r.ok) provider.label + ": responded" else r.error.orEmpty()
                 }
-            }
+            })
         }
+        results.joinToString(" | ")
     }
 }
