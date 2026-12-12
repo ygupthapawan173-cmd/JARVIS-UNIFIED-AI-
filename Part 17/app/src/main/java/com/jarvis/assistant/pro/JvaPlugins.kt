@@ -217,6 +217,56 @@ object JvaPlugins {
         null
     } catch (e: Exception) { e.message ?: "Unsupported tool revision." }
 
+    // HTML-only changes are a separate reviewed operation. The installed tool
+    // definitions, metadata and execution policy must remain byte-for-byte equivalent.
+    internal fun validateHybridHtmlRevision(previous: String, next: String): String? = try {
+        validateExistingToolPackage(previous)?.let { error(it) }
+        validateExistingToolPackage(next)?.let { error(it) }
+        val before = JSONObject(previous)
+        val after = JSONObject(next)
+        require(before.optString("html").isNotBlank() && after.optString("html").isNotBlank()) {
+            "An existing offline HTML editor is required."
+        }
+        require(before.getString("html") != after.getString("html")) { "No HTML changes." }
+        before.remove("html")
+        after.remove("html")
+        require(canonicalToolJson(before) == canonicalToolJson(after)) {
+            "HTML-only revision cannot change tool definitions, identity or instructions."
+        }
+        null
+    } catch (e: Exception) { e.message ?: "Invalid offline HTML revision." }
+
+    internal fun mergeHybridHtmlRevision(previous: String, generated: String): String {
+        val tokener = org.json.JSONTokener(generated)
+        val result = tokener.nextValue() as? JSONObject ?: error("Expected an HTML revision object.")
+        require(tokener.nextClean() == '\u0000' && result.keys().asSequence().toSet() == setOf("html")) {
+            "Only the HTML field may be generated."
+        }
+        require(result.opt("html") is String) { "HTML must be a string." }
+        val html = result.getString("html").trim()
+        require(html.length in 1..1_000_000 &&
+            Regex("(?is)<html(?:\\s|>)").containsMatchIn(html) &&
+            Regex("(?i)</html\\s*>").containsMatchIn(html)) {
+            "Return a complete offline HTML document."
+        }
+        val merged = JSONObject(previous).put("html", html).toString(2)
+        validateHybridHtmlRevision(previous, merged)?.let { error(it) }
+        return merged
+    }
+
+    internal fun validateReviewedToolRevision(previous: String, next: String): String? =
+        validateReviewedToolRevision(previous, next, false)
+
+    private fun validateReviewedToolRevision(previous: String, next: String, restore: Boolean): String? {
+        return try {
+            val before = JSONObject(previous)
+            val after = JSONObject(next)
+            if (before.has("html") != after.has("html") || before.optString("html") != after.optString("html")) {
+                validateHybridHtmlRevision(previous, next)
+            } else validateToolRevision(previous, next, restore)
+        } catch (e: Exception) { e.message ?: "Invalid plugin revision." }
+    }
+
     internal fun mergeToolRevision(previous: String, generated: String): String {
         val before = toolDefinitions(previous)
         validateGeneratedToolDraft(generated)?.let { error(it) }
@@ -252,7 +302,7 @@ object JvaPlugins {
 
     private fun installReviewedToolRevision(context: Context, expectedPrevious: String, next: String, restore: Boolean): String? {
         return try {
-            validateToolRevision(expectedPrevious, next, restore)?.let { error(it) }
+            validateReviewedToolRevision(expectedPrevious, next, restore)?.let { error(it) }
             val id = JSONObject(next).getString("id")
             val file = File(dir(context), id + ".jva")
             require(file.isFile && file.readText(Charsets.UTF_8) == expectedPrevious) { "Plugin changed since review. Reopen it." }
@@ -312,7 +362,7 @@ object JvaPlugins {
 
     fun saveGeneratedToolDraft(context: Context, text: String, expectedPrevious: String? = null): File {
         val validation = if (expectedPrevious == null) validateGeneratedToolDraft(text)
-            else validateToolRevision(expectedPrevious, text)
+            else validateReviewedToolRevision(expectedPrevious, text)
         validation?.let { error(it) }
         val id = JSONObject(text).getString("id")
         val folder = File(context.applicationContext.filesDir, "jva_drafts")

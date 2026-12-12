@@ -384,6 +384,36 @@ class NativeCandidateTest {
         org.junit.Assert.assertNotNull(JvaPlugins.validateExistingToolPackage(original.toString()))
     }
 
+    @Test fun hybridHtmlOnlyRevisionKeepsToolPolicyAndSupportsPreviousVersion() {
+        val original = org.json.JSONObject().put("jva", 1).put("id", "hybrid_lookup").put("name", "Hybrid lookup")
+            .put("category", "tools").put("description", "Lookup").put("version", "1")
+            .put("instructions", "Public lookup.").put("tools", org.json.JSONArray().put(
+                org.json.JSONObject().put("name", "public_lookup").put("description", "Lookup")
+                    .put("url", "https://example.com/api").put("method", "GET").put("confirm", false)))
+            .put("html", "<html>Before</html>")
+        val before = original.toString()
+        val output = org.json.JSONObject().put("html", "<html>After</html>").toString()
+        val merged = JvaPlugins.mergeHybridHtmlRevision(before, output)
+        val next = org.json.JSONObject(merged)
+        assertEquals("<html>After</html>", next.getString("html"))
+        assertEquals(original.getJSONArray("tools").toString(), next.getJSONArray("tools").toString())
+        assertNull(JvaPlugins.validateReviewedToolRevision(before, merged))
+        assertNull(JvaPlugins.validateReviewedToolRevision(merged, before))
+        org.junit.Assert.assertNotNull(JvaPlugins.validateReviewedToolRevision(before, before))
+        org.junit.Assert.assertNotNull(JvaPlugins.validateToolRevision(before, merged))
+        next.getJSONArray("tools").getJSONObject(0).put("confirm", true)
+        org.junit.Assert.assertNotNull(JvaPlugins.validateReviewedToolRevision(before, next.toString()))
+        org.junit.Assert.assertTrue(runCatching {
+            JvaPlugins.mergeHybridHtmlRevision(before, org.json.JSONObject(output).put("tools", org.json.JSONArray()).toString())
+        }.isFailure)
+        org.junit.Assert.assertTrue(runCatching {
+            JvaPlugins.mergeHybridHtmlRevision(before, output + " extra")
+        }.isFailure)
+        org.junit.Assert.assertTrue(runCatching {
+            JvaPlugins.mergeHybridHtmlRevision(before, org.json.JSONObject().put("html", "").toString())
+        }.isFailure)
+    }
+
     @Test fun utf8Hash() {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", NativeCandidate.sha("abc"))
     }
