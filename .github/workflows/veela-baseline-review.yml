@@ -1,0 +1,47 @@
+name: VEELA baseline review
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline-review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check baseline and report drift
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, hashlib, sys
+          baseline = json.loads(pathlib.Path(".github/veela-baseline.json").read_text())
+          def blob(path):
+              p = pathlib.Path(path)
+              if not p.is_file():
+                  return None
+              data = p.read_bytes()
+              return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+          failed = False
+          for path, expected in baseline["review_required"].items():
+              if blob(path) != expected:
+                  print("::error::Baseline drift requires review: " + path)
+                  failed = True
+          for path, expected in baseline["observe_only"].items():
+              if blob(path) != expected:
+                  print("::warning::Shared runtime or style changed; review impact: " + path)
+          for ident, version in baseline["versions"].items():
+              try:
+                  package = json.loads(pathlib.Path("plugin-store", ident + ".jva").read_text())
+                  valid = package.get("id") == ident and package.get("version") == version
+              except (OSError, ValueError):
+                  valid = False
+              if not valid:
+                  print("::error::Plugin identity or version drift: " + ident)
+                  failed = True
+          print("Baseline review:", "changes require review" if failed else "PASS")
+          sys.exit(int(failed))
+          PY

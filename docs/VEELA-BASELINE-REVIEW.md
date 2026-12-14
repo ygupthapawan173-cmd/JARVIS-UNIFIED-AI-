@@ -1,0 +1,5 @@
+# VEELA baseline review v1.0
+
+This is a repository-only regression check, not an Android feature. It does not modify, rebuild, or replace the existing v8.0.48 APK. It uses the four companion skills and the matching Android manifest, persona, preferences and voice-related files from the Unbound-era source snapshot. The five plugin identities and versions are checked. Shared runtime prompt, loader, and Unbound content changes are reported for review, not frozen, so security and provider-policy changes remain possible. The currently supported runtime loader is not replaced with an older loader.
+
+A failed check requests maintainer review; deliberate fixes can update the baseline after review. A required status check and protected branch/ruleset must be configured by the repository administrator if enforcement before merge is desired. This standalone job does not prevent direct pushes or APK publication by itself. It cannot lock local installed plugin files, Android permission grants, cloud model behavior, or provider policies. No application permission, voice engine, API, signing, or APK version changes are made.
