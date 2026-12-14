@@ -30,6 +30,7 @@ This catalog is a snapshot; the live GitHub tree and Plugin Store UI are authori
 - `veela_passion_x.jva` — VEELA Passion X v1.2 (skills): Playful flirting and mature relationship or sexual-health discussion.
 - `veela_roleplay_x.jva` — VEELA Roleplay X v1.2 (skills): Fictional scenarios, characters and interactive Telugu storytelling.
 - `veela_ultra_voice_x.jva` — VEELA Ultra Voice X v1.2 (skills): Coordinates VEELA modes and requests smooth Telugu speech through the existing voice engine.
+- `veela_unbound.jva` — VEELA Unbound v1.0 (skills): Natural Telugu/English conversational style profile. Provider capabilities and policies still apply.
 
 - `universal_tool_studio_rw.jva` — Universal Tool Studio (tools): AI plugin creator and offline JVA editor.
 
