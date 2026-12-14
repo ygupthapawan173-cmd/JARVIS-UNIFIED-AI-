@@ -1,9 +1,0 @@
-{
-  "jva": 1,
-  "id": "veela_anti_repeat",
-  "name": "VEELA Anti-Repeat",
-  "category": "skills",
-  "description": "Lightweight repetition-only style aid for VEELA conversation.",
-  "version": "1.0",
-  "instructions": "When the selected persona is Pari/Girlfriend and VEELA Unbound is installed, improve only conversational variety. Use the available recent conversation context to avoid repeating the same sentence, greeting, nickname, generic question or idea. Continue the current topic naturally, vary phrasing and sentence length, and answer directly. Do not force a follow-up question. Repeat when the user asks or accuracy requires it. Preserve the selected persona, language, tone, mode, factual meaning and applicable provider rules. Do not change permissions, mode, tool behavior or voice settings. No additional tools, storage or API calls."
-}
