@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import com.jarvis.assistant.myra.profile.AndroidMyraProfileStorage
 import com.jarvis.assistant.myra.profile.MyraPersona
 import com.jarvis.assistant.myra.profile.MyraCredentialStore
+import com.jarvis.assistant.myra.voice.MyraConnectionProbe
 import com.jarvis.assistant.myra.profile.MyraProfile
 import com.jarvis.assistant.myra.profile.MyraProfileRepository
 import com.jarvis.assistant.myra.profile.MyraVoice
@@ -50,6 +51,8 @@ class MyraWorkspaceDialog : DialogFragment() {
     private lateinit var keyStatus: TextView
     private lateinit var keySave: Button
     private lateinit var keyClear: Button
+    private lateinit var testLive: Button
+    private lateinit var testStatus: TextView
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val ctx = requireContext()
@@ -97,7 +100,7 @@ class MyraWorkspaceDialog : DialogFragment() {
             topMargin = dp(24)
             bottomMargin = dp(20)
         })
-        content.addView(text("Voice runtime not connected. These settings are saved independently; no microphone or network session starts here.", 14f))
+        content.addView(text("Voice runtime not connected. No microphone starts here. The optional connection test sends only setup configuration to Gemini.", 14f))
         status = text("Loading MYRA profile…", 14f)
         content.addView(status)
         label("Live model ID")
@@ -157,6 +160,15 @@ class MyraWorkspaceDialog : DialogFragment() {
         }
         content.addView(keySave)
         content.addView(keyClear)
+        testLive = Button(ctx).apply {
+            this.text = "Test MYRA Live connection (no mic)"
+            isAllCaps = false
+            minHeight = dp(48)
+            setOnClickListener { testConnection() }
+        }
+        testStatus = text("Connection not tested", 14f)
+        content.addView(testLive)
+        content.addView(testStatus)
         setControls(false)
         return root
     }
@@ -261,8 +273,34 @@ class MyraWorkspaceDialog : DialogFragment() {
         }
     }
 
+    private fun testConnection() {
+        val profile = loaded ?: return
+        if (busy) return
+        if (profile.model.isBlank()) {
+            testStatus.text = "Save the Live model ID first"
+            return
+        }
+        busy = true
+        setControls(false)
+        testStatus.text = "Testing saved MYRA configuration…"
+        val store = MyraCredentialStore(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val key = runCatching { store.read() }.getOrNull()
+                    if (key.isNullOrBlank()) "Save a MYRA API key first"
+                    else MyraConnectionProbe.check(profile, key)
+                }
+                testStatus.text = result
+            } finally {
+                busy = false
+                if (view != null) setControls(true)
+            }
+        }
+    }
+
     private fun setControls(enabled: Boolean) {
-        listOf<View>(model, persona, voice, language, continuous, save, keyInput, keySave, keyClear)
+        listOf<View>(model, persona, voice, language, continuous, save, keyInput, keySave, keyClear, testLive)
             .forEach { it.isEnabled = enabled }
     }
 
