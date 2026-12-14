@@ -35,12 +35,6 @@ import org.vosk.android.RecognitionListener as VoskRecognitionListener
 import org.vosk.android.SpeechService
 import com.jarvis.assistant.audio.AudioPlayer
 import com.jarvis.assistant.audio.AudioRecorder
-import com.jarvis.assistant.myra.coordination.MyraProcessReservation
-import com.jarvis.assistant.myra.coordination.MyraWakeCandidate
-import com.jarvis.assistant.myra.coordination.WakeWordSample
-import com.jarvis.assistant.myra.profile.AndroidMyraProfileStorage
-import com.jarvis.assistant.myra.voice.MyraRuntimePhase
-import com.jarvis.assistant.myra.voice.MyraSessionWorker
 import com.jarvis.assistant.data.model.ConversationState
 import com.jarvis.assistant.network.GeminiLiveWebSocket
 import com.jarvis.assistant.ui.home.MainActivity
@@ -148,13 +142,7 @@ class JarvisConversationService : Service() {
         val wakeEvents: SharedFlow<Unit> = _wakeEvents.asSharedFlow()
 
         fun setMicMuted(muted: Boolean) {
-            activeInstance?.let {
-                it.audioRecorder?.setMuted(muted)
-                if (muted) {
-                    it.myraCaptureAllowed = false
-                    it.myraWorker?.stop()
-                }
-            }
+            activeInstance?.audioRecorder?.setMuted(muted)
         }
 
         fun interruptPlayback() {
@@ -510,97 +498,6 @@ class JarvisConversationService : Service() {
 
     // --- Standby / wake-word components (Pure Vosk) ---
     private var voskSpeechService: SpeechService? = null
-    private val myraSettings by lazy { AndroidMyraProfileStorage(applicationContext) }
-    // Until full JARVIS producer-release proof exists, MYRA may only start from fresh standby.
-    @Volatile private var myraFreshStandby = true
-    @Volatile private var myraDestroyed = false
-    @Volatile private var myraWorker: MyraSessionWorker? = null
-    @Volatile private var myraCaptureAllowed = false
-    private var myraPhase: MyraRuntimePhase? = null
-    private var afterMyra: String? = null
-
-    private fun myraWakeEnabled(): Boolean = myraFreshStandby &&
-        !myraDestroyed && MyraProcessReservation.eligible() &&
-        !preferences.isOwnerVoiceEnabled && myraSettings.voiceOptedIn()
-
-    private fun tryMyraWake(words: org.json.JSONArray) {
-        // Vosk result callbacks are delivered on main. Never start a second recorder from a partial.
-        if (Looper.myLooper() != Looper.getMainLooper()) return
-        if (!myraWakeEnabled() || !_isStandby.value || _isSessionOn.value ||
-            forceFinalizeBusy.get() || isPhoneCallActive() || preferences.isMicMuted ||
-            !PermissionHelper.hasAllRequiredPermissions(this)) return
-        val samples = (0 until words.length()).map { i ->
-            val w = words.getJSONObject(i)
-            WakeWordSample(w.optString("word", ""), w.optDouble("conf", Double.NaN))
-        }
-        if (!MyraWakeCandidate.matches(samples, true)) return
-        // MYRA has no equivalent per-turn owner verifier yet. Do not bypass owner-lock mode.
-        if (preferences.isOwnerVoiceEnabled) {
-            serviceScope.launch { _events.emit("MYRA wake is unavailable while JARVIS owner voice lock is enabled") }
-            return
-        }
-        val svc = voskSpeechService ?: return
-        val ticket = MyraProcessReservation.acquire() ?: return
-        _isStandby.value = false
-        // Vosk 0.3.75 stop joins its recognizer thread; shutdown releases its recorder.
-        // A false/exceptional stop is not a release acknowledgement.
-        val released = runCatching { val stopped = svc.stop(); svc.shutdown(); stopped }.getOrDefault(false)
-        voskSpeechService = null
-        if (!released) {
-            myraFreshStandby = false
-            myraPhase = MyraRuntimePhase.BLOCKED
-            updateNotification()
-            serviceScope.launch { _events.emit("MYRA not started: wake recorder release unconfirmed. Restart the app process.") }
-            return
-        }
-        myraCaptureAllowed = true
-        myraPhase = MyraRuntimePhase.CONNECTING
-        val worker = MyraSessionWorker(applicationContext, ticket, {
-            myraCaptureAllowed && !myraDestroyed && MyraProcessReservation.held(ticket) &&
-                myraSettings.voiceOptedIn() && !preferences.isMicMuted &&
-                !preferences.isOwnerVoiceEnabled && !isPhoneCallActive() &&
-                PermissionHelper.hasAllRequiredPermissions(this)
-        }) { eventTicket, phase ->
-            if (eventTicket != ticket || !MyraProcessReservation.held(ticket)) return@MyraSessionWorker
-            if (phase == MyraRuntimePhase.RELEASED) {
-                MyraProcessReservation.release(ticket)
-                myraWorker = null
-                myraCaptureAllowed = false
-                myraPhase = null
-                val next = afterMyra
-                afterMyra = null
-                if (!myraDestroyed && activeInstance === this) {
-                    if (next == ACTION_START_CONVERSATION &&
-                        PermissionHelper.hasAllRequiredPermissions(this) &&
-                        !isPhoneCallActive() && !preferences.isMicMuted) {
-                        beginActiveConversation()
-                    } else if (next != ACTION_STOP_ALL && PermissionHelper.hasAllRequiredPermissions(this)) {
-                        enterStandby()
-                    }
-                    updateNotification()
-                }
-            } else if (!myraDestroyed && activeInstance === this) {
-                myraPhase = phase
-                updateNotification()
-            }
-        }
-        myraWorker = worker
-        if (!worker.start()) {
-            myraCaptureAllowed = false
-            myraWorker = null
-            myraPhase = null
-            MyraProcessReservation.release(ticket)
-            enterStandby()
-            return
-        }
-        updateNotification()
-    }
-
-    private fun stopMyra(next: String) {
-        afterMyra = next
-        myraCaptureAllowed = false
-        myraWorker?.stop()
-    }
     private var tts: TextToSpeech? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
@@ -776,20 +673,6 @@ class JarvisConversationService : Service() {
         ensureMicrophoneForegroundService()
         acquireWakeLock()
 
-        if (MyraProcessReservation.busy()) {
-            when (intent?.action) {
-                ACTION_STOP_ALL -> {
-                    stopMyra(ACTION_STOP_ALL)
-                    fullStop()
-                    return START_NOT_STICKY
-                }
-                ACTION_START_CONVERSATION, ACTION_ENTER_STANDBY -> {
-                    stopMyra(intent?.action ?: ACTION_ENTER_STANDBY)
-                }
-            }
-            return START_NOT_STICKY
-        }
-
         when (intent?.action) {
             ACTION_START_CONVERSATION -> {
                 com.jarvis.assistant.audio.JarvisSoundEffects.playWakeSound()
@@ -834,10 +717,7 @@ class JarvisConversationService : Service() {
     }
 
     private fun beginActiveConversation(wakeTriggered: Boolean = false) {
-        if (MyraProcessReservation.busy() || myraDestroyed) return
         if (_isSessionOn.value) return
-        if (!MyraProcessReservation.markLegacyUse()) return
-        myraFreshStandby = false
         com.jarvis.assistant.automation.agent.AgentTaskEngine.resetForSession()
         isAutonomousContinuationTurn = false
         synchronized(autonomousAudioLock) {
@@ -3251,7 +3131,6 @@ class JarvisConversationService : Service() {
     // ---------------------------------------------------------------------
 
     private fun enterStandby(announce: Boolean = false) {
-        if (MyraProcessReservation.busy() || myraDestroyed) return
         if (_isStandby.value) return
         abandonAudioDuckFocus()
         com.jarvis.assistant.audio.JarvisSoundEffects.playStandbySound()
@@ -3294,7 +3173,6 @@ class JarvisConversationService : Service() {
     }
 
     private fun startWakeListening() {
-        if (MyraProcessReservation.busy() || myraDestroyed) return
         if (!_isStandby.value) return
         if (voskSpeechService != null) return
 
@@ -3316,8 +3194,7 @@ class JarvisConversationService : Service() {
             standbyActivatedTime = System.currentTimeMillis()
             // Phrase grammar: allow single-word "jarvis", multi-syllable wake phrases, and [unk]
             val grammar = "[\"jarvis\", \"hey jarvis\", \"hi jarvis\", \"hello jarvis\", \"ok jarvis\", \"okay jarvis\", \"wake up jarvis\", \"sun jarvis\", \"jarvis jarvis\", \"jervis\", \"hey jervis\", \"[unk]\"]"
-            val selectedGrammar = if (myraWakeEnabled()) grammar.dropLast(1) + ",\"hey myra\"]" else grammar
-            val rec = Recognizer(model, 16000.0f, selectedGrammar)
+            val rec = Recognizer(model, 16000.0f, grammar)
             rec.setWords(true)
             val spkModel = VoskModelManager.speakerModel
             if (spkModel != null) {
@@ -3466,10 +3343,6 @@ class JarvisConversationService : Service() {
 
             // Word-level array must be present: never wake blindly without confidence verification.
             val resultArr = json.optJSONArray("result")
-            if (text == "hey myra") {
-                if (resultArr != null) tryMyraWake(resultArr)
-                return
-            }
             if (resultArr == null || resultArr.length() == 0) {
                 Log.d("JarvisService", "WAKE REJECTED: No word-level result array for '$text'. Ignored.")
                 return
@@ -3626,9 +3499,7 @@ class JarvisConversationService : Service() {
     }
 
     private fun onWakeWordDetected() {
-        if (MyraProcessReservation.busy() || myraDestroyed || !_isStandby.value) return
-        if (!MyraProcessReservation.markLegacyUse()) return
-        myraFreshStandby = false
+        if (!_isStandby.value) return
         if (com.jarvis.assistant.pro.OfflineAssistant.shouldUseOffline(applicationContext)) {
             // No internet: run one limited on-device voice command, then go back to standby.
             vibrateBriefly()
@@ -3678,7 +3549,6 @@ class JarvisConversationService : Service() {
     // ---------------------------------------------------------------------
 
     private fun fullStop() {
-        stopMyra(ACTION_STOP_ALL)
         stopActiveConversation()
         exitStandbyListening()
         _isStandby.value = false
@@ -3714,8 +3584,6 @@ class JarvisConversationService : Service() {
     }
 
     override fun onDestroy() {
-        myraDestroyed = true
-        stopMyra(ACTION_STOP_ALL)
         taskProgressOverlayJob?.cancel()
         taskProgressOverlayJob = null
         taskProgressOverlay?.remove()
@@ -3833,9 +3701,6 @@ class JarvisConversationService : Service() {
 
     private fun buildNotification(): android.app.Notification {
         val (title, text) = when {
-            myraPhase == MyraRuntimePhase.BLOCKED -> "MYRA paused" to "Microphone handoff not confirmed"
-            myraPhase != null -> "MYRA voice" to (myraPhase?.name ?: "Starting")
-            MyraProcessReservation.busy() -> "Voice paused" to "Waiting for MYRA release"
             _isStandby.value -> "Jarvis is in the background" to "Say \"Hey Jarvis\" to wake me up"
             _isSessionOn.value && !_connectionStatus.value.equals("LIVE", ignoreCase = true) ->
                 "Jarvis is reconnecting" to "Connection: ${_connectionStatus.value}. Requests may not be heard yet."
@@ -3855,7 +3720,7 @@ class JarvisConversationService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(title)
             .setContentText(text)
@@ -3866,12 +3731,6 @@ class JarvisConversationService : Service() {
                 this, 0, Intent(this, JarvisConversationService::class.java).setAction(ACTION_STOP_ALL),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             ))
-        if (myraPhase == MyraRuntimePhase.ACTIVE || myraPhase == MyraRuntimePhase.CONNECTING) {
-            builder.addAction(0, "Switch to JARVIS", PendingIntent.getService(
-                this, 72, Intent(this, JarvisConversationService::class.java).setAction(ACTION_START_CONVERSATION),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            ))
-        }
-        return builder.build()
+            .build()
     }
 }

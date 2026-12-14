@@ -1,5 +1,0 @@
-# MYRA Phase 5B — runtime foundation (v8.0.60 / 213)
-
-Add a worker-confined session driver and Android transport/audio adapter. No audio capture before setup readiness and explicit host authorization; loss of authorization stops the session. A terminal socket event plus successful audio release is required before reporting RELEASED. Stop timeout blocks rather than implying microphone release. Six JVM regression tests are supplied for CI.
-
-This is a partial Phase 5B: the adapter is not connected to JarvisConversationService. The existing service does not yet offer positive release acknowledgement for all of its Vosk, recorder and reconnect workers. Its wake grammar still recognizes JARVIS only. Hey MYRA, automatic switching, actual shared microphone lease, secure credential selection, foreground lifecycle and physical tests remain pending. The host must tick on a serialized worker, retain the lease until RELEASED, and stop on permission/consent loss. No new permissions or changes to original voice files, plugin content, updater or signing. No APK or live device result claimed by this commit.

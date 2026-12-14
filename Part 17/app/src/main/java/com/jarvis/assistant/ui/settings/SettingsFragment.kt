@@ -123,13 +123,6 @@ class SettingsFragment : Fragment() {
     }
 
     private fun setupClickListeners() {
-        binding.rowMyraWorkspace.setOnClickListener {
-            val manager = childFragmentManager
-            if (!manager.isStateSaved && manager.findFragmentByTag(com.jarvis.assistant.myra.ui.MyraWorkspaceDialog.TAG) == null) {
-                com.jarvis.assistant.myra.ui.MyraWorkspaceDialog().showNow(manager, com.jarvis.assistant.myra.ui.MyraWorkspaceDialog.TAG)
-            }
-        }
-
         // Profile Card -> Change Name
         binding.cardProfile.setOnClickListener {
             showEditNameDialog()

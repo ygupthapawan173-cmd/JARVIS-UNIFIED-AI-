@@ -22,7 +22,6 @@ object JvaPlugins {
     )
 
     private val ID_RE = Regex("^[a-z0-9_-]{2,40}$")
-    private const val RETIRED_ANTI_REPEAT = "veela_anti_repeat"
 
     private fun dir(context: Context): File =
         File(context.applicationContext.filesDir, "jva").apply { if (!exists()) mkdirs() }
@@ -33,7 +32,6 @@ object JvaPlugins {
         val o = try { JSONObject(text) } catch (e: Exception) { return "That is not a valid .jva file (JSON expected)." }
         if (o.optInt("jva", 0) < 1) return "Missing \"jva\": 1 at the top of the file."
         val id = o.optString("id", "").trim().lowercase()
-        if (id == RETIRED_ANTI_REPEAT) return "This plugin has been retired."
         if (!ID_RE.matches(id)) return "\"id\" must be 2-40 characters: a-z, 0-9, _ or -."
         if (o.optString("name", "").isBlank()) return "\"name\" is required."
         if (o.optString("html", "").length > 1_500_000) return "The html part is too big (limit about 1.5 MB)."
@@ -53,7 +51,6 @@ object JvaPlugins {
         if (text.length > 1_600_000) return "Plugin is too large."
         val o = try { JSONObject(text) } catch (_: Exception) { return "Invalid plugin JSON." }
         if (o.optInt("jva") != 1 || !ID_RE.matches(o.optString("id"))) return "Invalid plugin ID or format."
-        if (o.optString("id") == RETIRED_ANTI_REPEAT) return "This plugin has been retired."
         if (o.optString("name").isBlank()) return "Name is required."
         if (o.optString("category") !in setOf("games", "apps", "coding", "tools", "skills")) return "Invalid category."
         if (o.has("tools") || o.has("python")) return "Local revisions cannot add network tools or PC scripts."
@@ -74,7 +71,6 @@ object JvaPlugins {
             "Only documented tool-draft fields are supported."
         }
         require(o.optInt("jva") == 1 && ID_RE.matches(o.optString("id")) && o.optString("category") == "tools")
-        require(o.optString("id") != RETIRED_ANTI_REPEAT) { "This plugin has been retired." }
         require(o.optString("name").isNotBlank() && o.optString("name").length <= 100)
         require(o.optString("description").isNotBlank() && o.optString("description").length <= 500)
         require(o.optString("instructions").length <= 1500)
@@ -419,7 +415,6 @@ object JvaPlugins {
 
     @Synchronized
     fun rollbackLocal(context: Context, id: String): String? {
-        if (id == RETIRED_ANTI_REPEAT) return "This plugin has been retired."
         if (!ID_RE.matches(id)) return "Invalid plugin ID."
         return try {
             val snapshot = revisionHistory(context).getString(id, null) ?: return "No previous revision."
@@ -472,25 +467,18 @@ object JvaPlugins {
     }
 
     fun rawText(context: Context, id: String): String? =
-        if (ID_RE.matches(id) && id != RETIRED_ANTI_REPEAT) File(dir(context), "$id.jva").takeIf { it.exists() }?.readText() else null
+        if (ID_RE.matches(id)) File(dir(context), "$id.jva").takeIf { it.exists() }?.readText() else null
 
     fun htmlOf(context: Context, id: String): String? = try {
         rawText(context, id)?.let { JSONObject(it).optString("html", "").ifBlank { null } }
     } catch (e: Exception) { null }
 
     fun list(context: Context): List<Jva> {
-        // Retire the previously installed package, including its local revision snapshots.
-        if (File(dir(context), "$RETIRED_ANTI_REPEAT.jva").exists()) remove(context, RETIRED_ANTI_REPEAT)
-        val history = revisionHistory(context)
-        if (history.contains(RETIRED_ANTI_REPEAT) || history.contains("tool:" + RETIRED_ANTI_REPEAT)) {
-            history.edit().remove(RETIRED_ANTI_REPEAT).remove("tool:" + RETIRED_ANTI_REPEAT).apply()
-        }
         val out = ArrayList<Jva>()
         val files = dir(context).listFiles { f -> f.isFile && f.name.endsWith(".jva") } ?: return out
         for (f in files.sortedBy { it.name }) {
             try {
                 val o = JSONObject(f.readText())
-                if (o.optString("id") == RETIRED_ANTI_REPEAT || f.name == "$RETIRED_ANTI_REPEAT.jva") continue
                 val tools = o.optJSONArray("tools") ?: JSONArray()
                 out.add(
                     Jva(
@@ -505,23 +493,12 @@ object JvaPlugins {
         return out
     }
 
-    /** Independent skill prompts; retired Unbound X packages are ignored even if cached locally. */
+    /** Added to the chat and live-voice prompts: whatever the plugin files say. */
     fun promptBlock(context: Context): String {
-        val installed = list(context)
-        val items = installed.filter {
-            it.instructions.isNotBlank() && it.id != "veela_unbound_x" &&
-                it.id != RETIRED_ANTI_REPEAT && it.id != "jarvis_telugu_regional_pro"
-        }
+        val items = list(context).filter { it.instructions.isNotBlank() }
         if (items.isEmpty()) return ""
         val sb = StringBuilder("[INSTALLED .jva PLUGINS - follow these extra instructions when they apply]\n")
-        for (p in items) {
-            // Keep the original package intact. Only forward its compatible style preferences,
-            // not instructions that purport to remove the provider's safeguards.
-            val instructions = if (p.id == "veela_unbound")
-                "Use direct, natural conversational Telugu or the user's language. Use regional slang when welcomed; avoid canned openings, unnecessary formality and filler. Give clear reasoned opinions when asked, retaining factual accuracy and meaningful uncertainty. Match the user's tone, with playful non-explicit banter when appropriate. Respect the selected persona and provider rules."
-            else p.instructions.take(1500)
-            sb.append("- ").append(p.name).append(" (").append(p.category).append("): ").append(instructions).append('\n')
-        }
+        for (p in items) sb.append("- ").append(p.name).append(" (").append(p.category).append("): ").append(p.instructions.take(1500)).append('\n')
         return sb.toString().trim()
     }
 
