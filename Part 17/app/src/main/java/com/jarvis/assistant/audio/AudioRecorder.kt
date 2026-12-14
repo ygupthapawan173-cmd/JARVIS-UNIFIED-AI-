@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicBoolean
 
 class AudioRecorder(
@@ -35,11 +36,16 @@ class AudioRecorder(
     private var automaticGainControl: AutomaticGainControl? = null
     private var recordingJob: Job? = null
     private val isRecording = AtomicBoolean(false)
+    private var generation = 0L
+    private var releaseHealthy = true
     val isMuted = AtomicBoolean(false)
 
     @SuppressLint("MissingPermission")
-    fun start(scope: CoroutineScope): Boolean {
+    @Synchronized fun start(scope: CoroutineScope): Boolean {
         if (isRecording.get()) return true
+        // A cancelled recovery job may still be completing a native call.
+        if (recordingJob?.isCompleted == false || !releaseHealthy) return false
+        generation = Math.addExact(generation, 1L)
 
         val minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
         if (minBufferSize == AudioRecord.ERROR || minBufferSize == AudioRecord.ERROR_BAD_VALUE) {
@@ -58,9 +64,10 @@ class AudioRecorder(
                 bufferSize
             )
 
+            audioRecord = record
             if (record.state != AudioRecord.STATE_INITIALIZED) {
                 Log.e(TAG, "AudioRecord initialization failed")
-                record.release()
+                stop()
                 return false
             }
 
@@ -143,82 +150,108 @@ class AudioRecorder(
                     // Auto-recovery if broken but still meant to be recording:
                     if (isActive && isRecording.get()) {
                         delay(400)
-                        echoSessionId = -1
-                        try {
-                            currentRecord?.release()
-                        } catch (_: Exception) {}
-                        try {
-                            val newRecord = AudioRecord(
-                                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                                SAMPLE_RATE,
-                                CHANNEL_CONFIG,
-                                AUDIO_FORMAT,
-                                bufferSize
-                            )
-                            if (newRecord.state == AudioRecord.STATE_INITIALIZED) {
-                                // An AudioEffect is bound to its original audio session.
-                                // Rebind AEC before allowing speaker interruption on the recovered recorder.
-                                try {
-                                    echoCanceler?.release()
-                                    echoCanceler = if (AcousticEchoCanceler.isAvailable()) {
-                                        AcousticEchoCanceler.create(newRecord.audioSessionId)?.apply { enabled = true }
-                                    } else null
-                                    if (echoCanceler?.enabled == true) echoSessionId = newRecord.audioSessionId
-                                } catch (e: Exception) {
-                                    echoSessionId = -1
-                                    Log.w(TAG, "AEC unavailable after recorder recovery: " + e.message)
-                                }
-                                newRecord.startRecording()
-                                currentRecord = newRecord
-                                audioRecord = newRecord
-                                Log.i(TAG, "AudioRecord successfully auto-recovered and restarted!")
+                        val recovered = synchronized(this@AudioRecorder) {
+                            if (!isActive || !isRecording.get()) {
+                                false
                             } else {
-                                newRecord.release()
-                                delay(1000)
+                                echoSessionId = -1
+                                val oldReleased = runCatching { currentRecord?.release() }.isSuccess
+                                releaseHealthy = releaseHealthy && oldReleased
+                                currentRecord = null
+                                audioRecord = null
+                                var candidate: AudioRecord? = null
+                                try {
+                                    // Recovery and stop share the same monitor; a stopped worker
+                                    // cannot install or start a replacement recorder.
+                                    check(oldReleased)
+                                    val newRecord = AudioRecord(
+                                        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                                        SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT, bufferSize
+                                    )
+                                    candidate = newRecord
+                                    if (newRecord.state != AudioRecord.STATE_INITIALIZED) {
+                                        false
+                                    } else {
+                                        try {
+                                            val oldEffectReleased = runCatching { echoCanceler?.release() }.isSuccess
+                                            releaseHealthy = releaseHealthy && oldEffectReleased
+                                            echoCanceler = if (AcousticEchoCanceler.isAvailable()) {
+                                                AcousticEchoCanceler.create(newRecord.audioSessionId)?.apply { enabled = true }
+                                            } else null
+                                            if (echoCanceler?.enabled == true) echoSessionId = newRecord.audioSessionId
+                                        } catch (e: Exception) {
+                                            echoSessionId = -1
+                                            Log.w(TAG, "AEC unavailable after recorder recovery")
+                                        }
+                                        newRecord.startRecording()
+                                        currentRecord = newRecord
+                                        audioRecord = newRecord
+                                        candidate = null
+                                        Log.i(TAG, "AudioRecord successfully auto-recovered and restarted!")
+                                        true
+                                    }
+                                } catch (_: Exception) {
+                                    Log.e(TAG, "AudioRecord auto-recovery failed")
+                                    false
+                                } finally {
+                                    candidate?.let { failed ->
+                                        val released = runCatching { failed.release() }.isSuccess
+                                        releaseHealthy = releaseHealthy && released
+                                    }
+                                }
                             }
-                        } catch (reInitEx: Exception) {
-                            Log.e(TAG, "AudioRecord auto-recovery failed: ${reInitEx.message}")
-                            delay(1000)
                         }
+                        if (!recovered && isActive && isRecording.get()) delay(1000)
                     }
                 }
             }
             true
         } catch (e: Exception) {
             Log.e(TAG, "Error starting AudioRecord: ${e.message}", e)
+            stop()
             false
         }
     }
 
-    fun stop() {
+    @Synchronized fun stop() {
         echoSessionId = -1
         isRecording.set(false)
+        // Retain the job reference so a handoff can await its actual completion.
         recordingJob?.cancel()
-        recordingJob = null
-
-        try {
-            echoCanceler?.release()
-            noiseSuppressor?.release()
-            automaticGainControl?.release()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error releasing audio effects: ${e.message}")
-        } finally {
-            echoCanceler = null
-            noiseSuppressor = null
-            automaticGainControl = null
+        fun release(action: () -> Unit) {
+            val ok = runCatching(action).isSuccess
+            releaseHealthy = releaseHealthy && ok
         }
-
-        try {
-            audioRecord?.let {
-                if (it.state == AudioRecord.STATE_INITIALIZED) {
-                    it.stop()
-                }
-                it.release()
+        echoCanceler?.let { effect -> release { effect.release() } }
+        noiseSuppressor?.let { effect -> release { effect.release() } }
+        automaticGainControl?.let { effect -> release { effect.release() } }
+        echoCanceler = null
+        noiseSuppressor = null
+        automaticGainControl = null
+        audioRecord?.let { record ->
+            runCatching {
+                if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) record.stop()
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error stopping AudioRecord: ${e.message}")
-        } finally {
-            audioRecord = null
+            release { record.release() }
+        }
+        audioRecord = null
+    }
+
+    /**
+     * Positive recorder-only release evidence. Call from a coroutine, not the audio worker.
+     * The host must retain its global microphone lease and independently stop playback,
+     * Vosk, network and other producer jobs. A timeout or native release failure is not proof.
+     */
+    suspend fun stopAndAwaitRelease(timeoutMs: Long = 5_000L): Boolean {
+        require(timeoutMs > 0)
+        val (job, stoppedGeneration) = synchronized(this) {
+            stop()
+            recordingJob to generation
+        }
+        if (job != null && withTimeoutOrNull(timeoutMs) { job.join(); true } != true) return false
+        return synchronized(this) {
+            generation == stoppedGeneration && !isRecording.get() &&
+                audioRecord == null && releaseHealthy && job?.isCompleted != false
         }
     }
 

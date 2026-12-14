@@ -19,6 +19,7 @@ import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
 import com.jarvis.assistant.myra.profile.AndroidMyraProfileStorage
 import com.jarvis.assistant.myra.profile.MyraPersona
+import com.jarvis.assistant.myra.profile.MyraCredentialStore
 import com.jarvis.assistant.myra.profile.MyraProfile
 import com.jarvis.assistant.myra.profile.MyraProfileRepository
 import com.jarvis.assistant.myra.profile.MyraVoice
@@ -45,6 +46,10 @@ class MyraWorkspaceDialog : DialogFragment() {
     private lateinit var continuous: CheckBox
     private lateinit var save: Button
     private lateinit var status: TextView
+    private lateinit var keyInput: EditText
+    private lateinit var keyStatus: TextView
+    private lateinit var keySave: Button
+    private lateinit var keyClear: Button
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val ctx = requireContext()
@@ -125,6 +130,33 @@ class MyraWorkspaceDialog : DialogFragment() {
             setOnClickListener { saveProfile() }
         }
         content.addView(save, LinearLayout.LayoutParams(-1, -2))
+        label("MYRA Gemini Live API key")
+        keyStatus = text("Checking encrypted key slot…", 14f)
+        content.addView(keyStatus)
+        keyInput = EditText(ctx).apply {
+            hint = "Enter a new MYRA key"
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            filters = arrayOf(android.text.InputFilter.LengthFilter(512))
+            isSaveEnabled = false
+            minHeight = dp(48)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        content.addView(keyInput, LinearLayout.LayoutParams(-1, -2))
+        keySave = Button(ctx).apply {
+            this.text = "Save MYRA key"
+            isAllCaps = false
+            minHeight = dp(48)
+            setOnClickListener { updateKey(false) }
+        }
+        keyClear = Button(ctx).apply {
+            this.text = "Remove MYRA key"
+            isAllCaps = false
+            minHeight = dp(48)
+            setOnClickListener { updateKey(true) }
+        }
+        content.addView(keySave)
+        content.addView(keyClear)
         setControls(false)
         return root
     }
@@ -148,12 +180,19 @@ class MyraWorkspaceDialog : DialogFragment() {
             continuous.isChecked = d?.getBoolean("continuous") ?: profile.continuousListening
             draft = null
             status.text = "Profile loaded · voice inactive"
+            val store = MyraCredentialStore(requireContext())
+            val keyResult = withContext(Dispatchers.IO) { runCatching { store.read() != null } }
+            keyStatus.text = keyResult.fold(
+                onSuccess = { if (it) "MYRA key stored securely" else "No MYRA key configured" },
+                onFailure = { "Encrypted key slot unavailable" }
+            )
             setControls(true)
         }
     }
 
     override fun onStart() {
         super.onStart()
+        dialog?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dialog?.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }
 
@@ -199,8 +238,32 @@ class MyraWorkspaceDialog : DialogFragment() {
         }
     }
 
+    private fun updateKey(clear: Boolean) {
+        if (busy || loaded == null) return
+        val key = if (clear) "" else keyInput.text.toString().trim()
+        if (!clear && !MyraCredentialStore.valid(key)) {
+            keyInput.error = "Enter a valid API key"
+            return
+        }
+        keyInput.text.clear()
+        busy = true
+        isCancelable = false
+        setControls(false)
+        val store = MyraCredentialStore(requireContext())
+        viewLifecycleOwner.lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { if (clear) store.clear() else store.save(key) }.getOrDefault(false)
+            }
+            keyStatus.text = if (!ok) "Key operation failed" else if (clear) "No MYRA key configured" else "MYRA key stored securely"
+            busy = false
+            isCancelable = true
+            setControls(true)
+        }
+    }
+
     private fun setControls(enabled: Boolean) {
-        listOf<View>(model, persona, voice, language, continuous, save).forEach { it.isEnabled = enabled }
+        listOf<View>(model, persona, voice, language, continuous, save, keyInput, keySave, keyClear)
+            .forEach { it.isEnabled = enabled }
     }
 
     private fun repository() = MyraProfileRepository(AndroidMyraProfileStorage(requireContext().applicationContext))
