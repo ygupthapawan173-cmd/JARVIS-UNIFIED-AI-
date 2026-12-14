@@ -101,7 +101,7 @@ class MyraWorkspaceDialog : DialogFragment() {
             topMargin = dp(24)
             bottomMargin = dp(20)
         })
-        content.addView(text("Experimental MYRA voice: opt in, save a model and key, then restart the JARVIS service into standby. Saying Hey MYRA can start Gemini audio streaming. The connection test does not use the microphone.", 14f))
+        content.addView(text("Experimental MYRA voice: opt in, save a model and key, then fully restart the app process into standby before starting JARVIS conversation. Saying Hey MYRA can start Gemini audio streaming. The connection test does not use the microphone.", 14f))
         status = text("Loading MYRA profile…", 14f)
         content.addView(status)
         label("Live model ID")

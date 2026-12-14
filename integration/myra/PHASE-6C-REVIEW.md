@@ -1,0 +1,7 @@
+# MYRA 6C review follow-up (8.0.65 / 218)
+
+Parent: c20d7ff33903c49f7d67775c0dbdd80c514ff067. Review #11 failed exclusively on the deliberate JarvisConversationService change. Build #74 debug build and unit-test step passed; release build was still running at review time.
+
+Reviewed changes: opt-in, exact final wake candidate, Vosk stop/shutdown requirement, process reservation, consent/mute/owner-lock handling, stop lifecycle and visible notification. Existing JARVIS verification and VEELA plugin entries are retained. Corrected a service recreation gap by remembering legacy voice use process-wide and atomically denying MYRA acquisition thereafter; owner-lock now also prevents advertising MYRA grammar, required permission revocation is checked during capture, and failed worker initialization/post is handled. Four reservation tests added. MYRA is intentionally experimental: opt in, restart process, start in fresh standby before any legacy conversation. Full bidirectional automatic switching and verified device teardown are not implemented.
+
+Baseline review is not disabled. Only the reviewed service hash is refreshed from 68951f17d3f05cf6aa5e1d8917c45e1e5ea5f4aa to e7295385c7b19b8e46fc90396c9694e005966be9; all other protected hashes and review workflow unchanged. This is a source-level review, not proof of Android behavior. Physical wake, foreground-service, release and regression tests remain necessary; no claim that new CI or device testing passed.

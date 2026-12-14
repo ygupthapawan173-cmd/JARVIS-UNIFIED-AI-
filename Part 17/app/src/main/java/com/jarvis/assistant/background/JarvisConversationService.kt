@@ -520,7 +520,8 @@ class JarvisConversationService : Service() {
     private var afterMyra: String? = null
 
     private fun myraWakeEnabled(): Boolean = myraFreshStandby &&
-        !myraDestroyed && !MyraProcessReservation.busy() && myraSettings.voiceOptedIn()
+        !myraDestroyed && MyraProcessReservation.eligible() &&
+        !preferences.isOwnerVoiceEnabled && myraSettings.voiceOptedIn()
 
     private fun tryMyraWake(words: org.json.JSONArray) {
         // Vosk result callbacks are delivered on main. Never start a second recorder from a partial.
@@ -557,7 +558,8 @@ class JarvisConversationService : Service() {
         val worker = MyraSessionWorker(applicationContext, ticket, {
             myraCaptureAllowed && !myraDestroyed && MyraProcessReservation.held(ticket) &&
                 myraSettings.voiceOptedIn() && !preferences.isMicMuted &&
-                !preferences.isOwnerVoiceEnabled && !isPhoneCallActive()
+                !preferences.isOwnerVoiceEnabled && !isPhoneCallActive() &&
+                PermissionHelper.hasAllRequiredPermissions(this)
         }) { eventTicket, phase ->
             if (eventTicket != ticket || !MyraProcessReservation.held(ticket)) return@MyraSessionWorker
             if (phase == MyraRuntimePhase.RELEASED) {
@@ -829,6 +831,7 @@ class JarvisConversationService : Service() {
     private fun beginActiveConversation(wakeTriggered: Boolean = false) {
         if (MyraProcessReservation.busy() || myraDestroyed) return
         if (_isSessionOn.value) return
+        if (!MyraProcessReservation.markLegacyUse()) return
         myraFreshStandby = false
         com.jarvis.assistant.automation.agent.AgentTaskEngine.resetForSession()
         isAutonomousContinuationTurn = false
@@ -3619,6 +3622,7 @@ class JarvisConversationService : Service() {
 
     private fun onWakeWordDetected() {
         if (MyraProcessReservation.busy() || myraDestroyed || !_isStandby.value) return
+        if (!MyraProcessReservation.markLegacyUse()) return
         myraFreshStandby = false
         if (com.jarvis.assistant.pro.OfflineAssistant.shouldUseOffline(applicationContext)) {
             // No internet: run one limited on-device voice command, then go back to standby.

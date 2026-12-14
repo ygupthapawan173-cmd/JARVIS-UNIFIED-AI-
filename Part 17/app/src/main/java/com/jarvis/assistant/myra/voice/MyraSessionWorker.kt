@@ -44,10 +44,15 @@ internal class MyraSessionWorker(
 
     @Synchronized fun start(): Boolean {
         if (stopRequested.get() || !started.compareAndSet(false, true)) return false
-        thread.start()
-        val h = Handler(thread.looper)
+        val h = try {
+            thread.start()
+            Handler(thread.looper)
+        } catch (_: Exception) {
+            runCatching { thread.quitSafely() }
+            return false
+        }
         handler = h
-        h.post {
+        val posted = h.post {
             if (!allowed()) { finishWithoutRuntime(); return@post }
             val config = runCatching {
                 val profile = MyraProfileRepository(AndroidMyraProfileStorage(app)).load()
@@ -64,7 +69,8 @@ internal class MyraSessionWorker(
             if (!r.start()) r.stop()
             poll()
         }
-        return true
+        if (!posted) thread.quitSafely()
+        return posted
     }
 
     fun stop() {
