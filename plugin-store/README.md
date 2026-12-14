@@ -26,23 +26,13 @@ This catalog is a snapshot; the live GitHub tree and Plugin Store UI are authori
 - `study_buddy.jva` — Study Buddy (tools): Explains topics simply and quizzes you.
 - `tic_tac_toe.jva` — Tic Tac Toe (games): Play against an unbeatable minimax Jarvis (or an easy one).
 
-- `veela_emotional_core.jva` — VEELA Emotional Core X v1.5 (skills): Normal and Romantic Telugu conversation profiles.
-- `veela_passion_x.jva` — VEELA Passion X v1.6 (skills): Playful flirting and mature relationship or sexual-health discussion.
-- `veela_roleplay_x.jva` — VEELA Roleplay X v1.5 (skills): Fictional scenarios, characters and interactive Telugu storytelling.
-- `veela_ultra_voice_x.jva` — VEELA Ultra Voice X v1.6 (skills): Coordinates VEELA modes and requests smooth Telugu speech through the existing voice engine.
+- `veela_emotional_core.jva` — VEELA Emotional Core X v1.2 (skills): Normal and Romantic Telugu conversation profiles.
+- `veela_passion_x.jva` — VEELA Passion X v1.2 (skills): Playful flirting and mature relationship or sexual-health discussion.
+- `veela_roleplay_x.jva` — VEELA Roleplay X v1.2 (skills): Fictional scenarios, characters and interactive Telugu storytelling.
+- `veela_ultra_voice_x.jva` — VEELA Ultra Voice X v1.2 (skills): Coordinates VEELA modes and requests smooth Telugu speech through the existing voice engine.
 
 - `veela_unbound.jva` — VEELA Unbound v1.0 (skills): Natural Telugu/English conversational style profile.
 
 - `universal_tool_studio_rw.jva` — Universal Tool Studio (tools): AI plugin creator and offline JVA editor.
-
-The four VEELA companion skills share compatible natural-language style preferences with VEELA Unbound while retaining distinct mode ownership, explicit activation, and provider rules. Restart the Live session after updating skills. These are prompt-level profiles, not a native priority controller.
-
-Android 8.0.51 restores independent plugin prompt loading instead of the retired Unbound X controller. Original VEELA v1.0 and four companion files remain unchanged; v1.0 contributes compatible style preferences, not provider-safeguard overrides. Cached Unbound X packages no longer contribute instructions; uninstall them locally if still listed. Refresh the Store and restart Live.
-
-- `jarvis_telugu_regional_pro.jva` — JARVIS Telugu Regional Pro v1.0 (skills): Clean Telugu regional dialogue and voice delivery.
-
-Android 8.0.52+ automatically applies the built-in profile to Jarvis Pro in Telugu or Auto (the model uses it only for Telugu turns). It includes 116 example phrases across six regional groups and shared everyday speech. The store skill is a compact compatibility profile; the new APK avoids injecting it twice. Other personas and explicit non-Telugu language selections are unaffected. Existing voice/model/audio settings are unchanged; dialect, pacing and intonation are prompt-guided and need physical-device testing. Reopen Live after changing persona or language to refresh the setup prompt. No new tools or API keys.
-
-Android 8.0.53 retires the separate VEELA Anti-Repeat package. The store entry is removed; the app clears the previously installed package and its local revision history when loading the plugin list and rejects its re-import. The other five VEELA packages are unchanged.
 
 New native Android features require the reviewed candidate and signed APK update workflow. Plugin installation alone does not change native code.

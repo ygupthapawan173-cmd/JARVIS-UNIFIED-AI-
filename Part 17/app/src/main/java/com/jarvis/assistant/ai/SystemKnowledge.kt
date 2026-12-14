@@ -48,7 +48,6 @@ Current setup state:
 $state
 When the user asks how to set something up, read this state, say what is missing and give the exact tap path. Never invent settings that are not in this map.
 ${com.jarvis.assistant.pro.JvaPlugins.promptBlock(app)}
-${com.jarvis.assistant.pro.TeluguRegionalProfile.prompt(prefs?.personality, prefs?.language)}
 """.trimIndent()
     }
 

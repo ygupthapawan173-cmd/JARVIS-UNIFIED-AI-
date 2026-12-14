@@ -510,7 +510,7 @@ object JvaPlugins {
         val installed = list(context)
         val items = installed.filter {
             it.instructions.isNotBlank() && it.id != "veela_unbound_x" &&
-                it.id != RETIRED_ANTI_REPEAT && it.id != TeluguRegionalProfile.STORE_ID
+                it.id != RETIRED_ANTI_REPEAT && it.id != "jarvis_telugu_regional_pro"
         }
         if (items.isEmpty()) return ""
         val sb = StringBuilder("[INSTALLED .jva PLUGINS - follow these extra instructions when they apply]\n")
