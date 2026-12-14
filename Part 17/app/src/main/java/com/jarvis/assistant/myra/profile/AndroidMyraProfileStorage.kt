@@ -7,6 +7,11 @@ class AndroidMyraProfileStorage(context: Context) : MyraProfileStorage {
     private val prefs = context.applicationContext.getSharedPreferences(
         "myra_isolated_profile_v1", Context.MODE_PRIVATE
     )
+    /** Cheap revocation check; malformed or missing preference is disabled. */
+    internal fun voiceOptedIn(): Boolean = runCatching {
+        prefs.getString("schema", null) == "1" && prefs.getString("enabled", null) == "true"
+    }.getOrDefault(false)
+
     override fun read(): Map<String, String> = prefs.all.mapNotNull { (key, value) ->
         (value as? String)?.let { key to it }
     }.toMap()

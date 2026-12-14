@@ -45,6 +45,7 @@ class MyraWorkspaceDialog : DialogFragment() {
     private lateinit var voice: Spinner
     private lateinit var language: Spinner
     private lateinit var continuous: CheckBox
+    private lateinit var enableVoice: CheckBox
     private lateinit var save: Button
     private lateinit var status: TextView
     private lateinit var keyInput: EditText
@@ -100,7 +101,7 @@ class MyraWorkspaceDialog : DialogFragment() {
             topMargin = dp(24)
             bottomMargin = dp(20)
         })
-        content.addView(text("Voice runtime not connected. No microphone starts here. The optional connection test sends only setup configuration to Gemini.", 14f))
+        content.addView(text("Experimental MYRA voice: opt in, save a model and key, then restart the JARVIS service into standby. Saying Hey MYRA can start Gemini audio streaming. The connection test does not use the microphone.", 14f))
         status = text("Loading MYRA profile…", 14f)
         content.addView(status)
         label("Live model ID")
@@ -121,6 +122,11 @@ class MyraWorkspaceDialog : DialogFragment() {
         label("Conversation language")
         language = selector(listOf("Telugu", "English", "Hindi", "Automatic"))
         language.contentDescription = "MYRA conversation language"
+        enableVoice = CheckBox(ctx).apply {
+            this.text = "Enable Hey MYRA (send voice to Gemini after verified wake)"
+            minHeight = dp(48)
+        }
+        content.addView(enableVoice)
         continuous = CheckBox(ctx).apply {
             this.text = "Continuous listening preference (future runtime)"
             minHeight = dp(48)
@@ -189,6 +195,7 @@ class MyraWorkspaceDialog : DialogFragment() {
             persona.setSelection((d?.getInt("persona") ?: profile.persona.ordinal).coerceIn(MyraPersona.values().indices))
             voice.setSelection((d?.getInt("voice") ?: profile.voice.ordinal).coerceIn(MyraVoice.values().indices))
             language.setSelection((d?.getInt("language") ?: languages.indexOf(profile.language)).coerceIn(languages.indices))
+            enableVoice.isChecked = d?.getBoolean("enable_voice") ?: profile.enabled
             continuous.isChecked = d?.getBoolean("continuous") ?: profile.continuousListening
             draft = null
             status.text = "Profile loaded · voice inactive"
@@ -215,6 +222,7 @@ class MyraWorkspaceDialog : DialogFragment() {
                 putInt("persona", persona.selectedItemPosition)
                 putInt("voice", voice.selectedItemPosition)
                 putInt("language", language.selectedItemPosition)
+                putBoolean("enable_voice", enableVoice.isChecked)
                 putBoolean("continuous", continuous.isChecked)
             })
         } else draft?.let { outState.putBundle("myra_draft", it) }
@@ -225,6 +233,7 @@ class MyraWorkspaceDialog : DialogFragment() {
         val current = loaded ?: return
         if (busy) return
         val candidate = current.copy(
+            enabled = enableVoice.isChecked,
             persona = MyraPersona.values()[persona.selectedItemPosition],
             voice = MyraVoice.values()[voice.selectedItemPosition],
             language = languages[language.selectedItemPosition],
@@ -300,7 +309,7 @@ class MyraWorkspaceDialog : DialogFragment() {
     }
 
     private fun setControls(enabled: Boolean) {
-        listOf<View>(model, persona, voice, language, continuous, save, keyInput, keySave, keyClear, testLive)
+        listOf<View>(model, persona, voice, language, enableVoice, continuous, save, keyInput, keySave, keyClear, testLive)
             .forEach { it.isEnabled = enabled }
     }
 
