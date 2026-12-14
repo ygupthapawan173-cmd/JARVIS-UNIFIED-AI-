@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
 internal sealed interface MyraLiveEvent {
     data class Ready(val generation: Long) : MyraLiveEvent
     data class Audio(val pcm24k: ByteArray) : MyraLiveEvent
-    data class Transcript(val input: Boolean, val text: String) : MyraLiveEvent
+    data class Transcript(val input: Boolean, val text: String, val finished: Boolean = false) : MyraLiveEvent
     data object Interrupted : MyraLiveEvent
     data object TurnComplete : MyraLiveEvent
     data object GoAway : MyraLiveEvent
@@ -62,10 +62,16 @@ internal class MyraLiveTransport(
             handler.postDelayed(timeout, 15_000L)
         } catch (e: Exception) {
             clearTimer()
-            socket?.cancel()
-            socket = null
-            gate.ended(token)
-            events.addLast(MyraLiveEvent.Ended("Connection initialization failed"))
+            val ws = socket
+            if (ws == null) {
+                gate.ended(token)
+                events.addLast(MyraLiveEvent.Ended("Connection initialization failed"))
+            } else {
+                // A created socket is not terminal until its actual callback arrives.
+                gate.stop(token)
+                stopReason = "Connection initialization failed"
+                ws.cancel()
+            }
         }
         return token
     }
@@ -250,8 +256,17 @@ internal class MyraLiveTransport(
             for (input in listOf(true, false)) {
                 if (!gate.canSend(token)) return
                 val field = if (input) "inputTranscription" else "outputTranscription"
-                val text = content.optJSONObject(field)?.optString("text").orEmpty()
-                if (text.isNotEmpty()) emit(token, MyraLiveEvent.Transcript(input, text.take(8000)))
+                val transcription = content.optJSONObject(field) ?: continue
+                val text = transcription.optString("text")
+                val finished = transcription.optBoolean("finished", false)
+                if (text.isNotEmpty() || finished) {
+                    // Do not silently truncate a candidate to an exact command.
+                    if (text.length > 8000) {
+                        fail(token, "Oversized transcript")
+                        return
+                    }
+                    emit(token, MyraLiveEvent.Transcript(input, text, finished))
+                }
             }
             if (gate.canSend(token) && content.optBoolean("turnComplete")) emit(token, MyraLiveEvent.TurnComplete)
         } catch (e: Exception) {

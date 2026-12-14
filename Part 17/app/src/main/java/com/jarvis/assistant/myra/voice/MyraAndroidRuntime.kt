@@ -20,6 +20,7 @@ internal class MyraAndroidRuntime(
     private var ended = false
     private var ready = false
     private val pending = ArrayDeque<MyraLiveEvent>()
+    private val returnCommand = MyraReturnCommand()
 
     private val port = object : MyraRuntimePort {
         override fun connect(): Long = transport.connect(profile, apiKey)
@@ -32,6 +33,11 @@ internal class MyraAndroidRuntime(
                     is MyraLiveEvent.Audio -> if (!audio.enqueue(event.pcm24k)) return false
                     MyraLiveEvent.Interrupted -> if (!audio.interrupt()) return false
                     MyraLiveEvent.GoAway -> return false
+                    is MyraLiveEvent.Transcript -> {
+                        // Stop this runtime and return to standby after release. A separate
+                        // local JARVIS wake or explicit user action is required to start it.
+                        if (returnCommand.accept(event.input, event.text, event.finished)) return false
+                    }
                     else -> Unit
                 }
             }

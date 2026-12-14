@@ -12,7 +12,7 @@
     "Part 17/app/src/main/java/com/jarvis/assistant/data/preferences/AppPreferences.kt": "3946aae0ce7b18725871ec4b60afe6ce8c2db784",
     "Part 17/app/src/main/java/com/jarvis/assistant/data/model/GeminiLiveModels.kt": "9b48767b955068e2747b4af6cd16f26c327e3bbb",
     "Part 17/app/src/main/java/com/jarvis/assistant/network/GeminiLiveWebSocket.kt": "d3f76225edd7d65f4b3318856ebc7c7b5c30c8bc",
-    "Part 17/app/src/main/java/com/jarvis/assistant/background/JarvisConversationService.kt": "e7295385c7b19b8e46fc90396c9694e005966be9"
+    "Part 17/app/src/main/java/com/jarvis/assistant/background/JarvisConversationService.kt": "13bb0f49c02f2ba4522f64d48f9416ec7eef1084"
   },
   "observe_only": {
     "Part 17/app/src/main/java/com/jarvis/assistant/util/PromptGenerator.kt": "25f61231bc7bc5e0b36be48d37a7902d6c7a5c8b",

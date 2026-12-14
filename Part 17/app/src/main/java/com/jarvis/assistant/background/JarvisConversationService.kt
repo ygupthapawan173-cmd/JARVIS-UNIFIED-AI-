@@ -570,8 +570,13 @@ class JarvisConversationService : Service() {
                 val next = afterMyra
                 afterMyra = null
                 if (!myraDestroyed && activeInstance === this) {
-                    if (next == ACTION_START_CONVERSATION) beginActiveConversation()
-                    else if (next != ACTION_STOP_ALL) enterStandby()
+                    if (next == ACTION_START_CONVERSATION &&
+                        PermissionHelper.hasAllRequiredPermissions(this) &&
+                        !isPhoneCallActive() && !preferences.isMicMuted) {
+                        beginActiveConversation()
+                    } else if (next != ACTION_STOP_ALL && PermissionHelper.hasAllRequiredPermissions(this)) {
+                        enterStandby()
+                    }
                     updateNotification()
                 }
             } else if (!myraDestroyed && activeInstance === this) {
@@ -3850,7 +3855,7 @@ class JarvisConversationService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(title)
             .setContentText(text)
@@ -3861,6 +3866,12 @@ class JarvisConversationService : Service() {
                 this, 0, Intent(this, JarvisConversationService::class.java).setAction(ACTION_STOP_ALL),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             ))
-            .build()
+        if (myraPhase == MyraRuntimePhase.ACTIVE || myraPhase == MyraRuntimePhase.CONNECTING) {
+            builder.addAction(0, "Switch to JARVIS", PendingIntent.getService(
+                this, 72, Intent(this, JarvisConversationService::class.java).setAction(ACTION_START_CONVERSATION),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            ))
+        }
+        return builder.build()
     }
 }
