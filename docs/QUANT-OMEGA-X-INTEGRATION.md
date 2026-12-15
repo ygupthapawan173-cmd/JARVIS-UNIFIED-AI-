@@ -1,0 +1,34 @@
+# JARVIS QUANT OMEGA X — integration preparation
+
+## Release status
+Starter v0.1 is published as an independent JVA skill. The full eight-engine architecture remains a planned backend, not installed or deployed. No Android source, signing, updater, voice, VEELA or existing plugin package changes. No automatic buy/sell, broker order credentials, deposits or withdrawals. User executes trades manually.
+
+## Starter
+Four GET-only public Binance spot tools: individual 24-hour quote, 12 recent candles, five-level depth and server clock. Indian stocks use existing web research; delayed quotes must be labeled. Per-symbol research only, not a whole-market scanner or verified quantitative forecast. Existing AI access is required. JVA prompt cap is 1500 characters; tool data cap is 3000 characters. Reject truncated, stale, failed or mismatched data. No guaranteed real-time feed. Public endpoints can be rate limited or regionally unavailable. Install via Settings > Plugins > Plugin Store > Refresh, review permissions, then restart Live session. Example: Bitcoin 1-hour market analysis చెప్పు.
+
+## Planned backend (not connected)
+| Engine | Source | Role |
+|---|---|---|
+| Qlib | https://github.com/microsoft/qlib | Quant factors and model validation |
+| RD-Agent | https://github.com/microsoft/RD-Agent | Offline reviewed research experiments |
+| Chronos | https://github.com/amazon-science/chronos-forecasting | Probabilistic forecasts |
+| TradingAgents | https://github.com/TauricResearch/TradingAgents | Evidence-based financial research |
+| NautilusTrader | https://github.com/nautechsystems/nautilus_trader | Historical event simulation, costs/slippage |
+| FinRL | https://github.com/AI4Finance-Foundation/FinRL | Offline benchmark challenger |
+| Cryptofeed | https://github.com/bmoscon/cryptofeed | Public crypto market streams |
+| OpenAlgo | https://github.com/marketcalls/openalgo | Optional read-only Indian market-data adapter |
+
+Target 52 capabilities: predictive intelligence (8), institutional analysis (8), entry intelligence (8), quantitative intelligence (8), market research (8), risk intelligence (8), entry alerts, exit alerts, monitoring, signal performance tracking. These are targets, not enabled features. Indian market feeds may require data-only authentication or paid access; no trading account execution access is required for this design.
+
+## Backend contract
+Private or appropriately authenticated HTTPS read-only endpoints: GET /v1/health, GET /v1/scan?market=NSE&horizon=intraday&limit=3, GET /v1/analyze?market=CRYPTO&symbol=BTCUSDT&horizon=intraday, GET /v1/performance?market=NSE&horizon=intraday. No endpoint is deployed. Include schema version, status (ok/partial/no_setup/unavailable), timestamps, market, symbol, horizon, data age, delay, sources, model versions, evidence, scenarios, risk and limitations. Missing values null. Compact responses below 2700 UTF-8 bytes; paginate. No orders endpoints or credentials in JVA.
+
+## Gates
+1. Pin and audit upstream licenses/versions. Validate market sessions, timestamps, missing/duplicate/incomplete data, corporate actions, rate limits and failures.
+2. Check deterministic indicators against reference calculations. Reject stale, malformed or oversized results.
+3. Chronological train/validation/test, point-in-time universe, walk-forward testing, realistic costs, spreads and slippage. Compare with naive baselines; no look-ahead or survivorship bias. Report calibration and uncertainty, never an invented accuracy rate.
+4. Paper evaluation and live shadow testing before predictions are promoted. Alerts require separate deployment, notification wiring and opt-in.
+5. Verify physical Android import, session restart, tool declarations and actual endpoint calls, including stale/failure paths. Check no regression in JARVIS voice and VEELA.
+6. Release full V1.0 only after verified integration; do not label the starter as all eight engines.
+
+Public data documentation: https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md

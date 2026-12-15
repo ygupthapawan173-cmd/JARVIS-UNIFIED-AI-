@@ -11,6 +11,7 @@
     "jarvis_knowledge_discovery.jva",
     "jarvis_plugin_update_manager.jva",
     "jarvis_proactive_advisor.jva",
+    "jarvis_quant_omega_x.jva",
     "jarvis_source_reader.jva",
     "jarvis_voice_interruption.jva",
     "memory_match.jva",
