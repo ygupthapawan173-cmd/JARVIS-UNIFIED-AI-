@@ -1,0 +1,49 @@
+name: Quant prospective observation summary
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-prospective-summary.yml'
+      - 'quant-backend/aggregate_prospective.py'
+      - 'quant-backend/test_aggregate_prospective.py'
+  schedule:
+    - cron: '45 21 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  summarize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s quant-backend -p test_aggregate_prospective.py -v
+      - name: Collect recent verified scoring artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p observations
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/quant-prospective-score.yml/runs?branch=main&status=success&per_page=30" --jq '.workflow_runs[].id' > "$RUNNER_TEMP/score-runs"
+          while IFS= read -r id; do
+            [[ "$id" =~ ^[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" --jq '.artifacts[] | select(.expired==false and (.name=="quant-prospective-results" or (.name|startswith("quant-prospective-results-")))) | .id' > "$RUNNER_TEMP/artifact-ids"
+            while IFS= read -r aid; do
+              [[ "$aid" =~ ^[0-9]+$ ]]
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid/zip" > "$RUNNER_TEMP/score.zip"
+              python3 - "$aid" <<'PY'
+          import os,pathlib,sys,zipfile
+          with zipfile.ZipFile(pathlib.Path(os.environ["RUNNER_TEMP"])/"score.zip") as z:
+              info=z.getinfo("prospective-results.json")
+              assert info.file_size<=65536
+              pathlib.Path("observations",sys.argv[1]+".json").write_bytes(z.read(info))
+          PY
+            done < "$RUNNER_TEMP/artifact-ids"
+          done < "$RUNNER_TEMP/score-runs"
+          python3 quant-backend/aggregate_prospective.py observations/*.json --output prospective-summary.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quant-prospective-summary
+          path: prospective-summary.json
+          if-no-files-found: error

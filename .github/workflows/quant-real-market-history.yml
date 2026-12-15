@@ -10,6 +10,8 @@ on:
       - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantSignalJson.kt'
       - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantScenarioEvaluation.kt'
       - 'Part 17/app/src/test/java/com/jarvis/assistant/pro/QuantRealMarketHistoryTest.kt'
+  schedule:
+    - cron: '10 0,6,12,18 * * *'
   workflow_dispatch:
 permissions:
   contents: read
