@@ -50,3 +50,6 @@ Fix Activity context receiver compilation error from APK build #87. Add per-engi
 
 ## Backend deployment preparation after v8.0.76
 Add local Docker/Compose packaging and explicit native Qlib/Chronos report precomputation into server report folders; no new Android binary required for this backend-only increment. Actual Docker execution, hosting, package/weights provisioning, licensed NSE/BSE feed, six other native engines and end-to-end testing remain open. No claim that a container build or engine inference has run.
+
+## Public market history increment
+One-shot Binance public closed OHLCV importer and optional native Cryptofeed public candle capture source with fixture tests. No trading keys. Cryptofeed adapter is not yet runtime-verified; authorized NSE/BSE feeds and five remaining report-only engine integrations remain open. No Android source change.
