@@ -59,3 +59,6 @@ Optional native historical observation adapter (ETHUSDT only), chronological nex
 
 ## FinRL increment
 Optional native historical StockTradingEnv adapter with fixed prior-bar policy and simulated equity metrics, report publication and fixture tests. No trained RL model or live execution. Five native adapter sources now exist; actual runtime execution remains unverified. RD-Agent, TradingAgents and OpenAlgo native integration, deployment, licensed stock data and device tests remain open. No APK change.
+
+## RD-Agent increment
+Optional native FactorTask metadata adapter with operator-reviewed historical factor alignment, chronological validation, correlation metrics and report publication. No autonomous RD-Agent execution. Six adapter sources now exist (including this limited metadata adapter); actual native runtime tests remain pending. TradingAgents and OpenAlgo native integration, production deployment and data provisioning remain open. No APK change.
