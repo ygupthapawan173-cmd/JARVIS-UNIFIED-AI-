@@ -1,0 +1,78 @@
+name: Quant native TradingAgents CLI smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-native-tradingagents.yml'
+      - 'quant-backend/tradingagents_review.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cli-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      TRADINGAGENTS_SYNC: 'off'
+      TRADINGAGENTS_NO_UPDATE_CHECK: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned official CLI
+        run: |
+          npm install --global @tauric/tradingagents@1.0.0
+          tradingagents --version
+      - name: Check documented CLI options without a model or login
+        run: |
+          tradingagents --help > "$RUNNER_TEMP/tradingagents-help.txt"
+          cat "$RUNNER_TEMP/tradingagents-help.txt"
+          grep -q -- '--json' "$RUNNER_TEMP/tradingagents-help.txt"
+          grep -q -- '--limit' "$RUNNER_TEMP/tradingagents-help.txt"
+      - name: Verify synthetic protocol and report interchange
+        working-directory: quant-backend
+        run: |
+          python - <<'PY'
+          import csv, json, tempfile
+          from pathlib import Path
+          from datetime import datetime, timedelta, timezone
+          from tradingagents_review import question_for, parse_events
+          from quant_core import load_bars
+          from prepare_reports import write_report
+          from report_service import report_for
+          with tempfile.TemporaryDirectory() as tmp:
+              root = Path(tmp)
+              (root/"NSE").mkdir()
+              start = datetime(2025,1,1,tzinfo=timezone.utc)
+              path = root/"NSE/FIXTURE.csv"
+              with path.open("w",newline="") as f:
+                  w = csv.writer(f)
+                  w.writerow(["timestamp","open","high","low","close","volume"])
+                  for i in range(80):
+                      p = 100+i/2
+                      w.writerow([(start+timedelta(hours=i)).isoformat(),p,p+2,p-2,p+1,1000])
+              rows = load_bars(path)
+              cutoff = rows[-1][0].date().isoformat()
+              question = question_for("NSE","FIXTURE",cutoff)
+              events = [
+                  {"v":1,"seq":0,"session":"fixture","event":{"type":"session.started","version":"1.0.0","model":"synthetic"}},
+                  {"v":1,"seq":1,"session":"fixture","turn":"t1","event":{"type":"turn.started","question":question}},
+                  {"v":1,"seq":2,"session":"fixture","turn":"t1","event":{"type":"turn.completed","answer":"Synthetic research fixture only.","sources":[{"id":"s1","tool":"fixture","source":"fixture data","asOf":cutoff}],"missingCitations":[]}}
+              ]
+              event_path = root/"events.jsonl"
+              event_path.write_text("\n".join(json.dumps(e) for e in events)+"\n")
+              result = parse_events(event_path,question,cutoff)
+              result["as_of"] = rows[-1][0].isoformat()
+              write_report(root,"NSE","FIXTURE","tradingagents",result,result["version"],
+                           "synthetic CLI protocol fixture","No actual model research executed.")
+              report = report_for(root,"NSE","FIXTURE")
+              assert any(e["engine"] == "tradingagents" and e["status"] == "imported_unverified" for e in report["evidence"])
+              assert report["orders_enabled"] is False
+              print("CLI options and synthetic report interchange verified; model execution remains untested.")
+          PY
