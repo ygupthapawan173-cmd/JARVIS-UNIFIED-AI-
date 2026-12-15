@@ -1,5 +1,6 @@
 """Optional native adapters and report ingestion. Importability is not connectivity."""
 import importlib.util
+import shutil
 import json
 import math
 from pathlib import Path
@@ -12,7 +13,7 @@ MODULES = {"qlib":"qlib","rd-agent":"rdagent","chronos":"chronos",
 def inventory():
     result = {}
     for name, module in MODULES.items():
-        try: available = importlib.util.find_spec(module) is not None
+        try: available = bool(shutil.which("tradingagents")) if name == "tradingagents" else importlib.util.find_spec(module) is not None
         except (ImportError, ValueError): available = False
         result[name] = {"package_present":available,"status":"not_connected"}
     return result

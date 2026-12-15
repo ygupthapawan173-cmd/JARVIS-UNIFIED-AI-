@@ -62,3 +62,6 @@ Optional native historical StockTradingEnv adapter with fixed prior-bar policy a
 
 ## RD-Agent increment
 Optional native FactorTask metadata adapter with operator-reviewed historical factor alignment, chronological validation, correlation metrics and report publication. No autonomous RD-Agent execution. Six adapter sources now exist (including this limited metadata adapter); actual native runtime tests remain pending. TradingAgents and OpenAlgo native integration, production deployment and data provisioning remain open. No APK change.
+
+## TradingAgents increment
+Optional native Node.js CLI invocation and v1 JSONL completed-turn report adapter, bounded operator-triggered research, source-date and identity validation, and report publishing. Existing configured model provider required; no new broker keys. Seven adapter sources exist, with differing scopes; actual runtime verification still pending. OpenAlgo remains report-only. No Android change or server deployment.
