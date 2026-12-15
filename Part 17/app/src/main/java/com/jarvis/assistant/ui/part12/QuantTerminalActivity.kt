@@ -263,7 +263,7 @@ class QuantTerminalActivity : AppCompatActivity() {
                     }
                 }
                 row.optJSONObject("offlineReport")?.let { report ->
-                    addView(label("IMPORTED HISTORICAL RESEARCH · UNVERIFIED", 11f, cyan, true))
+                    addView(label(if (report.optBoolean("native")) "ON-DEVICE HISTORICAL RESEARCH · BINANCE 1H" else "IMPORTED HISTORICAL RESEARCH · UNVERIFIED", 11f, cyan, true))
                     addView(label("As of " + date(report.optLong("asOf")),11f,muted))
                     for (k in listOf("sma20","sma50","rsi14_simple","paper_return","buy_hold_net","max_drawdown_mark_to_market")) {
                         if (report.has(k)) addView(label(k + ": " + String.format(Locale.US,"%.4f",report.optDouble(k)),12f,white))
