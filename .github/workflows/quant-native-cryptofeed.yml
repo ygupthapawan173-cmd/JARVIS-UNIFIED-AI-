@@ -1,0 +1,56 @@
+name: Quant native Cryptofeed smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-native-cryptofeed.yml'
+      - 'quant-backend/cryptofeed_capture.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-candles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install candidate runtime
+        run: |
+          python -m pip install "cryptofeed==2.4.1"
+      - name: Test native candle objects and CSV interchange
+        working-directory: quant-backend
+        run: |
+          python - <<'PY'
+          import csv, tempfile
+          from decimal import Decimal
+          from pathlib import Path
+          from cryptofeed import FeedHandler
+          from cryptofeed.exchanges import Binance
+          from cryptofeed.types import Candle
+          from cryptofeed_capture import candle_row
+          from quant_core import load_bars
+          start = 1735689600.0
+          def make(i, closed=True, symbol="BTC-USDT"):
+              t = start + i * 3600
+              return Candle("BINANCE", symbol, t, t+3600, "1h", 10,
+                            Decimal("100"), Decimal("101"), Decimal("102"),
+                            Decimal("98"), Decimal("10"), closed, t+3600)
+          now = start + 80 * 3600
+          assert candle_row(make(0, False), "BTC-USDT", "1h", now) is None
+          assert candle_row(make(0, symbol="ETH-USDT"), "BTC-USDT", "1h", now) is None
+          assert candle_row(make(80), "BTC-USDT", "1h", now) is None
+          rows = [candle_row(make(i), "BTC-USDT", "1h", now) for i in range(80)]
+          assert all(r is not None for r in rows)
+          with tempfile.TemporaryDirectory() as d:
+              path = Path(d) / "capture.csv"
+              with path.open("w", newline="", encoding="utf-8") as f:
+                  writer = csv.writer(f)
+                  writer.writerow(["timestamp","open","high","low","close","volume"])
+                  writer.writerows(rows)
+              parsed = load_bars(path)
+              assert len(parsed) == 80 and parsed[-1][4] == 101
+          print("Native candle object and CSV smoke checks passed; no exchange connection tested.")
+          PY
