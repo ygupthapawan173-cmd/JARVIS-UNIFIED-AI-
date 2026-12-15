@@ -50,7 +50,9 @@ class GeminiLiveWebSocket(
     }
 
     private val rejectedLiveModels = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private var webSocket: WebSocket? = null
+    @Volatile private var webSocket: WebSocket? = null
+    private val connectionEpoch = AtomicLong(0L)
+    private val turnBoundary = LiveTurnBoundary()
     private val isConnected = AtomicBoolean(false)
     private val isSetupComplete = AtomicBoolean(false)
     private val isManuallyStopped = AtomicBoolean(false)
@@ -85,8 +87,12 @@ class GeminiLiveWebSocket(
                 .url(url)
                 .build()
 
+            val epoch = connectionEpoch.incrementAndGet()
+            turnBoundary.reset()
             webSocket = client.newWebSocket(request, object : WebSocketListener() {
+                private fun current() = connectionEpoch.get() == epoch && !isManuallyStopped.get()
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    if (!current()) return
                     Log.d(TAG, "WebSocket connected to Gemini Live. Sending BidiSetup...")
                     isConnected.set(true)
                     isSetupComplete.set(false)
@@ -96,19 +102,23 @@ class GeminiLiveWebSocket(
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (!current()) return
                     handleIncomingMessage(text)
                 }
 
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                    if (!current()) return
                     handleIncomingMessage(bytes.utf8())
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    if (!current()) return
                     Log.d(TAG, "WebSocket closing: $code / $reason")
                     webSocket.close(1000, null)
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    if (!current()) return
                     Log.d(TAG, "WebSocket closed: $code / $reason")
                     isConnected.set(false)
                     isSetupComplete.set(false)
@@ -155,6 +165,7 @@ class GeminiLiveWebSocket(
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    if (!current()) return
                     val code = response?.code ?: 0
                     val responseBody = try { response?.body?.string() } catch (_: Exception) { null }
                     val errorMsg = t.message ?: "WebSocket connection failure"
@@ -747,6 +758,7 @@ class GeminiLiveWebSocket(
             // 1. Top-level toolCall
             val topToolCall = json.optJSONObject("toolCall")
             if (topToolCall != null) {
+                turnBoundary.observeContent()
                 val functionCalls = topToolCall.optJSONArray("functionCalls")
                 if (functionCalls != null) {
                     for (i in 0 until functionCalls.length()) {
@@ -766,6 +778,9 @@ class GeminiLiveWebSocket(
             // 2. serverContent
             val serverContent = json.optJSONObject("serverContent")
             if (serverContent != null) {
+                if (serverContent.has("modelTurn") || serverContent.has("inputTranscription") ||
+                    serverContent.has("outputTranscription") || serverContent.has("toolCall") ||
+                    serverContent.optBoolean("interrupted",false)) turnBoundary.observeContent()
                 val scToolCall = serverContent.optJSONObject("toolCall")
                 if (scToolCall != null) {
                     val functionCalls = scToolCall.optJSONArray("functionCalls")
@@ -869,11 +884,9 @@ class GeminiLiveWebSocket(
                     }
                 }
 
-                val isTurnDone = serverContent.optBoolean("turnComplete", false) ||
-                                 serverContent.optBoolean("generationComplete", false) ||
-                                 serverContent.optBoolean("endOfTurn", false)
-                if (isTurnDone) {
-                    Log.d(TAG, "Server signaled turnComplete/generationComplete")
+                if (turnBoundary.finish(serverContent.optBoolean("turnComplete",false),
+                        serverContent.optBoolean("endOfTurn",false))) {
+                    Log.d(TAG, "Server signaled final turn boundary")
                     listener.onTurnCompleted()
                 }
             }
@@ -1036,6 +1049,9 @@ class GeminiLiveWebSocket(
 
     fun disconnect() {
         isManuallyStopped.set(true)
+        connectionEpoch.incrementAndGet()
+        turnBoundary.reset()
+        isSetupComplete.set(false)
         stopTimers()
         reconnectJob?.cancel()
         reconnectJob = null

@@ -420,7 +420,7 @@ class JarvisConversationService : Service() {
         val needsDecision = assistantNeedsUserDecision(candidate)
         synchronized(autonomousSpokenFingerprints) {
             val repeated = autonomousSpokenFingerprints.any { areSimilarAutonomousUpdates(it, fingerprint) }
-            if (repeated && !isFinalResult) return false
+            if (repeated) return false
             if (autonomousSpokenUpdateCount >= 3 && !isFinalResult && !needsDecision) return false
             if (!repeated) {
                 autonomousSpokenFingerprints += fingerprint
@@ -787,9 +787,10 @@ class JarvisConversationService : Service() {
                 if (isPlaying) {
                     setConversationState(ConversationState.SPEAKING)
                 } else {
-                    lastPlaybackEndTime = System.currentTimeMillis()
-                    finalizeTurn()
-                    if (_isSessionOn.value) {
+                    lastPlaybackEndTime = android.os.SystemClock.elapsedRealtime()
+                    // A network gap or an interrupted playback is not a completed model turn.
+                    if (!modelOutputInProgress && !speakerBargeInPending && !speakerBargeInCapture) finalizeTurn()
+                    if (_isSessionOn.value && !modelOutputInProgress && !speakerBargeInPending && !speakerBargeInCapture) {
                         setConversationState(ConversationState.IDLE)
                     }
                 }
@@ -863,6 +864,7 @@ class JarvisConversationService : Service() {
                                 speakerBargeInPending = false
                             }
                             speakerBargeInCapture = false
+                            if (!modelOutputInProgress) audioPlayer?.notifyTurnStarted()
                             modelOutputInProgress = true
                             thinkingTimeoutJob?.cancel()
                             thinkingTimeoutJob = null
@@ -899,6 +901,7 @@ class JarvisConversationService : Service() {
 
                         override fun onAssistantTextReceived(textChunk: String) {
                             if (textChunk.isEmpty() || speakerBargeInPending) return
+                            if (!modelOutputInProgress) audioPlayer?.notifyTurnStarted()
                             modelOutputInProgress = true
                             thinkingTimeoutJob?.cancel()
                             thinkingTimeoutJob = null
@@ -1298,6 +1301,11 @@ class JarvisConversationService : Service() {
                                     serviceScope.launch { _events.emit("The task is blocked because it did not reach a verified result within the automatic recovery limit.") }
                                 }
                             }
+                            if (audioPlayer?.isPlaying() != true && tts?.isSpeaking != true &&
+                                !speakerBargeInPending && !speakerBargeInCapture) {
+                                finalizeTurn()
+                                if (_isSessionOn.value) setConversationState(ConversationState.IDLE)
+                            }
                         }
 
                         override fun onError(message: String, isFatal: Boolean, errorCode: String?) {
@@ -1375,9 +1383,10 @@ class JarvisConversationService : Service() {
                 val now = System.currentTimeMillis()
 
                 // Acoustic Echo Decay Protection (AEDP):
-                // For 150ms after speaker audio stops, discard mic chunks so room reverberation
+                // For 250ms after the hardware buffer drains, discard mic chunks so room reverberation
                 // does not bounce into Gemini Live and cause false self-interruption.
-                if (!speakerBargeInCapture && now - lastPlaybackEndTime < 150L) {
+                if (!speakerBargeInCapture && lastPlaybackEndTime > 0L &&
+                    android.os.SystemClock.elapsedRealtime() - lastPlaybackEndTime < 250L) {
                     speakerBargeInGate.reset()
                     consecutiveVoicedFrames = 0
                     return@AudioRecorder

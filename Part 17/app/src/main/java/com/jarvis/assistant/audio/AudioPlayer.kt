@@ -21,6 +21,7 @@ class AudioPlayer(
 
     private var audioTrack: AudioTrack? = null
     private val trackLock = Any()
+    private val playbackDrain = PlaybackDrain()
     private val audioQueue = LinkedBlockingQueue<ByteArray>()
     private val isRunning = AtomicBoolean(false)
     private val isPlayingState = AtomicBoolean(false)
@@ -114,9 +115,12 @@ class AudioPlayer(
             .build()
 
         audioTrack = track
+        playbackDrain.reset(track.playbackHeadPosition)
     }
 
     private val isTurnComplete = AtomicBoolean(false)
+
+    fun notifyTurnStarted() { isTurnComplete.set(false) }
 
     fun notifyTurnComplete() {
         isTurnComplete.set(true)
@@ -137,7 +141,6 @@ class AudioPlayer(
                     if (!isPlayingState.get()) {
                         val firstChunk = audioQueue.poll(30, TimeUnit.MILLISECONDS)
                         if (firstChunk != null && firstChunk.isNotEmpty()) {
-                            isTurnComplete.set(false)
                             isPlayingState.set(true)
                             silenceCounter = 0
                             onPlaybackStateChanged(true)
@@ -179,7 +182,10 @@ class AudioPlayer(
                         //    to tolerate normal chunk gaps without stalling the mic.
                         val shouldFinish = (isTurnComplete.get() && silenceCounter >= 8) || (silenceCounter >= 40)
 
-                        if (shouldFinish && isPlayingState.get()) {
+                        val hardwarePending = synchronized(trackLock) {
+                            audioTrack?.let { playbackDrain.pending(it.playbackHeadPosition) } ?: false
+                        }
+                        if (shouldFinish && !hardwarePending && audioQueue.isEmpty() && isPlayingState.get()) {
                             isPlayingState.set(false)
                             onPlaybackStateChanged(false)
                             onPlaybackAmplitude(0f)
@@ -218,6 +224,7 @@ class AudioPlayer(
                         try { it.pause() } catch (_: Exception) {}
                         try { it.flush() } catch (_: Exception) {}
                         try { it.stop() } catch (_: Exception) {}
+                        playbackDrain.reset(it.playbackHeadPosition)
                     }
                 }
             } catch (e: Exception) {
@@ -267,6 +274,7 @@ class AudioPlayer(
                     try { t.play() } catch (_: Exception) {}
                 }
                 val written = t.write(chunk, 0, chunk.size)
+                playbackDrain.accepted(written)
                 if (written < 0) {
                     Log.w(TAG, "AudioTrack write failed ($written). Reinitializing AudioTrack...")
                     try { t.release() } catch (_: Exception) {}
@@ -275,7 +283,7 @@ class AudioPlayer(
                         try {
                             if (reloaded.state == AudioTrack.STATE_INITIALIZED) {
                                 reloaded.play()
-                                reloaded.write(chunk, 0, chunk.size)
+                                playbackDrain.accepted(reloaded.write(chunk, 0, chunk.size))
                             }
                         } catch (e: Exception) {
                             Log.e(TAG, "Error playing recreated track: ${e.message}")
