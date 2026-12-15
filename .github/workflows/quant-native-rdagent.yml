@@ -1,0 +1,72 @@
+name: Quant native RD-Agent smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-native-rdagent.yml'
+      - 'quant-backend/rdagent_review.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-factor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned candidate runtime
+        run: |
+          python -m pip install "rdagent==1.0.0"
+          python -m pip check
+      - name: Verify native metadata and offline historical alignment
+        working-directory: quant-backend
+        run: |
+          python - <<'PY'
+          import csv, json, math, tempfile
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+          from importlib.metadata import version
+          from rdagent_review import definition, native_task, audit
+          from quant_core import load_bars
+          from prepare_reports import write_report
+          from report_service import report_for
+          with tempfile.TemporaryDirectory() as tmp:
+              root = Path(tmp)
+              (root/"NSE").mkdir()
+              path = root/"NSE/FIXTURE.csv"
+              start = datetime(2025,1,1,tzinfo=timezone.utc)
+              with path.open("w",newline="") as f:
+                  w = csv.writer(f)
+                  w.writerow(["timestamp","open","high","low","close","volume"])
+                  for i in range(80):
+                      p = 100+i/2
+                      w.writerow([(start+timedelta(hours=i)).isoformat(),p,p+2,p-2,p+1,1000])
+              rows = load_bars(path)
+              metadata = root/"factor.json"
+              metadata.write_text(json.dumps({"name":"SyntheticMomentum","description":"Fixture metadata",
+                  "formulation":"x","variables":{"x":"synthetic value"}}))
+              task = native_task(definition(metadata))
+              assert "SyntheticMomentum" in task
+              factors = root/"values.csv"
+              with factors.open("w",newline="") as f:
+                  w = csv.writer(f)
+                  w.writerow(["timestamp","available_at","value"])
+                  for i,row in enumerate(rows[:-1]):
+                      w.writerow([row[0].isoformat(),row[0].isoformat(),i])
+              result = audit(rows,factors)
+              assert result["observations"] == 79 and result["factor_fitted"] is False
+              assert math.isfinite(result["next_close_pearson"])
+              output = {"as_of":rows[-1][0].isoformat(),"status":"native_task_metadata_review",
+                        "task":task,"metrics":result,"generated_code_executed":False}
+              write_report(root,"NSE","FIXTURE","rd-agent",output,version("rdagent"),
+                           "synthetic native CI fixture","Native FactorTask metadata only; no generated code.")
+              report = report_for(root,"NSE","FIXTURE")
+              assert any(e["engine"] == "rd-agent" and e["status"] == "imported_unverified" for e in report["evidence"])
+              assert report["orders_enabled"] is False
+              print("RD-Agent native metadata and offline factor audit passed.")
+          PY
