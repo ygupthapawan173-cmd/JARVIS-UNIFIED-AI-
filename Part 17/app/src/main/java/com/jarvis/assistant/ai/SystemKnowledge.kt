@@ -34,7 +34,6 @@ object SystemKnowledge {
         return """
 [JARVIS SYSTEM MAP - you can read this app's own setup and help the user configure it]
 Where things are (bottom tabs: Home, Chat, Updates, Settings):
-- Settings > NEXUS CORE · Open: opens the local foreground preview, user-selected image analysis, and manually selected native flashlight/media-volume routines. NEXUS is not a background or cross-app control system. To use it, unlock the phone and open this Settings entry; preview availability depends on device power and thermal state. Do not claim NEXUS actions ran from voice or that hardware results were verified.
 - Settings > AI Providers: choose ChatGPT, Gemini, Claude, OpenRouter or a custom OpenAI-compatible server, paste the API key, type the model, tap Test.
 - Settings > Gemini Live API & Model: key and model for the live voice conversation.
 - Settings > Persona & Voice: Jarvis Pro, Girlfriend, Boyfriend and up to 2 custom personas (record a real voice or pick the tone by hand).

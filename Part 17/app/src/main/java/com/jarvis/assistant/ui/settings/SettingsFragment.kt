@@ -133,11 +133,6 @@ class SettingsFragment : Fragment() {
             startActivity(Intent(requireContext(), VoiceEnrollmentActivity::class.java))
         }
 
-        // Explicit user navigation to the registered NEXUS preview activity.
-        binding.rowNexus.setOnClickListener {
-            startActivity(Intent(requireContext(), com.jarvis.assistant.ui.advanced.AdvancedActivity::class.java))
-        }
-
         // Section 1: AI & Voice Intelligence
         binding.rowOwnerVoice.setOnClickListener {
             startActivity(Intent(requireContext(), VoiceEnrollmentActivity::class.java))
