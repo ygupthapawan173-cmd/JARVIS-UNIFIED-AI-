@@ -1,0 +1,88 @@
+name: Quant real-data Chronos evaluation
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-real-chronos.yml'
+      - 'quant-backend/engine_bridge.py'
+      - 'quant-backend/forecast_evaluation.py'
+      - 'quant-backend/public_history.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  historical-evaluation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: '2'
+      TOKENIZERS_PARALLELISM: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install previously tested CPU runtime
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.7.1"
+          python -m pip install "chronos-forecasting==1.5.3" "transformers==4.52.4"
+      - name: Provision previously tested model checkpoint
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import snapshot_download
+          snapshot_download("amazon/chronos-bolt-tiny",
+                            revision="f6ff2d2ba9168d498c015bc8dd07e3b395b31b3f",
+                            local_dir=os.path.join(os.environ["RUNNER_TEMP"],"chronos-model"),
+                            allow_patterns=["config.json","model.safetensors"])
+          PY
+      - name: Evaluate chronological next-bar forecasts on real BTCUSDT data
+        working-directory: quant-backend
+        env:
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          python - <<'PY'
+          import json, math, os, tempfile
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+          from public_history import import_history
+          from quant_core import load_bars
+          from engine_bridge import chronos_forecast
+          from forecast_evaluation import score_forecasts
+          with tempfile.TemporaryDirectory() as d:
+              path, count = import_history(Path(d),"BTCUSDT","1h",300)
+              rows = load_bars(path)
+              assert count == len(rows) and count >= 299
+              assert all(b[0]-a[0] == timedelta(hours=1) for a,b in zip(rows,rows[1:]))
+              assert timedelta(0) <= datetime.now(timezone.utc)-rows[-1][0] <= timedelta(hours=3)
+              model = Path(os.environ["RUNNER_TEMP"])/"chronos-model"
+              predictions = []
+              covered = 0
+              # Fixed 24 consecutive targets, with only preceding 128 bars supplied.
+              for i in range(len(rows)-25,len(rows)-1):
+                  context = rows[i-127:i+1]
+                  forecast = chronos_forecast(context,model)
+                  assert forecast["as_of"] == rows[i][0].isoformat()
+                  low, mid, high = (forecast[k] for k in ("q10","q50","q90"))
+                  assert all(math.isfinite(v) for v in (low,mid,high)) and 0 < low <= mid <= high
+                  actual = rows[i+1][4]
+                  covered += int(low <= actual <= high)
+                  predictions.append({"issued_at":rows[i][0].isoformat(),
+                                      "target_at":rows[i+1][0].isoformat(),"prediction":mid})
+              result = score_forecasts(rows,predictions)
+              assert result["count"] == 24
+              assert math.isfinite(result["mae"]) and math.isfinite(result["persistence_mae"])
+              assert 0 <= result["direction_accuracy"] <= 1
+              result.update({"market":"CRYPTO","symbol":"BTCUSDT","interval":"1h",
+                             "model":"amazon/chronos-bolt-tiny",
+                             "checkpoint":"f6ff2d2ba9168d498c015bc8dd07e3b395b31b3f",
+                             "context_bars":128,"empirical_q10_q90_coverage":covered/24,
+                             "source":"Binance public closed spot candles",
+                             "evaluation":"retrospective_fixed_window",
+                             "limitations":"Small single-asset historical window; model pretraining overlap unknown; not prospective accuracy, profitability or calibration proof."})
+              print(json.dumps(result,indent=2,allow_nan=False))
+              print("Evaluation completed; passing CI does not imply positive forecast skill.")
+          PY
