@@ -57,17 +57,22 @@ def native_replay(rows,symbol,fee_bps=10):
     import pandas as pd
     StockTradingEnv = offline_environment()
     closes=[r[4] for r in rows]
-    frame=pd.DataFrame({"date":[r[0].isoformat() for r in rows],"tic":symbol,"close":closes})
+    # FinRL 0.3.7 uses the first indicator slot as a historical trade-block flag.
+    # The synthetic/offline CSV has no halt metadata; this simulation assumes tradable bars.
+    frame=pd.DataFrame({"date":[r[0].isoformat() for r in rows],"tic":symbol,
+                        "close":closes,"trade_blocked":False})
     initial=max(10000,math.ceil(max(closes)*2)) # simulation normalization, not a recommended capital amount
     cost=fee_bps/10000
     env=StockTradingEnv(df=frame,stock_dim=1,hmax=1,initial_amount=initial,
         num_stock_shares=[0],buy_cost_pct=[cost],sell_cost_pct=[cost],
-        reward_scaling=1e-4,state_space=3,action_space=1,tech_indicator_list=[],
+        reward_scaling=1e-4,state_space=4,action_space=1,tech_indicator_list=["trade_blocked"],
         make_plots=False,print_verbosity=1000000)
     try:
         env.reset()
+        if len(env.state)!=4:
+            raise RuntimeError("unexpected FinRL state layout")
         for i in range(len(rows)-1):
-            if env.day!=i: raise RuntimeError("unexpected FinRL day")
+            if env.day!=i or len(env.state)!=4: raise RuntimeError("unexpected FinRL day or state layout")
             action=policy(closes,i,float(env.state[2]))
             _,_,done,truncated,_=env.step(np.asarray([action],dtype=np.float32))
             if done or truncated: raise RuntimeError("early termination")
@@ -78,7 +83,7 @@ def native_replay(rows,symbol,fee_bps=10):
                 "metrics":result,"simulated_trade_events":int(env.trades),
                 "cost_bps_each_side":fee_bps,"policy":"fixed_prior_bar_SMA",
                 "trained_agent":False,"live_orders":0,
-                "limitations":"One share maximum; historical close execution approximation; final mark-to-market, not liquidation; no spread/slippage or calibrated predictive model."}
+                "limitations":"One share maximum; historical close execution approximation; final mark-to-market, not liquidation; assumes tradable bars (no halt data); no spread/slippage or calibrated predictive model."}
     finally:
         env.close()
 
