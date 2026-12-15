@@ -30,10 +30,6 @@ object SystemKnowledge {
         state.append("- Owner voice lock: ").append(if (prefs?.hasOwnerVoiceProfile() == true) "enrolled" else "not enrolled").append('\n')
         state.append("- Active persona: ").append(prefs?.personality ?: "Jarvis Pro").append(" (custom personas saved: ")
             .append(CustomPersonas.all(app).size).append("/2)\n")
-        val veelaInstalled = com.jarvis.assistant.pro.VeelaRegistry.installed(app)
-        val veelaMissing = com.jarvis.assistant.pro.VeelaModeController.REQUIRED.filterNot { it in veelaInstalled }
-        state.append("- VEELA installed skill IDs: ").append(veelaInstalled.sorted().joinToString().ifBlank { "none" }).append('\n')
-        state.append("- VEELA required missing IDs: ").append(veelaMissing.joinToString().ifBlank { "none" }).append('\n')
         state.append("- PC Control: ").append(if (PhoneLink.isConfigured(app)) "paired with " + PhoneLink.pcName(app).ifEmpty { "a PC" } else "not paired").append('\n')
         return """
 [JARVIS SYSTEM MAP - you can read this app's own setup and help the user configure it]

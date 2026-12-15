@@ -498,16 +498,7 @@ object JvaPlugins {
         val items = list(context).filter { it.instructions.isNotBlank() }
         if (items.isEmpty()) return ""
         val sb = StringBuilder("[INSTALLED .jva PLUGINS - follow these extra instructions when they apply]\n")
-        for (p in items) {
-            // VEELA mode uses native status instead of competing plugin prompts.
-            if (p.id in VeelaModeController.IDS) {
-                sb.append("- ").append(p.id).append(" (installed VEELA style skill, version ")
-                    .append(p.version).append("). Use the native mode/status result for activation.\n")
-            } else {
-                sb.append("- ").append(p.name).append(" (").append(p.category).append("): ")
-                    .append(p.instructions.take(1500)).append('\n')
-            }
-        }
+        for (p in items) sb.append("- ").append(p.name).append(" (").append(p.category).append("): ").append(p.instructions.take(1500)).append('\n')
         return sb.toString().trim()
     }
 

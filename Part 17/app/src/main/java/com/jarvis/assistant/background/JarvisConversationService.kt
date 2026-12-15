@@ -697,14 +697,6 @@ class JarvisConversationService : Service() {
     // Active conversation
     // ---------------------------------------------------------------------
 
-    private val veelaMode = com.jarvis.assistant.pro.VeelaModeController()
-
-    private fun applyVeelaMode(command: com.jarvis.assistant.pro.VeelaModeController.Command): JSONObject {
-        val installed = com.jarvis.assistant.pro.VeelaRegistry.installed(applicationContext)
-        val eligible = com.jarvis.assistant.pro.VeelaRegistry.eligible(preferences.personality)
-        return com.jarvis.assistant.pro.VeelaRegistry.json(veelaMode.apply(command, installed, eligible))
-    }
-
     private suspend fun generateCurrentSystemPrompt(): String {
         val app = application as? JarvisApp ?: return ""
         return withContext(Dispatchers.IO) {
@@ -726,7 +718,6 @@ class JarvisConversationService : Service() {
 
     private fun beginActiveConversation(wakeTriggered: Boolean = false) {
         if (_isSessionOn.value) return
-        veelaMode.reset()
         com.jarvis.assistant.automation.agent.AgentTaskEngine.resetForSession()
         isAutonomousContinuationTurn = false
         synchronized(autonomousAudioLock) {
@@ -1141,14 +1132,6 @@ class JarvisConversationService : Service() {
                                     assistantText.contains("sorry, i can't") ||
                                     assistantText.contains("i'm not sure")
 
-                            // Exact completed input fallback, never from assistant output or partial speech.
-                            val veelaCommand = com.jarvis.assistant.pro.VeelaModeController.parse(userUtterance)
-                            if (!hasExecutedCommandInCurrentTurn && veelaCommand != null &&
-                                (!preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile() || isCurrentTurnOwnerVoiceVerified)) {
-                                val report = applyVeelaMode(veelaCommand)
-                                hasExecutedCommandInCurrentTurn = true
-                                announce(report.optString("message"))
-                            }
                             // Only run fallback if Gemini Live did NOT call a tool AND did not express confusion
                             if (!hasExecutedCommandInCurrentTurn && !isConfused) {
                                 checkAndExecuteCommand(userUtterance)
@@ -1792,24 +1775,6 @@ class JarvisConversationService : Service() {
                 val result = JSONObject()
 
                 when (name) {
-                    "veela_mode" -> {
-                        val op = args.optString("operation")
-                        val command = when (op) {
-                            "on" -> com.jarvis.assistant.pro.VeelaModeController.Command.ON
-                            "off" -> com.jarvis.assistant.pro.VeelaModeController.Command.OFF
-                            "status" -> com.jarvis.assistant.pro.VeelaModeController.Command.STATUS
-                            else -> null
-                        }
-                        val explicit = com.jarvis.assistant.pro.VeelaModeController.parse(currentTurnUserText.toString())
-                        val ownerAllowed = !preferences.isOwnerVoiceEnabled ||
-                            !preferences.hasOwnerVoiceProfile() || isCurrentTurnOwnerVoiceVerified
-                        val report = if (_isSessionOn.value && ownerAllowed && command != null &&
-                            (command == com.jarvis.assistant.pro.VeelaModeController.Command.STATUS || command == explicit)) {
-                            applyVeelaMode(command)
-                        } else JSONObject().put("success", false).put("verified_registry", false)
-                            .put("message", "No verified explicit mode command. Ask for VEELA mode on/off or status; do not infer installation state.")
-                        for (key in report.keys()) result.put(key, report.get(key))
-                    }
                     "native_development" -> {
                         val operation = args.optString("operation", "")
                         val request = currentTurnUserText.toString().trim()
@@ -3116,7 +3081,6 @@ class JarvisConversationService : Service() {
     }
 
     private fun stopActiveConversation() {
-        veelaMode.reset()
         inactivityJob?.cancel()
         inactivityJob = null
         cancelAllActiveTools()
