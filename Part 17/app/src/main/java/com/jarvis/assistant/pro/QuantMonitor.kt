@@ -11,12 +11,12 @@ import org.json.JSONObject
 object QuantMonitor {
     private val lock = Mutex()
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("quant_monitor",Context.MODE_PRIVATE)
+    internal fun supportsPublicQuote(market:String):Boolean = market=="CRYPTO"
     data class Result(val attempted: Int, val updated: Int, val alerts: List<String>)
     suspend fun cycle(context: Context, limit: Int): Result = lock.withLock {
         if (!QuantProAccess.allowsPlugin(context,QuantProAccess.PLUGIN_ID)) return@withLock Result(0,0,emptyList())
         val p = prefs(context)
         val rows = QuantJournal.snapshot(context)
-        val configured = QuantBackendClient.config(context) != null
         val activeKeys = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.mapNotNull { row ->
             row.optJSONObject("levels")?.let { "state:" + row.optString("key") + ":" + it.optLong("createdAt") }
         }.toSet()
@@ -24,7 +24,7 @@ object QuantMonitor {
         for (key in p.all.keys) if (key.startsWith("state:") && key !in activeKeys) cleanup.remove(key)
         cleanup.apply()
         val all = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
-            .filter { it.optString("market") == "CRYPTO" || (it.optString("market") in setOf("NSE","BSE") && configured) }
+            .filter { supportsPublicQuote(it.optString("market")) }
             .sortedBy { it.optString("key") }
         if (all.isEmpty()) return@withLock Result(0,0,emptyList())
         val count = minOf(limit.coerceIn(1,10),all.size)

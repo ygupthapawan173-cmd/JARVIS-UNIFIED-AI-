@@ -310,7 +310,7 @@ class QuantTerminalActivity : AppCompatActivity() {
             addView(label("Keyless research · crypto public API · stock/index/NFT historical import",12f,muted))
             addView(label(if(QuantAlertJob.enabled(this@QuantTerminalActivity)) "Background snapshots enabled · OS scheduled, 15+ min" else "Background alerts off",11f,muted))
             addView(label("Manual trading only · No broker access", 12f, cyan))
-            addView(label(if (monitorJob?.isActive == true) "MONITOR ON · 60s between cycles, 10 rotating assets" else "MONITOR OFF · Opt in on this screen",11f,muted))
+            addView(label(if (monitorJob?.isActive == true) "MONITOR ON · public crypto only · 60s, up to 10 assets" else "MONITOR OFF · public crypto only",11f,muted))
             addView(label(lastCycle,11f,muted))
             addView(label(alertSummary,11f,cyan))
             addView(RadarView(), LinearLayout.LayoutParams(-1,dp(120)))

@@ -6,6 +6,8 @@ on:
       - '.github/workflows/quant-android-runtime.yml'
       - 'Part 17/app/build.gradle.kts'
       - 'Part 17/app/src/androidTest/java/com/jarvis/assistant/pro/QuantAndroidRuntimeTest.kt'
+      - 'Part 17/app/src/androidTest/java/com/jarvis/assistant/pro/QuantKeylessMigrationTest.kt'
+      - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantKeylessMigration.kt'
       - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantOnnxScorer.kt'
       - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantNativeCore.kt'
       - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantSignalResearch.kt'
@@ -53,7 +55,7 @@ jobs:
           disable-linux-hw-accel: ${{ steps.acceleration.outputs.disable }}
           emulator-boot-timeout: 1800
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: cd 'Part 17' && ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.jarvis.assistant.pro.QuantAndroidRuntimeTest --no-daemon --stacktrace
+          script: cd 'Part 17' && ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.jarvis.assistant.pro.QuantAndroidRuntimeTest,com.jarvis.assistant.pro.QuantKeylessMigrationTest --no-daemon --stacktrace
       - name: Verify tests actually executed
         working-directory: 'Part 17'
         run: |
@@ -62,10 +64,10 @@ jobs:
           files=list(pathlib.Path('app/build/outputs/androidTest-results/connected').rglob('TEST-*.xml'))
           assert files, 'No instrumented test XML'
           tests=[case for f in files for case in ET.parse(f).getroot().iter('testcase')
-                 if case.get('classname','').endswith('QuantAndroidRuntimeTest')]
-          assert len(tests)==3, f'Expected three native runtime tests, got {len(tests)}'
+                 if case.get('classname','').endswith(('QuantAndroidRuntimeTest','QuantKeylessMigrationTest'))]
+          assert len(tests)==4, f'Expected four native runtime and migration tests, got {len(tests)}'
           assert all(not any(c.tag in ('skipped','failure','error') for c in t) for t in tests)
-          print('All 3 Android native runtime tests executed and passed')
+          print('All 4 Android native runtime and migration tests executed and passed')
           PY
       - name: Upload instrumentation reports
         if: always()
