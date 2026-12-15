@@ -130,6 +130,18 @@ object QuantBackendClient {
             }
             return withContext(Dispatchers.IO){QuantLocalMarketStore.read(c,market,symbol)}
         }
+        if (market in setOf("NSE","BSE")) {
+            val req=withContext(Dispatchers.IO){QuantStockProvider.request(c,market,symbol)}
+            if(req!=null) {
+                try {
+                    val raw=requestText(req,512_000L)
+                    val evidence=withContext(Dispatchers.Default){
+                        QuantStockProvider.parse(JSONObject(raw),market,symbol,System.currentTimeMillis(),QuantOnnxScorer::score)
+                    }
+                    if(evidence!=null)return evidence
+                } catch(e:CancellationException){throw e} catch(_:Exception){}
+            }
+        }
         if (market == "CRYPTO") nativeAnalysis(c,symbol)?.let { return it }
         val report = backend(c,"analyze",market,symbol)
         if (report != null && report.optString("market") == market && report.optString("symbol") == symbol) {

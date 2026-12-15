@@ -196,6 +196,21 @@ class QuantTerminalActivity : AppCompatActivity() {
                 }
             }.show()
     }
+    private fun configureStockData() {
+        val field=android.widget.EditText(this).apply {
+            hint="Personal licensed Twelve Data API key"
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Stock data (optional)")
+            .setMessage("End-of-day data only. Your plan must authorize the requested exchange and symbol. No broker access.")
+            .setView(field).setNegativeButton("Cancel",null)
+            .setNeutralButton("Clear"){_,_->com.jarvis.assistant.pro.QuantStockProvider.clear(this)}
+            .setPositiveButton("Save"){_,_->
+                val ok=com.jarvis.assistant.pro.QuantStockProvider.save(this,field.text.toString().trim())
+                android.widget.Toast.makeText(this,if(ok)"Data key saved; connectivity not yet verified" else "Invalid data key",android.widget.Toast.LENGTH_SHORT).show()
+            }.show()
+    }
     private fun configureNftData() {
         val field=android.widget.EditText(this).apply {
             hint="Personal CoinGecko demo API key"
@@ -281,6 +296,7 @@ class QuantTerminalActivity : AppCompatActivity() {
         controls.addView(label("Refresh quotes", 13f, cyan).apply { setOnClickListener { refreshQuotes() } }, LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(label("Import report", 13f, cyan).apply { setOnClickListener { reportPicker.launch(arrayOf("application/json", "text/plain")) } }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(controls)
+        root.addView(label("Stock daily data settings",14f,cyan).apply { setOnClickListener { configureStockData() } })
         root.addView(label("NFT data settings",14f,cyan).apply { setOnClickListener { configureNftData() } })
         streamControl=label("Start public crypto stream",14f,cyan,true).apply { setOnClickListener { toggleStream() } }
         streamStatus=label("Stream off · no live quote",11f,muted)
