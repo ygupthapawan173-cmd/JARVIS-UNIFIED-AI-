@@ -80,8 +80,67 @@ object QuantJournal {
         val m = market.trim().uppercase(Locale.ROOT)
         val a = symbol(asset)
         if (m !in setOf("NSE", "BSE", "CRYPTO") || !validSymbol(a) || note.isBlank()) return false
+        val now = System.currentTimeMillis()
+        val rows = snapshot(context)
+        val old = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.firstOrNull { it.optString("key") == "$m:$a" }
+        val previous = old?.optJSONArray("history") ?: JSONArray()
+        val history = JSONArray().put(JSONObject().put("at", now).put("note", note.trim().take(900)))
+        for (i in 0 until minOf(previous.length(), 9)) history.put(previous.getJSONObject(i))
         upsert(context, "$m:$a", JSONObject().put("market", m).put("symbol", a)
-            .put("note", note.trim().take(900)).put("noteAt", System.currentTimeMillis()))
+            .put("note", note.trim().take(900)).put("noteAt", now).put("history", history))
         return true
+    }
+    /** User requests explicit tracking of hypothetical levels, not trade execution. */
+    @Synchronized
+    fun trackLevels(context: Context, market: String, asset: String, direction: String,
+                    entry: Double, target: Double, stop: Double): Boolean {
+        if (!QuantProAccess.allowsPlugin(context, QuantProAccess.PLUGIN_ID)) return false
+        val m = market.trim().uppercase(Locale.ROOT)
+        val a = symbol(asset)
+        val side = direction.trim().uppercase(Locale.ROOT)
+        if (m !in setOf("NSE", "BSE", "CRYPTO") || !validSymbol(a) || !QuantLevelState.valid(side, entry, target, stop)) return false
+        upsert(context, "$m:$a", JSONObject().put("market", m).put("symbol", a)
+            .put("levels", JSONObject().put("direction", side).put("entry", entry).put("target", target)
+                .put("stop", stop).put("createdAt", System.currentTimeMillis())))
+        return true
+    }
+
+    /** Explicit local file import: display as unverified historical research, not live engine status. */
+    @Synchronized
+    fun importReport(context: Context, text: String): Boolean {
+        if (!QuantProAccess.allowsPlugin(context, QuantProAccess.PLUGIN_ID) || text.length > 64_000) return false
+        return try {
+            val report = JSONObject(text)
+            val m = report.getString("market")
+            val a = symbol(report.getString("symbol"))
+            if (report.optInt("schema") != 1 || report.optString("status") != "historical_research" ||
+                !report.has("orders_enabled") || report.optBoolean("orders_enabled", true) ||
+                m !in setOf("NSE", "BSE", "CRYPTO") || !validSymbol(a)) return false
+            val metrics = report.getJSONObject("metrics")
+            val at = java.time.Instant.parse(metrics.getString("as_of")).toEpochMilli()
+            if (at <= 0 || at > System.currentTimeMillis()) return false
+            val sanitized = JSONObject().put("asOf", at)
+            for (key in listOf("last_close", "sma20", "sma50", "rsi14_simple", "return_volatility20_per_bar")) {
+                val v = metrics.optDouble(key)
+                if (v.isFinite()) sanitized.put(key, v)
+            }
+            val replay = report.optJSONObject("paper_benchmark")
+            if (replay != null) for (key in listOf("paper_return", "buy_hold_net", "max_drawdown_mark_to_market", "trade_events", "evaluation_bars")) {
+                val v = replay.optDouble(key)
+                if (v.isFinite()) sanitized.put(key, v)
+            }
+            val evidence = JSONArray()
+            val items = report.optJSONArray("evidence") ?: JSONArray()
+            val engines = setOf("qlib","rd-agent","chronos","tradingagents","nautilustrader","finrl","cryptofeed","openalgo")
+            for (i in 0 until minOf(items.length(), 8)) {
+                val item = items.optJSONObject(i) ?: continue
+                val engine = item.optString("engine")
+                if (engine in engines) evidence.put(JSONObject().put("engine",engine)
+                    .put("status",item.optString("status").take(40)))
+            }
+            sanitized.put("evidence",evidence)
+            upsert(context, "$m:$a", JSONObject().put("market",m).put("symbol",a).put("offlineReport",sanitized))
+            true
+        } catch (_: Exception) { false }
     }
 }

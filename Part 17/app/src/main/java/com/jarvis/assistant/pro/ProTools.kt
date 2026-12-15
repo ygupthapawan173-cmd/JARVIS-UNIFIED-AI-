@@ -23,7 +23,7 @@ object ProTools {
         "schedule_reminder", "schedule_task", "list_scheduled", "cancel_scheduled",
         "pc_status", "pc_run", "pc_open", "pc_files",
         "code_list_files", "code_read_file", "code_write_file", "code_edit_file", "code_delete_file", "code_run_js",
-        "plugin_list", "qox_open_terminal", "qox_record_research"
+        "plugin_list", "qox_open_terminal", "qox_record_research", "qox_track_levels"
     )
 
     fun handles(name: String): Boolean = name in NAMES
@@ -148,7 +148,8 @@ object ProTools {
         ),
         FeatureTools.decl("plugin_list", "Lists the installed user plugins (extra tools) and what each one does."),
         FeatureTools.decl("qox_open_terminal", "Open the separate Sovereign trading terminal only when the user explicitly asks to OPEN or SHOW the trading terminal/dashboard/screen. Never call automatically after analysis. Jarvis Pro only."),
-        FeatureTools.decl("qox_record_research", "Record a concise market research note in the local terminal journal after the user explicitly requests stock or crypto analysis. Do not open the screen. Label uncertain or unavailable data; do not store secrets or raw conversation.", mapOf("market" to p("STRING", "NSE, BSE or CRYPTO"), "symbol" to p("STRING", "Asset ticker"), "note" to p("STRING", "Concise research, source/time, conditions and uncertainty; not a verified signal")), listOf("market", "symbol", "note"))
+        FeatureTools.decl("qox_record_research", "Record a concise market research note in the local terminal journal after the user explicitly requests stock or crypto analysis. Do not open the screen. Label uncertain or unavailable data; do not store secrets or raw conversation.", mapOf("market" to p("STRING", "NSE, BSE or CRYPTO"), "symbol" to p("STRING", "Asset ticker"), "note" to p("STRING", "Concise research, source/time, conditions and uncertainty; not a verified signal")), listOf("market", "symbol", "note")),
+        FeatureTools.decl("qox_track_levels", "Save hypothetical price levels ONLY when the user explicitly requests tracking specified levels. Does not place orders or open screen. No automatic alerts. Do not invent missing levels.", mapOf("market" to p("STRING","NSE, BSE or CRYPTO"), "symbol" to p("STRING","Ticker"), "direction" to p("STRING","LONG or SHORT"), "entry" to p("NUMBER","Explicit entry level"), "target" to p("NUMBER","Explicit target level"), "stop" to p("NUMBER","Explicit stop level")), listOf("market","symbol","direction","entry","target","stop"))
     )
 
     suspend fun execute(context: Context, name: String, args: JSONObject, result: JSONObject): Boolean {
@@ -184,6 +185,10 @@ object ProTools {
                     }
                     FeatureTools.ok(result, "Sovereign Terminal opened.")
                 }
+            }
+            "qox_track_levels" -> {
+                if (QuantJournal.trackLevels(context,args.optString("market"),args.optString("symbol"),args.optString("direction"),args.optDouble("entry"),args.optDouble("target"),args.optDouble("stop"))) FeatureTools.ok(result,"Hypothetical levels saved. No orders or automatic alerts.")
+                else FeatureTools.fail(result,"Invalid market, ticker or level ordering.")
             }
             "qox_record_research" -> {
                 if (QuantJournal.recordResearch(context, args.optString("market"), args.optString("symbol"), args.optString("note"))) {

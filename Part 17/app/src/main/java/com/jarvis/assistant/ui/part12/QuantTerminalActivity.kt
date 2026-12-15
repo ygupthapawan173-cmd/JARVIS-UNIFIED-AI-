@@ -15,6 +15,13 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.jarvis.assistant.pro.QuantJournal
 import com.jarvis.assistant.pro.QuantProAccess
+import com.jarvis.assistant.pro.QuantLevelState
+import com.jarvis.assistant.pro.PluginManager
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.activity.result.contract.ActivityResultContracts
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DateFormat
@@ -31,6 +38,51 @@ class QuantTerminalActivity : AppCompatActivity() {
     private val green = Color.rgb(103, 213, 172)
     private val red = Color.rgb(232, 124, 140)
     private lateinit var body: LinearLayout
+    private var refreshing = false
+    private val reportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && QuantProAccess.allowsPlugin(this, QuantProAccess.PLUGIN_ID)) lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openInputStream(uri)?.use { stream ->
+                        val bytes = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(4096)
+                        while (true) {
+                            val n = stream.read(buf)
+                            if (n < 0) break
+                            if (bytes.size() + n > 64000) error("Report too large")
+                            bytes.write(buf, 0, n)
+                        }
+                        QuantJournal.importReport(this@QuantTerminalActivity, bytes.toString("UTF-8"))
+                    } ?: false
+                }.getOrDefault(false)
+            }
+            android.widget.Toast.makeText(this@QuantTerminalActivity, if (ok) "Historical research imported" else "Invalid report", android.widget.Toast.LENGTH_SHORT).show()
+            render()
+        }
+    }
+
+    private fun refreshQuotes() {
+        if (refreshing || !QuantProAccess.allowsPlugin(this, QuantProAccess.PLUGIN_ID)) return
+        refreshing = true
+        lifecycleScope.launch {
+            var success = 0
+            try {
+                val rows = QuantJournal.snapshot(this@QuantTerminalActivity)
+                val assets = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+                    .filter { it.optString("market") == "CRYPTO" && Regex("[A-Z0-9]{1,24}").matches(it.optString("symbol")) }.take(5)
+                for (row in assets) {
+                    if (!QuantProAccess.allowsPlugin(this@QuantTerminalActivity, QuantProAccess.PLUGIN_ID)) break
+                    val result = JSONObject()
+                    PluginManager.execute(this@QuantTerminalActivity, "plugin_qox_crypto_24h", JSONObject().put("symbol",row.getString("symbol")),result)
+                    if (result.optBoolean("success")) success++
+                }
+                android.widget.Toast.makeText(this@QuantTerminalActivity,"Quote requests succeeded: $success / ${assets.size}",android.widget.Toast.LENGTH_SHORT).show()
+            } finally {
+                refreshing = false
+                if (!isFinishing) render()
+            }
+        }
+    }
     private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
     private fun label(s: String, size: Float, color: Int = white, bold: Boolean = false) =
         TextView(this).apply {
@@ -62,6 +114,10 @@ class QuantTerminalActivity : AppCompatActivity() {
         root.addView(top)
         root.addView(label("S O V E R E I G N", 23f, cyan, true))
         root.addView(label("QUANT OMEGA X   /   RESEARCH TERMINAL", 11f, muted))
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        controls.addView(label("Refresh quotes", 13f, cyan).apply { setOnClickListener { refreshQuotes() } }, LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(label("Import report", 13f, cyan).apply { setOnClickListener { reportPicker.launch(arrayOf("application/json", "text/plain")) } }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(controls)
         val scroll = ScrollView(this).apply { isFillViewport = true }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(14), 0, dp(16)) }
         scroll.addView(body)
@@ -106,10 +162,37 @@ class QuantTerminalActivity : AppCompatActivity() {
                     addView(label(row.optString("interval") + " closed candles · " + date(row.optLong("candlesAt")), 11f, muted))
                     addView(CandleView(candles), LinearLayout.LayoutParams(-1, dp(160)))
                 }
+                row.optJSONObject("levels")?.let { levels ->
+                    val e = levels.optDouble("entry"); val t = levels.optDouble("target"); val stop = levels.optDouble("stop")
+                    addView(label("HYPOTHETICAL LEVEL TRACKER", 11f, cyan, true))
+                    addView(label("${levels.optString("direction")}   E: $e   T: $t   SL: $stop", 13f, white))
+                    val quoteAt = row.optLong("quoteAt")
+                    val observed = if (quoteAt >= levels.optLong("createdAt"))
+                        QuantLevelState.status(levels.optString("direction"),e,t,stop,row.optDouble("price"),quoteAt,System.currentTimeMillis())
+                        else "AWAITING NEW QUOTE"
+                    addView(label(observed + " · Snapshot only, no fills", 11f, muted))
+                }
+                row.optJSONObject("offlineReport")?.let { report ->
+                    addView(label("IMPORTED HISTORICAL RESEARCH · UNVERIFIED", 11f, cyan, true))
+                    addView(label("As of " + date(report.optLong("asOf")),11f,muted))
+                    for (k in listOf("sma20","sma50","rsi14_simple","paper_return","buy_hold_net","max_drawdown_mark_to_market")) {
+                        if (report.has(k)) addView(label(k + ": " + String.format(Locale.US,"%.4f",report.optDouble(k)),12f,white))
+                    }
+                    val ev = report.optJSONArray("evidence") ?: JSONArray()
+                    for (i in 0 until ev.length()) {
+                        val item = ev.optJSONObject(i) ?: continue
+                        addView(label(item.optString("engine") + " · imported report",11f,muted))
+                    }
+                }
                 if (row.optString("note").isNotBlank()) {
                     addView(label("AI RESEARCH NOTE · NOT VERIFIED SIGNAL", 11f, cyan, true))
                     addView(label(row.optString("note"), 14f, white))
                     addView(label(date(row.optLong("noteAt")), 11f, muted))
+                    val history = row.optJSONArray("history") ?: JSONArray()
+                    for (i in 1 until history.length()) {
+                        val item = history.optJSONObject(i) ?: continue
+                        addView(label(date(item.optLong("at")) + " · " + item.optString("note"), 12f, muted))
+                    }
                 }
             })
         }
