@@ -150,7 +150,7 @@ object ProTools {
         FeatureTools.decl("qox_open_terminal", "Open the separate Sovereign trading terminal only when the user explicitly asks to OPEN or SHOW the trading terminal/dashboard/screen. Never call automatically after analysis. Jarvis Pro only."),
         FeatureTools.decl("qox_record_research", "Record a concise market research note in the local terminal journal after the user explicitly requests stock or crypto analysis. Do not open the screen. Label uncertain or unavailable data; do not store secrets or raw conversation.", mapOf("market" to p("STRING", "NSE, BSE or CRYPTO"), "symbol" to p("STRING", "Asset ticker"), "note" to p("STRING", "Concise research, source/time, conditions and uncertainty; not a verified signal")), listOf("market", "symbol", "note")),
         FeatureTools.decl("qox_track_levels", "Save hypothetical price levels ONLY when the user explicitly requests tracking specified levels. Does not place orders or open screen. No automatic alerts. Do not invent missing levels.", mapOf("market" to p("STRING","NSE, BSE or CRYPTO"), "symbol" to p("STRING","Ticker"), "direction" to p("STRING","LONG or SHORT"), "entry" to p("NUMBER","Explicit entry level"), "target" to p("NUMBER","Explicit target level"), "stop" to p("NUMBER","Explicit stop level")), listOf("market","symbol","direction","entry","target","stop")),
-        FeatureTools.decl("qox_backend_report","Fetch a configured read-only historical backend report for an explicit research request. Never call it a live quote or an engine forecast; does not open terminal.",mapOf("market" to p("STRING","NSE, BSE or CRYPTO"),"symbol" to p("STRING","Asset ticker")),listOf("market","symbol"))
+        FeatureTools.decl("qox_backend_report","Fetch historical analysis for an explicit research request; crypto can use on-device analysis without a server, with optional backend fallback. Never call it a live quote or an engine forecast; does not open terminal.",mapOf("market" to p("STRING","NSE, BSE or CRYPTO"),"symbol" to p("STRING","Asset ticker")),listOf("market","symbol"))
     )
 
     suspend fun execute(context: Context, name: String, args: JSONObject, result: JSONObject): Boolean {
@@ -181,7 +181,7 @@ object ProTools {
             "qox_backend_report" -> {
                 if (QuantBackendClient.analyze(context,args.optString("market").uppercase(Locale.ROOT),args.optString("symbol").uppercase(Locale.ROOT)))
                     FeatureTools.ok(result,"Historical report saved. Open terminal explicitly to inspect; no live prediction verified.")
-                else FeatureTools.fail(result,"Backend not configured, unavailable, or no valid historical report.")
+                else FeatureTools.fail(result,"No valid historical data available from direct crypto history or the optional backend.")
             }
             "qox_track_levels" -> {
                 if (QuantJournal.trackLevels(context,args.optString("market"),args.optString("symbol"),args.optString("direction"),args.optDouble("entry"),args.optDouble("target"),args.optDouble("stop"))) FeatureTools.ok(result,"Hypothetical levels saved. No orders or automatic alerts.")
