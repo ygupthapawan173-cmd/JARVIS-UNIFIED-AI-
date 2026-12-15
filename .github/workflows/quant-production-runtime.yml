@@ -7,6 +7,7 @@ on:
       - 'quant-backend/compose*.yaml'
       - 'quant-backend/Caddyfile.production'
       - 'quant-backend/report_service.py'
+      - 'quant-backend/verify_deployment.py'
       - 'quant-backend/Dockerfile'
   workflow_dispatch:
 permissions:
@@ -151,6 +152,32 @@ jobs:
             sleep 1
           done
           test "$state" = healthy
+      - name: Run deployment diagnostic CLI against the actual HTTPS stack
+        env:
+          SSL_CERT_FILE: ${{ runner.temp }}/quant-ca.crt
+        run: |
+          python verify_deployment.py --origin https://localhost:18443 --market NSE --symbol FIXTURE > "$RUNNER_TEMP/quant-ready.json"
+          set +e
+          python verify_deployment.py --origin https://localhost:18443 --market NSE --symbol MISSING > "$RUNNER_TEMP/quant-missing.json"
+          missing_status=$?
+          QUANT_REPORT_TOKEN=incorrect-synthetic-test-token python verify_deployment.py --origin https://localhost:18443 --market NSE --symbol FIXTURE
+          auth_status=$?
+          set -e
+          test "$missing_status" -eq 1
+          test "$auth_status" -eq 2
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          ready=json.loads((root/"quant-ready.json").read_text())
+          missing=json.loads((root/"quant-missing.json").read_text())
+          assert ready["authentication_verified"] and ready["health_verified"] and ready["history_verified"]
+          assert ready["quote_status"]=="delayed_snapshot"
+          assert not ready["live_feed_verified"] and not ready["orders_enabled"]
+          assert missing["health_verified"] and not missing["history_verified"]
+          assert missing["quote_status"]=="missing_or_invalid"
+          print("Deployment diagnostic CLI verified against the actual local HTTPS stack.")
+          PY
       - name: Clean up test containers and local certificate volumes
         if: always()
         run: |
