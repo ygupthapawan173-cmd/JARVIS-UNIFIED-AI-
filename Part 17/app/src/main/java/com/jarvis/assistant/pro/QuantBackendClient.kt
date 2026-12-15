@@ -115,15 +115,16 @@ object QuantBackendClient {
         analyzeEvidence(c,market,symbol) != null
 
     internal suspend fun analyzeEvidence(c: Context, market: String, symbol: String): JSONObject? {
-        if (market !in setOf("NSE","BSE","CRYPTO") || !QuantJournal.validSymbol(symbol)) return null
+        if (market !in setOf("NSE","BSE","CRYPTO","NFT") || !QuantJournal.validSymbol(symbol)) return null
         if (!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID)) return null
+        if (market == "NFT") return withContext(Dispatchers.IO) { QuantLocalMarketStore.read(c,market,symbol) }
         if (market == "CRYPTO") nativeAnalysis(c,symbol)?.let { return it }
         val report = backend(c,"analyze",market,symbol)
         if (report != null && report.optString("market") == market && report.optString("symbol") == symbol) {
             val evidence = researchEvidence(report,"optional_backend_unverified")
             if (evidence != null && QuantJournal.importReport(c,report.toString())) return evidence
         }
-        return if (market == "CRYPTO") cachedAnalysis(c,symbol) else null
+        return if (market == "CRYPTO") cachedAnalysis(c,symbol) else withContext(Dispatchers.IO) { QuantLocalMarketStore.read(c,market,symbol) }
     }
 
     /** Only bounded numeric historical evidence is passed to the conversational model. */

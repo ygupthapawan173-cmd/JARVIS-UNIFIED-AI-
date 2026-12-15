@@ -48,6 +48,27 @@ class QuantTerminalActivity : AppCompatActivity() {
     private var monitorJob: Job? = null
     private var healthJob: Job? = null
     private var analysisJob: Job? = null
+    private val localMarketPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && QuantProAccess.allowsPlugin(this,QuantProAccess.PLUGIN_ID)) lifecycleScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openInputStream(uri)?.use { stream ->
+                        val bytes = java.io.ByteArrayOutputStream(); val buf = ByteArray(4096)
+                        while (true) {
+                            val n = stream.read(buf); if (n < 0) break
+                            if (bytes.size()+n > 256000) error("Dataset too large")
+                            bytes.write(buf,0,n)
+                        }
+                        com.jarvis.assistant.pro.QuantLocalMarketStore.importCsv(this@QuantTerminalActivity,bytes.toString("UTF-8"))
+                    }
+                }.getOrNull()
+            }
+            if (!isFinishing && !isDestroyed) androidx.appcompat.app.AlertDialog.Builder(this@QuantTerminalActivity)
+                .setTitle("Local historical research · not live")
+                .setMessage(report?.toString(2) ?: "Invalid or unavailable dataset")
+                .setPositiveButton("Close",null).show()
+        }
+    }
     private var backendState = "Backend not checked"
     private var engineStatus = emptyList<String>()
     private var lastCycle = "No refresh attempted"
@@ -217,6 +238,7 @@ class QuantTerminalActivity : AppCompatActivity() {
         controls.addView(label("Import report", 13f, cyan).apply { setOnClickListener { reportPicker.launch(arrayOf("application/json", "text/plain")) } }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(controls)
         root.addView(label("Analyze crypto history",14f,cyan,true).apply { setOnClickListener { analyzeCrypto() } })
+        root.addView(label("Import authorized stock / index / NFT CSV",14f,cyan).apply { setOnClickListener { localMarketPicker.launch(arrayOf("text/csv","text/plain","application/octet-stream")) } })
         monitorControl = label("Start monitor", 14f, cyan, true).apply { setOnClickListener { toggleMonitor() } }
         root.addView(monitorControl)
         backgroundControl = label(if(QuantAlertJob.enabled(this)) "Disable background alerts" else "Enable background alerts",14f,cyan,true).apply { setOnClickListener { toggleBackground() } }
