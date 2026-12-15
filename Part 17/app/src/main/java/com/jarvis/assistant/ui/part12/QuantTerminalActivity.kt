@@ -200,7 +200,7 @@ class QuantTerminalActivity : AppCompatActivity() {
             .setItems(markets){_,index ->
                 val market=markets[index]
                 val field=android.widget.EditText(this).apply {
-                    hint=if(market=="NFT") "Imported NFT collection identifier" else if(market=="NSE") "SBIN / NIFTY50 / BANKNIFTY" else "BSE ticker"
+                    hint=if(market=="NFT") "Solana collection slug / imported NFT ID" else if(market=="NSE") "SBIN / NIFTY50 / BANKNIFTY" else "BSE ticker"
                     setSingleLine(true)
                 }
                 androidx.appcompat.app.AlertDialog.Builder(this).setTitle("$market research")
@@ -218,6 +218,7 @@ class QuantTerminalActivity : AppCompatActivity() {
                                 if(!QuantProAccess.allowsPlugin(this@QuantTerminalActivity,QuantProAccess.PLUGIN_ID)) return@launch
                                 val route=result?.optString("source_route").orEmpty()
                                 providerResearchState=when(route) {
+                                    "magiceden_public_collection_snapshot" -> "NFT $symbol · public SOL snapshot; freshness unverified"
                                     "user_supplied_csv_unverified" -> "$market $symbol · imported historical research; not live"
                                     else -> "$market $symbol · no valid data · "+(result?.optString("provider_status")?.takeIf{it.isNotBlank()} ?: "import authorized historical CSV")
                                 }
@@ -307,7 +308,7 @@ class QuantTerminalActivity : AppCompatActivity() {
             addView(label("${rows.length()}  tracked assets", 25f, white, true))
             addView(label("Public data snapshots • Local research journal", 12f, muted))
             addView(label(providerResearchState,12f,muted))
-            addView(label("Keyless research · crypto public API · stock/index/NFT historical import",12f,muted))
+            addView(label("Keyless research · crypto / Solana NFT public data · stock/index historical import",12f,muted))
             addView(label(if(QuantAlertJob.enabled(this@QuantTerminalActivity)) "Background snapshots enabled · OS scheduled, 15+ min" else "Background alerts off",11f,muted))
             addView(label("Manual trading only · No broker access", 12f, cyan))
             addView(label(if (monitorJob?.isActive == true) "MONITOR ON · public crypto only · 60s, up to 10 assets" else "MONITOR OFF · public crypto only",11f,muted))

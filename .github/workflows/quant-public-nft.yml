@@ -1,0 +1,43 @@
+name: Quant keyless NFT public endpoint validation
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-public-nft.yml'
+      - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantPublicNft.kt'
+      - 'Part 17/app/src/test/java/com/jarvis/assistant/pro/QuantPublicNftTest.kt'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Fetch public snapshot without credentials
+        run: |
+          python3 - <<'PY'
+          import pathlib,os,urllib.request
+          url="https://api-mainnet.magiceden.dev/v2/collections/mad_lads/stats"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  return None
+          with urllib.request.build_opener(NoRedirect()).open(url,timeout=20) as response:
+              assert response.status==200
+              data=response.read(64001)
+          assert len(data)<=64000
+          pathlib.Path(os.environ["RUNNER_TEMP"],"quant-nft.json").write_bytes(data)
+          PY
+      - name: Verify real response through exact Kotlin parser
+        working-directory: 'Part 17'
+        env:
+          QUANT_PUBLIC_NFT_FIXTURE: ${{ runner.temp }}/quant-nft.json
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --tests com.jarvis.assistant.pro.QuantPublicNftTest --no-daemon --no-build-cache

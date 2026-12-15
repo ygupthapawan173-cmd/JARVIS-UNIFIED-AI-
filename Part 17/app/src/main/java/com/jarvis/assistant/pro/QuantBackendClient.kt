@@ -84,8 +84,24 @@ object QuantBackendClient {
         if(market !in setOf("NSE","BSE","CRYPTO","NFT") || !QuantJournal.validSymbol(symbol))return null
         if(!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID))return null
         if(market=="CRYPTO")return nativeAnalysis(c,symbol) ?: cachedAnalysis(c,symbol)
+        var status="authorized_historical_import_required"
+        if(market=="NFT") {
+            val req=QuantPublicNft.request(symbol)
+            if(req!=null) try {
+                val raw=requestText(req,64_000L)
+                QuantPublicNft.parse(JSONObject(raw),symbol,System.currentTimeMillis())?.let {
+                    return it.takeIf { QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID) }
+                }
+                status="invalid_or_unavailable_data"
+            } catch(e:CancellationException){throw e}
+              catch(e:HttpFailure){status=QuantProviderStatus.http(e.code)}
+              catch(_:Exception){status="network_or_invalid_response"}
+        }
+        if(!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID))return null
         val fallback=withContext(Dispatchers.IO){QuantLocalMarketStore.read(c,market,symbol)}
-        return fallback ?: QuantProviderStatus.diagnostic(market,symbol,"authorized_historical_import_required","keyless_local_data")
+        return if(market=="NFT") fallback?.let{QuantProviderStatus.attachFallback(it,status,"magiceden_public")}
+            ?: QuantProviderStatus.diagnostic(market,symbol,status,"magiceden_public")
+        else fallback ?: QuantProviderStatus.diagnostic(market,symbol,status,"keyless_local_data")
     }
 
     /** Only bounded numeric historical evidence is passed to the conversational model. */
