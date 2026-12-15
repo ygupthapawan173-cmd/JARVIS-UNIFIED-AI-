@@ -65,3 +65,6 @@ Optional native FactorTask metadata adapter with operator-reviewed historical fa
 
 ## TradingAgents increment
 Optional native Node.js CLI invocation and v1 JSONL completed-turn report adapter, bounded operator-triggered research, source-date and identity validation, and report publishing. Existing configured model provider required; no new broker keys. Seven adapter sources exist, with differing scopes; actual runtime verification still pending. OpenAlgo remains report-only. No Android change or server deployment.
+
+## OpenAlgo increment
+Authorized response-export importer for intraday historical bars and delayed quote snapshots, with validation and report publishing. Upstream direct API requires a key; no key or broker session is added. All eight planned engines now have some adapter source or interchange code, with differing scopes. OpenAlgo remains export-only; the other optional native adapters have not been runtime-verified. Hosting, licensed data, native execution, model validation and device testing remain outstanding. No APK change.
