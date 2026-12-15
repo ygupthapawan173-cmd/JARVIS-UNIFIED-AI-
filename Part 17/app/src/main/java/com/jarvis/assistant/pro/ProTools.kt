@@ -23,7 +23,7 @@ object ProTools {
         "schedule_reminder", "schedule_task", "list_scheduled", "cancel_scheduled",
         "pc_status", "pc_run", "pc_open", "pc_files",
         "code_list_files", "code_read_file", "code_write_file", "code_edit_file", "code_delete_file", "code_run_js",
-        "plugin_list"
+        "plugin_list", "qox_open_terminal", "qox_record_research"
     )
 
     fun handles(name: String): Boolean = name in NAMES
@@ -146,11 +146,17 @@ object ProTools {
             mapOf("code" to p("STRING", "JavaScript code. Use console.log for output and assert() for tests.")),
             listOf("code")
         ),
-        FeatureTools.decl("plugin_list", "Lists the installed user plugins (extra tools) and what each one does.")
+        FeatureTools.decl("plugin_list", "Lists the installed user plugins (extra tools) and what each one does."),
+        FeatureTools.decl("qox_open_terminal", "Open the separate Sovereign trading terminal only when the user explicitly asks to OPEN or SHOW the trading terminal/dashboard/screen. Never call automatically after analysis. Jarvis Pro only."),
+        FeatureTools.decl("qox_record_research", "Record a concise market research note in the local terminal journal after the user explicitly requests stock or crypto analysis. Do not open the screen. Label uncertain or unavailable data; do not store secrets or raw conversation.", mapOf("market" to p("STRING", "NSE, BSE or CRYPTO"), "symbol" to p("STRING", "Asset ticker"), "note" to p("STRING", "Concise research, source/time, conditions and uncertainty; not a verified signal")), listOf("market", "symbol", "note"))
     )
 
     suspend fun execute(context: Context, name: String, args: JSONObject, result: JSONObject): Boolean {
         if (!handles(name)) return false
+        if (!QuantProAccess.allowsTool(context, name)) {
+            FeatureTools.fail(result, QuantProAccess.REQUIRED_MESSAGE)
+            return true
+        }
         when (name) {
             "look_and_answer" -> lookAndAnswer(context, args, result)
             "plan_task" -> planTask(context, args, result)
@@ -169,6 +175,21 @@ object ProTools {
             "code_delete_file" -> codeDelete(context, args, result)
             "code_run_js" -> codeRunJs(context, args, result)
             "plugin_list" -> pluginList(context, result)
+            "qox_open_terminal" -> {
+                if (!com.jarvis.assistant.JarvisApp.isAppForeground.value) {
+                    FeatureTools.fail(result, "Open JARVIS in the foreground, then ask to show the terminal.")
+                } else {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        context.startActivity(android.content.Intent(context, com.jarvis.assistant.ui.part12.QuantTerminalActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    FeatureTools.ok(result, "Sovereign Terminal opened.")
+                }
+            }
+            "qox_record_research" -> {
+                if (QuantJournal.recordResearch(context, args.optString("market"), args.optString("symbol"), args.optString("note"))) {
+                    FeatureTools.ok(result, "Research note saved locally. Terminal remains closed.")
+                } else FeatureTools.fail(result, "Missing or invalid market research fields.")
+            }
         }
         return true
     }

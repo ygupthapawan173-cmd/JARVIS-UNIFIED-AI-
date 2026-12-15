@@ -328,6 +328,7 @@ object PluginManager {
                 client.newCall(request).execute().use { response ->
                     val text = response.body?.string().orEmpty()
                     if (response.isSuccessful) {
+                        if (plugin.name.startsWith("qox_")) runCatching { QuantJournal.capture(context, plugin.name, url, args, text) }
                         result.put("success", true)
                         result.put("plugin", plugin.name)
                         result.put("data", extract(text, plugin.responsePath).take(3000))

@@ -1,7 +1,7 @@
 # JARVIS QUANT OMEGA X — integration preparation
 
 ## Release status
-Starter v0.3 is a Pro-persona-scoped JVA skill. The full eight-engine architecture remains a planned backend, not installed or deployed. Android v8.0.70 adds a narrow gate at catalog rendering, JVA installation, prompt inclusion, tool declaration and execution. Older APKs cannot enforce this gate; update and restart Live sessions. This is a local persona feature restriction, not subscription enforcement or a private-server authentication boundary. Signing, updater, native audio/voice pipeline and VEELA remain unchanged. No automatic buy/sell, broker order credentials, deposits or withdrawals. User executes trades manually.
+Starter v0.4 is a Pro-persona-scoped JVA skill. The full eight-engine architecture remains a planned backend, not installed or deployed. Android v8.0.70 adds a narrow gate at catalog rendering, JVA installation, prompt inclusion, tool declaration and execution. Older APKs cannot enforce this gate; update and restart Live sessions. This is a local persona feature restriction, not subscription enforcement or a private-server authentication boundary. Signing, updater, native audio/voice pipeline and VEELA remain unchanged. No automatic buy/sell, broker order credentials, deposits or withdrawals. User executes trades manually.
 
 ## Starter
 Six GET-only public Binance spot tools: individual 24-hour quote, 12 recent candles, five-level depth, server clock, best bid/ask ticker and current average price. These are documented public endpoints; Android network behavior still needs testing. Indian stocks use existing web research; delayed quotes must be labeled. Per-symbol research only, not a whole-market scanner or verified quantitative forecast. Existing AI access is required. JVA prompt cap is 1500 characters; tool data cap is 3000 characters. Reject truncated, stale, failed or mismatched data. No guaranteed real-time feed. Public endpoints can be rate limited or regionally unavailable. Install via Settings > Plugins > Plugin Store > Refresh, review permissions, then restart Live session. Example: Bitcoin 1-hour market analysis చెప్పు.
@@ -32,3 +32,6 @@ Private or appropriately authenticated HTTPS read-only endpoints: GET /v1/health
 6. Release full V1.0 only after verified integration; do not label the starter as all eight engines.
 
 Public data documentation: https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md
+
+## Sovereign Terminal (Android v8.0.72)
+On-demand native read-only screen. Only the explicit qox_open_terminal tool opens it in foreground Jarvis Pro; the home orb is unchanged. Successful public quote and closed candle calls are stored in a bounded local journal (40 assets); the AI can record a concise, separately labeled research note for explicit research requests. Display real stored data with timestamps, not generated sample quotes. No automatic UI launch, background refresh, live alerts, signal performance or eight-engine deployment yet. Native build and physical voice/UI tests required.

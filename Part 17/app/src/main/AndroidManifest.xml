@@ -214,6 +214,7 @@
         <receiver android:name=".routine.RoutineReceiver" android:exported="false" />
         <activity android:name=".ui.part12.RoutinesActivity" android:exported="false" />
         <activity android:name=".ui.part12.PluginStoreActivity" android:exported="false" />
+        <activity android:name=".ui.part12.QuantTerminalActivity" android:exported="false" />
         <activity android:name=".ui.part12.TranslatorActivity" android:exported="false" />
         <activity android:name=".ui.part12.PcToolsActivity" android:exported="false" />
         <activity android:name=".ui.part12.OnboardingActivity" android:exported="false" />

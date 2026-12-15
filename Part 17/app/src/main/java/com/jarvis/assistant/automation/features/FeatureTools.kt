@@ -66,7 +66,9 @@ object FeatureTools {
     }
 
     fun declarations(): List<JSONObject> =
-        baseDeclarations() + MoreTools.declarations() + com.jarvis.assistant.pro.ProTools.declarations() +
+        baseDeclarations() + MoreTools.declarations() + com.jarvis.assistant.pro.ProTools.declarations().filter {
+            com.jarvis.assistant.pro.QuantProAccess.allowsTool(com.jarvis.assistant.JarvisApp.instance, it.optString("name"))
+        } +
             com.jarvis.assistant.pro.PluginManager.declarations(com.jarvis.assistant.JarvisApp.instance)
 
     private fun baseDeclarations(): List<JSONObject> = listOf(
