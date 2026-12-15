@@ -1,0 +1,58 @@
+name: Quant native NautilusTrader smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-native-nautilus.yml'
+      - 'quant-backend/nautilus_replay.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install candidate native runtime in isolated CI
+        run: python -m pip install --only-binary=:all: "nautilus-trader==1.221.0"
+      - name: Run native offline observer replay
+        working-directory: quant-backend
+        run: |
+          python - <<'PY'
+          import csv, json, tempfile
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+          from importlib.metadata import version
+          from nautilus_replay import native_replay
+          from quant_core import load_bars
+          from prepare_reports import write_report
+          from report_service import report_for
+          with tempfile.TemporaryDirectory() as d:
+              root = Path(d)
+              folder = root / "CRYPTO"
+              folder.mkdir()
+              path = folder / "ETHUSDT.csv"
+              start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+              with path.open("w", newline="", encoding="utf-8") as f:
+                  w = csv.writer(f)
+                  w.writerow(["timestamp", "open", "high", "low", "close", "volume"])
+                  for i in range(80):
+                      p = 2000 + i
+                      w.writerow([(start+timedelta(hours=i)).isoformat(), p, p+2, p-2, p+1, 10])
+              result = native_replay(load_bars(path), "1h")
+              assert result["bars"] == 80
+              assert result["orders_submitted"] == 0
+              assert result["metrics"]["observations"] == 30
+              assert result["metrics"]["direction_accuracy"] == 1
+              write_report(root, "CRYPTO", "ETHUSDT", "nautilustrader", result,
+                           version("nautilus-trader"), "synthetic native CI replay",
+                           "80 synthetic closed bars replayed; no orders.")
+              report = report_for(root, "CRYPTO", "ETHUSDT")
+              assert any(e["engine"] == "nautilustrader" for e in report["evidence"])
+              assert report["orders_enabled"] is False
+              print(json.dumps(result, allow_nan=False))
+          PY
