@@ -1,0 +1,58 @@
+name: Quant public market history validation
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/quant-real-market-history.yml'
+      - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantNativeCore.kt'
+      - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantSignalResearch.kt'
+      - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantScenarioEvaluation.kt'
+      - 'Part 17/app/src/test/java/com/jarvis/assistant/pro/QuantRealMarketHistoryTest.kt'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Capture public closed candle fixtures
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, time, urllib.request
+          directory=pathlib.Path(os.environ["RUNNER_TEMP"])/"quant-history"
+          directory.mkdir(exist_ok=True)
+          for symbol in ("BTCUSDT","ETHUSDT","SOLUSDT"):
+              url=f"https://data-api.binance.vision/api/v3/klines?symbol={symbol}&interval=1h&limit=300"
+              with urllib.request.urlopen(url,timeout=20) as response:
+                  assert response.status==200
+                  raw=response.read(256001)
+              assert len(raw)<=256000
+              candles=json.loads(raw)
+              assert isinstance(candles,list) and len(candles)==300
+              captured=int(time.time()*1000)
+              (directory/f"{symbol}.json").write_text(json.dumps({
+                  "source":"binance_public_spot_klines","symbol":symbol,
+                  "captured_at_ms":captured,"candles":candles}))
+          PY
+      - name: Evaluate exact Kotlin research implementation
+        working-directory: 'Part 17'
+        env:
+          QUANT_REAL_HISTORY_DIR: ${{ runner.temp }}/quant-history
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --tests com.jarvis.assistant.pro.QuantRealMarketHistoryTest --no-daemon --no-build-cache --stacktrace
+          test -s "$QUANT_REAL_HISTORY_DIR/evaluation.json"
+          cat "$QUANT_REAL_HISTORY_DIR/evaluation.json"
+      - name: Upload evaluation and source observations
+        uses: actions/upload-artifact@v4
+        with:
+          name: quant-real-history-evaluation
+          path: ${{ runner.temp }}/quant-history/
+          if-no-files-found: error
