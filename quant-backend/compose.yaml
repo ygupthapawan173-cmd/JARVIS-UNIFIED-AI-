@@ -1,0 +1,14 @@
+services:
+  quant:
+    build: .
+    network_mode: host
+    environment:
+      QUANT_REPORT_TOKEN: ${QUANT_REPORT_TOKEN:?Set a private report service token}
+    volumes:
+      - ${QUANT_DATA_DIR:?Set authorized data directory}:/data:ro
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

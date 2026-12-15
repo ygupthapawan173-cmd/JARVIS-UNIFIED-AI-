@@ -47,3 +47,6 @@ User-configured encrypted HTTPS origin/service token, historical report tool, he
 
 ## v8.0.76
 Fix Activity context receiver compilation error from APK build #87. Add per-engine health labels, bounded alert-state cleanup, report provenance display, backend tool timeout allowance, stricter delayed quote flag validation, and localhost authenticated HTTP health round-trip test. No deployment or live data entitlement is claimed. External engine provisioning, real HTTPS/device verification and authorized NSE/BSE feed are still required.
+
+## Backend deployment preparation after v8.0.76
+Add local Docker/Compose packaging and explicit native Qlib/Chronos report precomputation into server report folders; no new Android binary required for this backend-only increment. Actual Docker execution, hosting, package/weights provisioning, licensed NSE/BSE feed, six other native engines and end-to-end testing remain open. No claim that a container build or engine inference has run.
