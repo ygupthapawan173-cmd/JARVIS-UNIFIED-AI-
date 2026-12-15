@@ -1,0 +1,66 @@
+name: Quant native Qlib smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-native-qlib.yml'
+      - 'quant-backend/engine_bridge.py'
+      - 'quant-backend/prepare_reports.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install candidate Qlib runtime
+        run: |
+          python -m pip install "pyqlib==0.9.7"
+      - name: Read synthetic local Qlib binary dataset
+        working-directory: quant-backend
+        run: |
+          python - <<'PY'
+          import csv, struct, tempfile
+          from datetime import date, timedelta
+          from pathlib import Path
+          from importlib.metadata import version
+          from engine_bridge import qlib_history
+          from prepare_reports import write_report
+          from report_service import report_for
+          from qlib.data import D
+          with tempfile.TemporaryDirectory() as tmp:
+              root = Path(tmp)
+              provider = root / "provider"
+              for sub in ("calendars", "instruments", "features/fixture"):
+                  (provider/sub).mkdir(parents=True)
+              days = [(date(2025,1,1)+timedelta(days=i)).isoformat() for i in range(80)]
+              (provider/"calendars/day.txt").write_text("\n".join(days)+"\n")
+              (provider/"instruments/all.txt").write_text(f"FIXTURE\t{days[0]}\t{days[-1]}\n")
+              for field, delta in (("open",0),("high",2),("low",-2),("close",1),("volume",900)):
+                  values = [float(100+i+delta) for i in range(80)]
+                  (provider/f"features/fixture/{field}.day.bin").write_bytes(struct.pack("<81f",0,*values))
+              result = qlib_history(provider,"FIXTURE",days[0],days[-1])
+              assert result["rows"] == 80 and result["prediction"] is None
+              native = D.features(["FIXTURE"], ["$close"], start_time=days[0], end_time=days[-1], freq="day")
+              assert native["$close"].notna().all()
+              assert float(native["$close"].iloc[0]) == 101 and float(native["$close"].iloc[-1]) == 180
+              (root/"NSE").mkdir()
+              with (root/"NSE/FIXTURE.csv").open("w",newline="") as f:
+                  w = csv.writer(f)
+                  w.writerow(["timestamp","open","high","low","close","volume"])
+                  for i,day in enumerate(days):
+                      p = 100+i
+                      w.writerow([day+"T00:00:00Z",p,p+2,p-2,p+1,1000+i])
+              result["as_of"] = days[-1]+"T00:00:00Z"
+              write_report(root,"NSE","FIXTURE","qlib",result,version("pyqlib"),
+                           "synthetic native CI dataset","80 native Qlib rows; no trained prediction.")
+              report = report_for(root,"NSE","FIXTURE")
+              assert any(e["engine"] == "qlib" and e["status"] == "imported_unverified" for e in report["evidence"])
+              assert report["orders_enabled"] is False
+              print("Native Qlib local data read and report interchange passed; no trained model or live data verified.")
+          PY
