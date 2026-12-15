@@ -242,6 +242,17 @@ class GeminiLiveWebSocket(
                 })
                 put("tools", JSONArray().put(JSONObject().apply {
                     put("functionDeclarations", JSONArray().apply {
+                        put(JSONObject().apply {
+                            put("name", "veela_mode")
+                            put("description", "Read current local VEELA plugin registry or activate/deactivate normal conversational style on explicit user request. Call before reporting installation or activation status. Does not install plugins, change persona, change voice engine, or bypass provider policies.")
+                            put("parameters", JSONObject().apply {
+                                put("type", "OBJECT")
+                                put("properties", JSONObject().put("operation", JSONObject()
+                                    .put("type", "STRING")
+                                    .put("enum", JSONArray().put("on").put("off").put("status"))))
+                                put("required", JSONArray().put("operation"))
+                            })
+                        })
                         // Native development only opens a reviewed workflow; never authorizes GitHub writes.
                         put(JSONObject().apply {
                             put("name", "native_development")

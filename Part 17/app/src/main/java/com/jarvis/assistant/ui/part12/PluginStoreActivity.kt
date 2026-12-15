@@ -248,8 +248,8 @@ class PluginStoreActivity : AppCompatActivity() {
                     .setMessage("- " + perms.joinToString("\n- ") + "\n\nOnly install plugins you trust.")
                     .setPositiveButton("Install") { _, _ ->
                         val err = JvaPlugins.install(this, it.jva)
-                        com.jarvis.assistant.ai.ActivityLog.add(this, "Plugin installed: " + it.name)
-                        android.widget.Toast.makeText(this, err ?: (it.name + " installed"), android.widget.Toast.LENGTH_SHORT).show()
+                        if (err == null) com.jarvis.assistant.ai.ActivityLog.add(this, "Plugin installed: " + it.name)
+                        android.widget.Toast.makeText(this, err ?: (it.name + " installed. Start a new Live session to refresh general skill prompts."), android.widget.Toast.LENGTH_LONG).show()
                         render()
                     }.setNegativeButton("Cancel", null).show()
             })
