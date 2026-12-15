@@ -1,11 +1,34 @@
 import unittest
 import tempfile
 from pathlib import Path
+from http.server import HTTPServer
+from threading import Thread
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from report_service import handler, report_for, quote_for
 import json
 from test_quant import ResearchTest
 
 class ReportServiceTest(unittest.TestCase):
+    def test_http_roundtrip(self):
+        token="test-only-private-token-123456"
+        with tempfile.TemporaryDirectory() as d:
+            server=HTTPServer(("127.0.0.1",0),handler(d,token))
+            thread=Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            try:
+                url=f"http://127.0.0.1:{server.server_port}/v1/health"
+                with self.assertRaises(HTTPError) as denied: urlopen(url,timeout=3)
+                self.assertEqual(denied.exception.code,401)
+                with urlopen(Request(url,headers={"Authorization":"Bearer "+token}),timeout=3) as response:
+                    result=json.load(response)
+                self.assertEqual(result["schema"],1)
+                self.assertFalse(result["orders_enabled"])
+                self.assertEqual(len(result["engines"]),8)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=3)
     def test_token(self):
         with self.assertRaises(ValueError): handler(".", "short")
     def test_report(self):

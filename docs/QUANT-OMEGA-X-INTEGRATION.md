@@ -44,3 +44,6 @@ Optional foreground 60-second snapshot monitoring for up to five crypto assets, 
 
 ## v8.0.75 connectivity increment
 User-configured encrypted HTTPS origin/service token, historical report tool, health inventory, licensed NSE/BSE snapshot file contract, rotating watchlist with cancellable requests, explicit speech intent gate, and opt-in periodic Android job with deduplicated snapshot notifications. Remote deployment, licensed feed provisioning, eight upstream runtimes and calibration remain outstanding; package presence and imported reports are not execution. OS scheduling is not real time. Actual end-to-end network and device testing required.
+
+## v8.0.76
+Fix Activity context receiver compilation error from APK build #87. Add per-engine health labels, bounded alert-state cleanup, report provenance display, backend tool timeout allowance, stricter delayed quote flag validation, and localhost authenticated HTTP health round-trip test. No deployment or live data entitlement is claimed. External engine provisioning, real HTTPS/device verification and authorized NSE/BSE feed are still required.

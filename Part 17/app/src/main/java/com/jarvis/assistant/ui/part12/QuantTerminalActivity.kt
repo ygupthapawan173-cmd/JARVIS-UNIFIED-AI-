@@ -48,6 +48,8 @@ class QuantTerminalActivity : AppCompatActivity() {
     private var monitorJob: Job? = null
     private var healthJob: Job? = null
     private var backendState = "Backend not checked"
+    private var engineStatus = emptyList<String>()
+    private var lastCycle = "No refresh attempted"
     private lateinit var backgroundControl: TextView
     private lateinit var monitorControl: TextView
     private var alertSummary = "No new observed threshold changes."
@@ -75,6 +77,7 @@ class QuantTerminalActivity : AppCompatActivity() {
 
     private suspend fun cycle(notify: Boolean) {
         val result = QuantMonitor.cycle(this,10)
+        lastCycle = "Updated snapshots: ${result.updated}/${result.attempted} · " + date(System.currentTimeMillis())
         if (notify) android.widget.Toast.makeText(this,"Updated snapshots: ${result.updated}/${result.attempted}",android.widget.Toast.LENGTH_SHORT).show()
         if (result.alerts.isNotEmpty()) {
             alertSummary = result.alerts.take(3).joinToString("\n")
@@ -126,6 +129,10 @@ class QuantTerminalActivity : AppCompatActivity() {
             val engines = health?.optJSONObject("engines")
             val present = engines?.let { e -> e.keys().asSequence().count { e.optJSONObject(it)?.optBoolean("package_present") == true } } ?: 0
             backendState = if(health == null) "Backend unavailable / not configured" else "Backend reachable · $present/8 packages reported installed · runtime not verified"
+            engineStatus = listOf("qlib","rd-agent","chronos","tradingagents","nautilustrader","finrl","cryptofeed","openalgo").map { name ->
+                val item = engines?.optJSONObject(name)
+                name + " · " + when { health == null -> "not checked"; item?.optBoolean("package_present") == true -> "package present / runtime unverified"; else -> "not reported installed" }
+            }
             if (!isFinishing) render()
         }
     }
@@ -209,10 +216,12 @@ class QuantTerminalActivity : AppCompatActivity() {
             addView(label("Public data snapshots • Local research journal", 12f, muted))
             addView(label(backendState,12f,muted))
             addView(label("Advanced engine runtime verification pending",12f,muted))
-            addView(label(if(QuantAlertJob.enabled(this)) "Background snapshots enabled · OS scheduled, 15+ min" else "Background alerts off",11f,muted))
+            addView(label(if(QuantAlertJob.enabled(this@QuantTerminalActivity)) "Background snapshots enabled · OS scheduled, 15+ min" else "Background alerts off",11f,muted))
             addView(label("Manual trading only · No broker access", 12f, cyan))
             addView(label(if (monitorJob?.isActive == true) "MONITOR ON · 60s between cycles, 10 rotating assets" else "MONITOR OFF · Opt in on this screen",11f,muted))
+            addView(label(lastCycle,11f,muted))
             addView(label(alertSummary,11f,cyan))
+            for (status in engineStatus) addView(label(status,11f,muted))
             addView(RadarView(), LinearLayout.LayoutParams(-1,dp(120)))
         })
         if (rows.length() == 0) body.addView(section().apply {
@@ -262,7 +271,11 @@ class QuantTerminalActivity : AppCompatActivity() {
                     val ev = report.optJSONArray("evidence") ?: JSONArray()
                     for (i in 0 until ev.length()) {
                         val item = ev.optJSONObject(i) ?: continue
-                        addView(label(item.optString("engine") + " · imported report",11f,muted))
+                        addView(label(item.optString("engine") + " · imported / unverified",11f,muted))
+                        val summary = item.optString("summary")
+                        if (summary.isNotBlank()) addView(label(summary,12f,white))
+                        val source = item.optString("source")
+                        if (source.isNotBlank()) addView(label(source + " · " + item.optString("as_of"),11f,muted))
                     }
                 }
                 if (row.optString("note").isNotBlank()) {

@@ -102,7 +102,7 @@ object QuantBackendClient {
             } else if (market in setOf("NSE","BSE")) {
                 val data = backend(c,"quote",market,symbol) ?: return false
                 if (data.optString("market") != market || data.optString("symbol") != symbol || data.optString("status") != "snapshot") return false
-                if (!data.has("delayed")) return false
+                if (data.opt("delayed") !is Boolean) return false
                 QuantJournal.acceptQuote(c,market,symbol,data.optDouble("price"),data.optLong("quote_at_ms"),
                     data.optString("source"),data.optString("currency"),Double.NaN,data.optBoolean("delayed",true))
             } else false

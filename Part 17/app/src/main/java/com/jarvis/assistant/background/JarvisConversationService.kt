@@ -1698,7 +1698,7 @@ class JarvisConversationService : Service() {
                         // Web search and visual math call Gemini over the network and may need longer.
                         val needsLongTimeout = name == "web_search" || name == "solve_math_visual" ||
                             name == "look_and_answer" || name == "plan_task" || name.startsWith("pc_") ||
-                            name.startsWith("code_") || name.startsWith("plugin_") ||
+                            name.startsWith("code_") || name.startsWith("plugin_") || name == "qox_backend_report" ||
                             (name == "native_development" && args.optString("operation") == "discover_tools")
                         val toolTimeoutMs = if (needsLongTimeout) 50_000L else automationToolTimeoutMs()
                         withTimeout(toolTimeoutMs) {

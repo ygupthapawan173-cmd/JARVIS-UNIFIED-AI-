@@ -30,7 +30,7 @@ def report_for(root, market, symbol):
         candidate = (folder / "reports" / engine / market / (symbol + ".json")).resolve()
         if candidate.is_relative_to(folder) and candidate.is_file():
             try: evidence.append(read_report(candidate,engine,market,symbol,rows[-1][0].isoformat()))
-            except (OSError, ValueError, KeyError): pass
+            except (OSError, ValueError, KeyError, TypeError): pass
     return {"schema":1,"status":"historical_research","market":market,"symbol":symbol,
             "metrics":indicators(rows),"paper_benchmark":replay(rows),
             "engines":inventory(),"evidence":evidence,"orders_enabled":False}

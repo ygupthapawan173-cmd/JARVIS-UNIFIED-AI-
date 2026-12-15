@@ -151,7 +151,10 @@ object QuantJournal {
                 val item = items.optJSONObject(i) ?: continue
                 val engine = item.optString("engine")
                 if (engine in engines) evidence.put(JSONObject().put("engine",engine)
-                    .put("status",item.optString("status").take(40)))
+                    .put("status","imported_unverified")
+                    .put("summary",item.optString("summary").take(500))
+                    .put("source",item.optString("source").take(250))
+                    .put("as_of",item.optString("as_of").take(40)))
             }
             sanitized.put("evidence",evidence)
             upsert(context, "$m:$a", JSONObject().put("market",m).put("symbol",a).put("offlineReport",sanitized))
