@@ -11,4 +11,21 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import json, os
+          from urllib.request import Request, urlopen
+          req = Request("http://127.0.0.1:8765/v1/health", headers={"Authorization": "Bearer " + os.environ["QUANT_REPORT_TOKEN"]})
+          with urlopen(req, timeout=3) as response:
+              data = json.load(response)
+          if data.get("schema") != 1 or data.get("status") != "historical_only" or data.get("orders_enabled") is not False or len(data.get("engines", {})) != 8:
+              raise SystemExit("Report service not ready")
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     restart: unless-stopped
