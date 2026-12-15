@@ -1,0 +1,21 @@
+{
+    admin off
+}
+{$QUANT_DOMAIN} {
+    header Cache-Control "no-store"
+    @reports {
+        method GET
+        path /v1/health /v1/analyze /v1/quote
+    }
+    handle @reports {
+        reverse_proxy 127.0.0.1:8765 {
+            transport http {
+                dial_timeout 3s
+                response_header_timeout 15s
+            }
+        }
+    }
+    handle {
+        respond 404
+    }
+}
