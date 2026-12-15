@@ -47,6 +47,7 @@ class QuantTerminalActivity : AppCompatActivity() {
     private var refreshJob: Job? = null
     private var monitorJob: Job? = null
     private var healthJob: Job? = null
+    private var analysisJob: Job? = null
     private var backendState = "Backend not checked"
     private var engineStatus = emptyList<String>()
     private var lastCycle = "No refresh attempted"
@@ -122,13 +123,37 @@ class QuantTerminalActivity : AppCompatActivity() {
         android.widget.Toast.makeText(this,if(ok) (if(next) "Background snapshots enabled (OS scheduled, 15+ min)" else "Background alerts disabled") else "Notifications unavailable or scheduling failed",android.widget.Toast.LENGTH_SHORT).show()
         render()
     }
+    private fun analyzeCrypto() {
+        if (analysisJob?.isActive == true || !QuantProAccess.allowsPlugin(this,QuantProAccess.PLUGIN_ID)) return
+        val field = android.widget.EditText(this).apply { hint = "BTCUSDT"; setSingleLine(true) }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Analyze crypto history (1h)")
+            .setView(field).setNegativeButton("Cancel",null)
+            .setPositiveButton("Analyze") { _,_ ->
+                val symbol = field.text.toString().trim().uppercase(Locale.ROOT)
+                if (!Regex("[A-Z0-9]{1,24}").matches(symbol)) {
+                    android.widget.Toast.makeText(this,"Enter a valid public spot pair",android.widget.Toast.LENGTH_SHORT).show()
+                } else if (analysisJob?.isActive != true) {
+                    analysisJob = lifecycleScope.launch {
+                        val result = QuantBackendClient.analyzeEvidence(this@QuantTerminalActivity,"CRYPTO",symbol)
+                        val message = when(result?.optString("source_route")) {
+                            "native_binance_1h" -> "On-device historical analysis saved"
+                            "cached_native_binance_1h" -> "Cached historical analysis saved; not live"
+                            "optional_backend_unverified" -> "Optional historical backend report saved; unverified"
+                            else -> "No valid historical data available"
+                        }
+                        android.widget.Toast.makeText(this@QuantTerminalActivity,message,android.widget.Toast.LENGTH_SHORT).show()
+                        if (!isFinishing) render()
+                    }
+                }
+            }.show()
+    }
     private fun checkBackend() {
         healthJob?.cancel()
         healthJob = lifecycleScope.launch {
             val health = QuantBackendClient.health(this@QuantTerminalActivity)
             val engines = health?.optJSONObject("engines")
             val present = engines?.let { e -> e.keys().asSequence().count { e.optJSONObject(it)?.optBoolean("package_present") == true } } ?: 0
-            backendState = if(health == null) "Backend unavailable / not configured" else "Backend reachable · $present/8 packages reported installed · runtime not verified"
+            backendState = if(health == null) "Optional backend unavailable / not configured · native crypto supported" else "Backend reachable · $present/8 packages reported installed · runtime not verified"
             engineStatus = listOf("qlib","rd-agent","chronos","tradingagents","nautilustrader","finrl","cryptofeed","openalgo").map { name ->
                 val item = engines?.optJSONObject(name)
                 name + " · " + when { health == null -> "not checked"; item?.optBoolean("package_present") == true -> "package present / runtime unverified"; else -> "not reported installed" }
@@ -152,6 +177,7 @@ class QuantTerminalActivity : AppCompatActivity() {
     override fun onStop() {
         stopMonitor()
         healthJob?.cancel()
+        analysisJob?.cancel()
         super.onStop()
     }
 
@@ -190,6 +216,7 @@ class QuantTerminalActivity : AppCompatActivity() {
         controls.addView(label("Refresh quotes", 13f, cyan).apply { setOnClickListener { refreshQuotes() } }, LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(label("Import report", 13f, cyan).apply { setOnClickListener { reportPicker.launch(arrayOf("application/json", "text/plain")) } }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(controls)
+        root.addView(label("Analyze crypto history",14f,cyan,true).apply { setOnClickListener { analyzeCrypto() } })
         monitorControl = label("Start monitor", 14f, cyan, true).apply { setOnClickListener { toggleMonitor() } }
         root.addView(monitorControl)
         backgroundControl = label(if(QuantAlertJob.enabled(this)) "Disable background alerts" else "Enable background alerts",14f,cyan,true).apply { setOnClickListener { toggleBackground() } }
