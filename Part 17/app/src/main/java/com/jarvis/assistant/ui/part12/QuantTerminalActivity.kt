@@ -299,6 +299,21 @@ class QuantTerminalActivity : AppCompatActivity() {
                     for (k in listOf("sma20","sma50","rsi14_simple","paper_return","buy_hold_net","max_drawdown_mark_to_market")) {
                         if (report.has(k)) addView(label(k + ": " + String.format(Locale.US,"%.4f",report.optDouble(k)),12f,white))
                     }
+                    report.optJSONObject("historical_scenario")?.let { scenario ->
+                        addView(label("HISTORICAL SCENARIO · NOT LIVE SIGNAL",11f,cyan,true))
+                        addView(label(scenario.optString("status"),11f,muted))
+                        if (scenario.optString("status") == "historical_scenario_unvalidated") {
+                            addView(label(scenario.optString("direction") + " · hypothetical reference levels",12f,white))
+                            for (key in listOf("entry_low","entry_high","stop","support","resistance"))
+                                addView(label(key + ": " + String.format(Locale.US,"%.6f",scenario.optDouble(key)),12f,white))
+                            addView(label("Historical targets: " + scenario.optJSONArray("targets").toString(),12f,white))
+                        }
+                    }
+                    report.optJSONObject("model_forecast")?.let { forecast ->
+                        addView(label("RIDGE AR(3) · HISTORICAL MODEL, NOT CALIBRATED",11f,cyan,true))
+                        for (key in listOf("next_bar_estimate","empirical_residual_low","empirical_residual_high","mae","persistence_mae"))
+                            addView(label(key + ": " + String.format(Locale.US,"%.6f",forecast.optDouble(key)),12f,white))
+                    }
                     report.optJSONObject("forecastBenchmark")?.let { benchmark ->
                         addView(label("HISTORICAL FORECAST BASELINE · NOT AI OR LIVE ACCURACY",11f,cyan,true))
                         addView(label("Samples: " + benchmark.optInt("samples"),11f,muted))

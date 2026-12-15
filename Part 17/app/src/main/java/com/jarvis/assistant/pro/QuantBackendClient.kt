@@ -150,6 +150,9 @@ object QuantBackendClient {
         }
         result.put("metrics",clean)
         if (route != "optional_backend_unverified") {
+            for (key in listOf("historical_scenario","model_forecast")) {
+                report.optJSONObject(key)?.let { result.put(key,it) }
+            }
             report.optJSONObject("forecast_benchmark")?.let { benchmark ->
                 if (benchmark.optString("status") == "retrospective_baseline_not_ai") {
                     val values = JSONObject().put("status","retrospective_baseline_not_ai")

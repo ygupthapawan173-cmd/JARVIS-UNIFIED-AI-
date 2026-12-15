@@ -179,6 +179,11 @@ object QuantJournal {
                 val v = replay.optDouble(key)
                 if (v.isFinite()) sanitized.put(key, v)
             }
+            if (native) {
+                for (key in listOf("historical_scenario","model_forecast")) {
+                    report.optJSONObject(key)?.let { sanitized.put(key,it) }
+                }
+            }
             if (native) report.optJSONObject("forecast_benchmark")?.let { forecast ->
                 if (forecast.optString("status") == "retrospective_baseline_not_ai") {
                     val clean = JSONObject()

@@ -87,9 +87,12 @@ internal object QuantNativeCore {
             .put("buy_hold_net",c.last()/bars[50].open*(1-cost)*(1-cost)-1)
             .put("max_drawdown_mark_to_market",drawdown).put("trade_events",events)
             .put("evaluation_bars",bars.size-50).put("cost_bps_each_side",10)
+        val researchBars = bars.map { QuantSignalResearch.Bar(it.at,it.open,it.high,it.low,it.close,it.volume) }
         return JSONObject().put("schema",1).put("status","historical_research")
             .put("market","CRYPTO").put("symbol",symbol).put("metrics",metrics)
             .put("paper_benchmark",benchmark).put("forecast_benchmark",forecastBenchmark(c))
+            .put("historical_scenario",QuantSignalJson.scenario(QuantSignalResearch.scenario(researchBars)))
+            .put("model_forecast",QuantSignalJson.forecast(QuantSignalResearch.forecast(c)))
             .put("evidence",JSONArray()).put("orders_enabled",false)
     }
 }
