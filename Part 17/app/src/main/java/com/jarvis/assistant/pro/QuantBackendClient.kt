@@ -82,7 +82,7 @@ object QuantBackendClient {
             val raw = requestText(Request.Builder().url(url).get().build(), 256_000L)
             val capturedAt = System.currentTimeMillis()
             val report = withContext(Dispatchers.Default) {
-                QuantNativeCore.report(symbol,QuantNativeCore.parse(raw,"1h",capturedAt),"1h")
+                QuantNativeCore.report(symbol,QuantNativeCore.parse(raw,"1h",capturedAt),"1h",QuantOnnxScorer::score)
             }
             val saved = QuantJournal.acceptNativeReport(c,report)
             if (saved) withContext(Dispatchers.IO) { QuantJournal.cacheHistory(c,symbol,raw,capturedAt) }
@@ -93,7 +93,7 @@ object QuantBackendClient {
         val cached = withContext(Dispatchers.IO) { QuantJournal.cachedHistory(c,symbol) }
         if (cached == null) null else {
             val report = withContext(Dispatchers.Default) {
-                QuantNativeCore.report(symbol,QuantNativeCore.parse(cached.first,"1h",cached.second),"1h")
+                QuantNativeCore.report(symbol,QuantNativeCore.parse(cached.first,"1h",cached.second),"1h",QuantOnnxScorer::score)
             }
             if (QuantJournal.acceptNativeReport(c,report,cached=true)) researchEvidence(report,"cached_native_binance_1h") else null
         }

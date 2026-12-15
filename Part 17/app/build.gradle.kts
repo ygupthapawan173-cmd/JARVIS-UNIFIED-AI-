@@ -214,6 +214,7 @@ dependencies {
     implementation("androidx.camera:camera-view:1.3.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("androidx.webkit:webkit:1.12.0")
     implementation("net.java.dev.jna:jna:5.13.0@aar")

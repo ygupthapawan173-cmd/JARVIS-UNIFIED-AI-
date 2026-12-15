@@ -26,7 +26,7 @@ internal object QuantLocalMarketStore {
                         .put("sma50",closes.takeLast(50).average()))
                     .put("historical_scenario",QuantSignalJson.scenario(QuantSignalResearch.scenario(bars)))
                     .put("scenario_evaluation",QuantScenarioEvaluation.evaluate(bars))
-                    .put("model_forecast",QuantSignalJson.forecast(QuantSignalResearch.forecast(closes)))
+                    .put("model_forecast",QuantSignalJson.forecast(QuantSignalResearch.forecast(closes,QuantOnnxScorer::score)))
             }
             val key=d.market+":"+d.symbol
             val p=prefs(c)

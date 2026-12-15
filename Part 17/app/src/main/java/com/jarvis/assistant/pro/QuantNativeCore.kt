@@ -54,7 +54,8 @@ internal object QuantNativeCore {
             .put("direction_accuracy",correct/24.0)
     }
 
-    fun report(symbol: String, bars: List<Bar>, interval: String): JSONObject {
+    fun report(symbol: String, bars: List<Bar>, interval: String,
+               scorer: ((DoubleArray,DoubleArray,Double)->Double?)? = null): JSONObject {
         require(Regex("[A-Z0-9]{1,24}").matches(symbol))
         val step = requireNotNull(intervals[interval])
         require(bars.size in 60..300 && bars.zipWithNext().all { (a,b) -> b.at-a.at == step })
@@ -93,7 +94,7 @@ internal object QuantNativeCore {
             .put("paper_benchmark",benchmark).put("forecast_benchmark",forecastBenchmark(c))
             .put("historical_scenario",QuantSignalJson.scenario(QuantSignalResearch.scenario(researchBars)))
             .put("scenario_evaluation",QuantScenarioEvaluation.evaluate(researchBars))
-            .put("model_forecast",QuantSignalJson.forecast(QuantSignalResearch.forecast(c)))
+            .put("model_forecast",QuantSignalJson.forecast(QuantSignalResearch.forecast(c,scorer)))
             .put("evidence",JSONArray()).put("orders_enabled",false)
     }
 }

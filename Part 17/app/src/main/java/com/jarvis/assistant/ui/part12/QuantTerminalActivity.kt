@@ -374,6 +374,7 @@ class QuantTerminalActivity : AppCompatActivity() {
                     }
                     report.optJSONObject("model_forecast")?.let { forecast ->
                         addView(label("RIDGE AR(3) · HISTORICAL MODEL, NOT CALIBRATED",11f,cyan,true))
+                        addView(label("Inference: " + forecast.optString("inference_backend","kotlin_ridge"),11f,muted))
                         for (key in listOf("next_bar_estimate","empirical_residual_low","empirical_residual_high","mae","persistence_mae"))
                             addView(label(key + ": " + String.format(Locale.US,"%.6f",forecast.optDouble(key)),12f,white))
                     }

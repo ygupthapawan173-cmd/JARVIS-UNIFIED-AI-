@@ -9,7 +9,8 @@ internal object QuantSignalResearch {
                         val atr: Double, val direction: String? = null, val entryLow: Double? = null,
                         val entryHigh: Double? = null, val stop: Double? = null, val targets: List<Double> = emptyList())
     data class Forecast(val nextEstimate: Double, val intervalLow: Double, val intervalHigh: Double,
-                        val samples: Int, val mae: Double, val persistenceMae: Double, val directionAccuracy: Double)
+                        val samples: Int, val mae: Double, val persistenceMae: Double, val directionAccuracy: Double,
+                        val inferenceBackend: String = "kotlin_ridge")
     fun validate(bars: List<Bar>) {
         require(bars.size in 60..300)
         require(bars.zipWithNext().all { (a,b) -> a.at < b.at })
@@ -37,7 +38,8 @@ internal object QuantSignalResearch {
         if (listOf(lo,hi,stop).plus(targets).any { !it.isFinite() || it <= 0 }) return no
         return Scenario("historical_scenario_unvalidated",close,support,resistance,atr,side,lo,hi,stop,targets)
     }
-    private fun estimate(closes: List<Double>, target: Int): Double {
+    private data class Fit(val features:DoubleArray,val weights:DoubleArray,val bias:Double)
+    private fun fit(closes: List<Double>, target: Int): Fit {
         val from=maxOf(1,target-121)
         val r=(from until target).map { (closes[it]/closes[it-1]-1).coerceIn(-.25,.25) }
         require(r.size >= 20)
@@ -54,10 +56,11 @@ internal object QuantSignalResearch {
             y[j]/=pivot
             for(i in 0..2)if(i!=j){val factor=x[i][j]; for(k in j..2)x[i][k]-=factor*x[j][k]; y[i]-=factor*y[j]}
         }
-        val predicted=mean+(0..2).sumOf{j->y[j]*(r[r.size-1-j]-mean)}
-        return closes[target-1]*(1+predicted.coerceIn(-.05,.05))
+        return Fit(DoubleArray(3){j->r[r.size-1-j]-mean},y,mean)
     }
-    fun forecast(closes: List<Double>): Forecast {
+    private fun score(f:Fit)=f.bias+(0..2).sumOf{j->f.weights[j]*f.features[j]}
+    private fun estimate(closes:List<Double>,target:Int)=closes[target-1]*(1+score(fit(closes,target)).coerceIn(-.05,.05))
+    fun forecast(closes: List<Double>, scorer: ((DoubleArray,DoubleArray,Double)->Double?)? = null): Forecast {
         require(closes.size in 60..300 && closes.all { it.isFinite() && it>0 })
         val errors=mutableListOf<Double>(); var base=0.0; var correct=0
         for(i in closes.size-24 until closes.size){
@@ -65,10 +68,15 @@ internal object QuantSignalResearch {
             errors.add(actual-pred); base+=abs(actual-prev)
             if(pred.compareTo(prev)==actual.compareTo(prev))correct++
         }
-        val next=estimate(closes,closes.size)
+        val fit=fit(closes,closes.size)
+        val reference=score(fit)
+        val candidate=scorer?.invoke(fit.features,fit.weights,fit.bias)
+        val verified=candidate!=null && candidate.isFinite() && abs(candidate-reference)<=1e-6
+        val next=closes.last()*(1+(if(verified) candidate!! else reference).coerceIn(-.05,.05))
         val sorted=errors.sorted()
         val lo=maxOf(next*.000001,next+sorted[2]); val hi=maxOf(lo,next+sorted[21])
         require(listOf(next,lo,hi,base).all{it.isFinite()})
-        return Forecast(next,lo,hi,24,errors.map(::abs).average(),base/24,correct/24.0)
+        return Forecast(next,lo,hi,24,errors.map(::abs).average(),base/24,correct/24.0,
+            if(verified) "onnx_cpu_ridge_parity_checked" else "kotlin_ridge")
     }
 }

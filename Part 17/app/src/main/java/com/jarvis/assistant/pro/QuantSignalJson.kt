@@ -13,5 +13,6 @@ internal object QuantSignalJson {
         .put("status","historical_ridge_ar3_unvalidated").put("next_bar_estimate",f.nextEstimate)
         .put("empirical_residual_low",f.intervalLow).put("empirical_residual_high",f.intervalHigh)
         .put("samples",f.samples).put("mae",f.mae).put("persistence_mae",f.persistenceMae)
-        .put("direction_accuracy",f.directionAccuracy).put("calibration_verified",false)
+        .put("direction_accuracy",f.directionAccuracy).put("inference_backend",f.inferenceBackend)
+        .put("calibration_verified",false)
 }

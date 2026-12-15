@@ -1,5 +1,8 @@
 # Proguard Rules for JARVIS Assistant
 
+# Keep ONNX Runtime Java/JNI bindings
+-keep class ai.onnxruntime.** { *; }
+
 # Keep Gson model classes
 -keep class com.jarvis.assistant.data.model.** { *; }
 -keepattributes Signature
