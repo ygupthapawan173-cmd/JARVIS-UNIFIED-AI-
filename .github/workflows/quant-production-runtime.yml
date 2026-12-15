@@ -1,0 +1,110 @@
+name: Quant production runtime smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-production-runtime.yml'
+      - 'quant-backend/compose*.yaml'
+      - 'quant-backend/Caddyfile.production'
+      - 'quant-backend/report_service.py'
+      - 'quant-backend/Dockerfile'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: quant-backend
+    env:
+      QUANT_DOMAIN: https://localhost:18443
+      QUANT_REPORT_TOKEN: synthetic-ci-token-not-a-real-secret
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare local-only fixture and production proxy configuration
+        run: |
+          export QUANT_DATA_DIR="$RUNNER_TEMP/quant-production-data"
+          mkdir -p "$QUANT_DATA_DIR/NSE" "$QUANT_DATA_DIR/quotes/NSE"
+          python - <<'PY'
+          import csv,json,os
+          from datetime import datetime,timedelta,timezone
+          from pathlib import Path
+          root=Path(os.environ["QUANT_DATA_DIR"])
+          start=datetime(2025,1,1,tzinfo=timezone.utc)
+          with (root/"NSE/FIXTURE.csv").open("w",newline="") as f:
+              w=csv.writer(f)
+              w.writerow(["timestamp","open","high","low","close","volume"])
+              for i in range(80):
+                  w.writerow([(start+timedelta(hours=i)).isoformat(),100,102,98,101,1000])
+          (root/"quotes/NSE/FIXTURE.json").write_text(json.dumps({"market":"NSE",
+              "symbol":"FIXTURE","currency":"INR","price":101,"as_of":start.isoformat(),
+              "source":"synthetic fixture","delayed":True}))
+          PY
+          chmod -R a+rX "$QUANT_DATA_DIR"
+          # Test-only changes: loopback binding, no port-80 redirects, local CA.
+          sed 's/    admin off/    admin off\n    default_bind 127.0.0.1\n    auto_https disable_redirects/' Caddyfile.production > "$RUNNER_TEMP/Caddyfile.ci"
+          cat > "$RUNNER_TEMP/quant-ci-overlay.yaml" <<EOF
+          services:
+            caddy:
+              volumes:
+                - "$RUNNER_TEMP/Caddyfile.ci:/etc/caddy/Caddyfile:ro"
+          EOF
+      - name: Boot both production services on isolated CI runner
+        run: |
+          export QUANT_DATA_DIR="$RUNNER_TEMP/quant-production-data"
+          docker compose -p quant-production-ci -f compose.yaml -f compose.production.yaml -f "$RUNNER_TEMP/quant-ci-overlay.yaml" up --build -d
+          for i in $(seq 1 30); do
+            if docker compose -p quant-production-ci -f compose.yaml -f compose.production.yaml -f "$RUNNER_TEMP/quant-ci-overlay.yaml" cp caddy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/quant-ca.crt"; then
+              break
+            fi
+            sleep 1
+          done
+          test -s "$RUNNER_TEMP/quant-ca.crt"
+      - name: Verify HTTPS reports using explicitly trusted local test CA
+        run: |
+          python - <<'PY'
+          import json,os,ssl,time
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from urllib.error import HTTPError,URLError
+          ca=Path(os.environ["RUNNER_TEMP"])/"quant-ca.crt"
+          ctx=ssl.create_default_context(cafile=str(ca))
+          base="https://localhost:18443"
+          token=os.environ["QUANT_REPORT_TOKEN"]
+          def get(path,token=token,method="GET"):
+              headers={"Authorization":"Bearer "+token} if token else {}
+              try:
+                  with urlopen(Request(base+path,headers=headers,method=method),context=ctx,timeout=3) as r:
+                      return r.status,r.read()
+              except HTTPError as e:
+                  return e.code,e.read()
+          for _ in range(30):
+              try:
+                  status,body=get("/v1/health")
+                  if status==200: break
+              except (URLError,TimeoutError):
+                  pass
+              time.sleep(1)
+          else:
+              raise RuntimeError("Production runtime did not become ready")
+          assert json.loads(body)["orders_enabled"] is False
+          assert get("/v1/health",None)[0]==401
+          assert get("/v1/health","incorrect")[0]==401
+          status,body=get("/v1/analyze?market=NSE&symbol=FIXTURE")
+          assert status==200 and json.loads(body)["metrics"]["last_close"]==101
+          status,body=get("/v1/quote?market=NSE&symbol=FIXTURE")
+          assert status==200 and json.loads(body)["delayed"] is True
+          assert get("/v1/orders")[0]==404
+          assert get("/v1/analyze?market=NSE&symbol=FIXTURE",method="POST")[0]==404
+          print("Production Compose services and Caddy read-only routes passed with local TLS.")
+          PY
+      - name: Clean up test containers and local certificate volumes
+        if: always()
+        run: |
+          export QUANT_DATA_DIR="$RUNNER_TEMP/quant-production-data"
+          docker compose -p quant-production-ci -f compose.yaml -f compose.production.yaml -f "$RUNNER_TEMP/quant-ci-overlay.yaml" logs --tail=40 || true
+          docker compose -p quant-production-ci -f compose.yaml -f compose.production.yaml -f "$RUNNER_TEMP/quant-ci-overlay.yaml" down -v || true
