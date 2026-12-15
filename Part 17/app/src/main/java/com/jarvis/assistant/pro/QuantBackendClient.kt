@@ -73,8 +73,8 @@ object QuantBackendClient {
         })
     }
     private suspend fun request(request: Request): JSONObject = JSONObject(requestText(request))
-    private suspend fun nativeAnalysis(c: Context, symbol: String): Boolean {
-        if (!Regex("[A-Z0-9]{1,24}").matches(symbol)) return false
+    private suspend fun nativeAnalysis(c: Context, symbol: String): JSONObject? {
+        if (!Regex("[A-Z0-9]{1,24}").matches(symbol)) return null
         return try {
             val url = "https://data-api.binance.vision/api/v3/klines".toHttpUrlOrNull()!!.newBuilder()
                 .addQueryParameter("symbol",symbol).addQueryParameter("interval","1h")
@@ -86,18 +86,18 @@ object QuantBackendClient {
             }
             val saved = QuantJournal.acceptNativeReport(c,report)
             if (saved) withContext(Dispatchers.IO) { QuantJournal.cacheHistory(c,symbol,raw,capturedAt) }
-            saved
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+            if (saved) researchEvidence(report,"native_binance_1h") else null
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
-    private suspend fun cachedAnalysis(c: Context, symbol: String): Boolean = try {
+    private suspend fun cachedAnalysis(c: Context, symbol: String): JSONObject? = try {
         val cached = withContext(Dispatchers.IO) { QuantJournal.cachedHistory(c,symbol) }
-        if (cached == null) false else {
+        if (cached == null) null else {
             val report = withContext(Dispatchers.Default) {
                 QuantNativeCore.report(symbol,QuantNativeCore.parse(cached.first,"1h",cached.second),"1h")
             }
-            QuantJournal.acceptNativeReport(c,report,cached=true)
+            if (QuantJournal.acceptNativeReport(c,report,cached=true)) researchEvidence(report,"cached_native_binance_1h") else null
         }
-    } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     private suspend fun backend(c: Context, route: String, market: String? = null, symbol: String? = null): JSONObject? {
         if (!QuantProAccess.allowsPlugin(c, QuantProAccess.PLUGIN_ID)) return null
         val cfg = config(c) ?: return null
@@ -111,15 +111,58 @@ object QuantBackendClient {
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
     }
     suspend fun health(c: Context): JSONObject? = backend(c,"health")
-    suspend fun analyze(c: Context, market: String, symbol: String): Boolean {
-        if (market !in setOf("NSE","BSE","CRYPTO") || !QuantJournal.validSymbol(symbol)) return false
-        if (!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID)) return false
-        if (market == "CRYPTO" && nativeAnalysis(c,symbol)) return true
+    suspend fun analyze(c: Context, market: String, symbol: String): Boolean =
+        analyzeEvidence(c,market,symbol) != null
+
+    internal suspend fun analyzeEvidence(c: Context, market: String, symbol: String): JSONObject? {
+        if (market !in setOf("NSE","BSE","CRYPTO") || !QuantJournal.validSymbol(symbol)) return null
+        if (!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID)) return null
+        if (market == "CRYPTO") nativeAnalysis(c,symbol)?.let { return it }
         val report = backend(c,"analyze",market,symbol)
-        if (report != null && report.optString("market") == market && report.optString("symbol") == symbol &&
-            QuantJournal.importReport(c,report.toString())) return true
-        return market == "CRYPTO" && cachedAnalysis(c,symbol)
+        if (report != null && report.optString("market") == market && report.optString("symbol") == symbol) {
+            val evidence = researchEvidence(report,"optional_backend_unverified")
+            if (evidence != null && QuantJournal.importReport(c,report.toString())) return evidence
+        }
+        return if (market == "CRYPTO") cachedAnalysis(c,symbol) else null
     }
+
+    /** Only bounded numeric historical evidence is passed to the conversational model. */
+    internal fun researchEvidence(report: JSONObject, route: String): JSONObject? = try {
+        require(route in setOf("native_binance_1h","cached_native_binance_1h","optional_backend_unverified"))
+        val market = report.getString("market")
+        val symbol = report.getString("symbol")
+        require(market in setOf("NSE","BSE","CRYPTO") && QuantJournal.validSymbol(symbol))
+        require(route == "optional_backend_unverified" || market == "CRYPTO")
+        require(report.optInt("schema") == 1 && report.optString("status") == "historical_research" &&
+            report.opt("orders_enabled") == false)
+        val metrics = report.getJSONObject("metrics")
+        val at = java.time.Instant.parse(metrics.getString("as_of"))
+        require(at.toEpochMilli() in 1..System.currentTimeMillis())
+        val price = metrics.getDouble("last_close")
+        require(price.isFinite() && price > 0)
+        val result = JSONObject().put("source_route",route).put("market",market).put("symbol",symbol)
+            .put("as_of",at.toString()).put("status","historical_research_only")
+            .put("live_feed_verified",false).put("orders_enabled",false)
+        val clean = JSONObject()
+        for (key in listOf("last_close","sma20","sma50","rsi14_simple","return_volatility20_per_bar")) {
+            val v = metrics.optDouble(key)
+            if (v.isFinite()) clean.put(key,v)
+        }
+        result.put("metrics",clean)
+        if (route != "optional_backend_unverified") {
+            report.optJSONObject("forecast_benchmark")?.let { benchmark ->
+                if (benchmark.optString("status") == "retrospective_baseline_not_ai") {
+                    val values = JSONObject().put("status","retrospective_baseline_not_ai")
+                    for (key in listOf("samples","mae","persistence_mae","direction_accuracy")) {
+                        val v = benchmark.optDouble(key)
+                        if (v.isFinite()) values.put(key,v)
+                    }
+                    result.put("forecast_benchmark",values)
+                }
+            }
+        }
+        result
+    } catch (_: Exception) { null }
     suspend fun quote(c: Context, market: String, symbol: String): Boolean {
         if (!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID) || !QuantJournal.validSymbol(symbol)) return false
         return try {
