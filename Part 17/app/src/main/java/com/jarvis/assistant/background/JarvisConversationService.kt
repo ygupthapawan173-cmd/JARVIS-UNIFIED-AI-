@@ -2503,6 +2503,12 @@ class JarvisConversationService : Service() {
                     }
 
 
+                    "qox_open_terminal" -> {
+                        val opened = !isAutonomousTaskRunning &&
+                            com.jarvis.assistant.pro.QuantOpenIntent.openFromSpeech(applicationContext,currentTurnUserText.toString())
+                        result.put("success",opened)
+                        result.put("message",if(opened) "Sovereign Terminal opened." else "Explicit foreground voice request required; say Open Trading Terminal.")
+                    }
                     else -> {
                         val handledByFeatures = com.jarvis.assistant.automation.features.FeatureTools.execute(
                             applicationContext, name, args, result

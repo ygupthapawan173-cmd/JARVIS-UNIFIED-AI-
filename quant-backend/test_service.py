@@ -1,7 +1,8 @@
 import unittest
 import tempfile
 from pathlib import Path
-from report_service import handler, report_for
+from report_service import handler, report_for, quote_for
+import json
 from test_quant import ResearchTest
 
 class ReportServiceTest(unittest.TestCase):
@@ -21,4 +22,17 @@ class ReportServiceTest(unittest.TestCase):
             with self.assertRaises(ValueError): report_for(root,"invalid","ABC")
         finally:
             fixture.doCleanups()
+    def test_quote(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            (root/"quotes"/"NSE").mkdir(parents=True)
+            path=root/"quotes"/"NSE"/"ABC.json"
+            data={"market":"NSE","symbol":"ABC","currency":"INR","price":100,"as_of":"2025-01-01T00:00:00Z","source":"authorized fixture","delayed":True}
+            path.write_text(json.dumps(data))
+            quote=quote_for(root,"NSE","ABC")
+            self.assertTrue(quote["delayed"])
+            self.assertEqual(quote["price"],100)
+            data["symbol"]="OTHER"
+            path.write_text(json.dumps(data))
+            with self.assertRaises(ValueError): quote_for(root,"NSE","ABC")
 if __name__ == "__main__": unittest.main()

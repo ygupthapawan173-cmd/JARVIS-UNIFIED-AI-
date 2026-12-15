@@ -30,6 +30,24 @@ object QuantJournal {
         prefs(context).edit().putString("records", out.toString()).apply()
     }
 
+    /** Accept only timestamped source snapshots, never model-supplied numbers. */
+    @Synchronized
+    fun acceptQuote(context: Context, market: String, asset: String, price: Double, timestamp: Long,
+                    source: String, currency: String, change: Double, delayed: Boolean): Boolean {
+        if (!QuantProAccess.allowsPlugin(context,QuantProAccess.PLUGIN_ID) || market !in setOf("NSE","BSE","CRYPTO") ||
+            !validSymbol(asset) || !positive(price) || timestamp <= 0L || timestamp > System.currentTimeMillis() ||
+            source.isBlank() || (market != "CRYPTO" && currency != "INR")) return false
+        val old = snapshot(context)
+        val key = "$market:$asset"
+        val previous = (0 until old.length()).mapNotNull { old.optJSONObject(it) }.firstOrNull { it.optString("key") == key }
+        if (timestamp <= (previous?.optLong("quoteAt") ?: 0L)) return false
+        val row = JSONObject().put("market",market).put("symbol",asset).put("price",price).put("quoteAt",timestamp)
+            .put("source",source.take(120)).put("currency",currency.take(12)).put("delayed",delayed)
+            .put("change",if(change.isFinite()) change else JSONObject.NULL)
+        upsert(context,key,row)
+        return true
+    }
+
     /** Called only for successful first-party GET responses, never model-invented quotes. */
     @Synchronized
     fun capture(context: Context, name: String, url: String, args: JSONObject, body: String) {
@@ -44,12 +62,9 @@ object QuantJournal {
                 if (uri.path != "/api/v3/ticker/24hr") return
                 val data = JSONObject(body)
                 if (data.optString("symbol") != pair || !positive(data.optDouble("lastPrice"))) return
-                val timestamp = data.optLong("closeTime")
-                if (timestamp <= 0L || timestamp > System.currentTimeMillis() + 60_000L) return
-                row.put("price", data.getDouble("lastPrice")).put("quoteAt", timestamp)
-                val change = data.optDouble("priceChangePercent")
-                if (change.isFinite()) row.put("change", change)
-                row.put("source", "Binance public spot 24h")
+                acceptQuote(context,"CRYPTO",pair,data.optDouble("lastPrice"),data.optLong("closeTime"),
+                    "Binance public spot 24h","",data.optDouble("priceChangePercent"),false)
+                return
             }
             "qox_crypto_candles" -> {
                 if (uri.path != "/api/v3/klines") return

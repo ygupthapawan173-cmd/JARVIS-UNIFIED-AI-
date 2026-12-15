@@ -20,7 +20,9 @@ import com.jarvis.assistant.pro.QuantPaperMath
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import com.jarvis.assistant.pro.PluginManager
+import com.jarvis.assistant.pro.QuantBackendClient
+import com.jarvis.assistant.pro.QuantMonitor
+import com.jarvis.assistant.pro.QuantAlertJob
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -42,10 +44,12 @@ class QuantTerminalActivity : AppCompatActivity() {
     private val green = Color.rgb(103, 213, 172)
     private val red = Color.rgb(232, 124, 140)
     private lateinit var body: LinearLayout
-    private var refreshing = false
+    private var refreshJob: Job? = null
     private var monitorJob: Job? = null
+    private var healthJob: Job? = null
+    private var backendState = "Backend not checked"
+    private lateinit var backgroundControl: TextView
     private lateinit var monitorControl: TextView
-    private val observedStates = mutableMapOf<String, String>()
     private var alertSummary = "No new observed threshold changes."
     private val reportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && QuantProAccess.allowsPlugin(this, QuantProAccess.PLUGIN_ID)) lifecycleScope.launch {
@@ -69,70 +73,78 @@ class QuantTerminalActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshQuotes(notify: Boolean = true) {
-        if (refreshing || !QuantProAccess.allowsPlugin(this, QuantProAccess.PLUGIN_ID)) return
-        refreshing = true
-        lifecycleScope.launch {
-            var success = 0
-            try {
-                val rows = QuantJournal.snapshot(this@QuantTerminalActivity)
-                val assets = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
-                    .filter { it.optString("market") == "CRYPTO" && Regex("[A-Z0-9]{1,24}").matches(it.optString("symbol")) }.take(5)
-                for (row in assets) {
-                    if (!QuantProAccess.allowsPlugin(this@QuantTerminalActivity, QuantProAccess.PLUGIN_ID)) break
-                    val result = JSONObject()
-                    PluginManager.execute(this@QuantTerminalActivity, "plugin_qox_crypto_24h", JSONObject().put("symbol",row.getString("symbol")),result)
-                    if (result.optBoolean("success")) success++
-                }
-                if (notify) android.widget.Toast.makeText(this@QuantTerminalActivity,"Quote requests succeeded: $success / ${assets.size}",android.widget.Toast.LENGTH_SHORT).show()
-                if (success > 0 && monitorJob?.isActive == true) updateThresholds()
-            } finally {
-                refreshing = false
-                if (!isFinishing) render()
-            }
-        }
-    }
-    private fun updateThresholds() {
-        val rows = QuantJournal.snapshot(this)
-        val now = System.currentTimeMillis()
-        val changes = mutableListOf<String>()
-        for (i in 0 until rows.length()) {
-            val row = rows.optJSONObject(i) ?: continue
-            val level = row.optJSONObject("levels") ?: continue
-            val at = row.optLong("quoteAt")
-            if (!QuantPaperMath.fresh(at,level.optLong("createdAt"),now)) continue
-            val state = QuantLevelState.status(level.optString("direction"),level.optDouble("entry"),
-                level.optDouble("target"),level.optDouble("stop"),row.optDouble("price"),at,now)
-            val key = row.optString("key") + ":" + level.optLong("createdAt")
-            val old = observedStates.put(key,state)
-            if (old != null && old != state && QuantPaperMath.thresholdState(state)) changes.add(row.optString("symbol") + " · " + state)
-        }
-        if (changes.isNotEmpty()) {
-            alertSummary = changes.take(3).joinToString("\n")
+    private suspend fun cycle(notify: Boolean) {
+        val result = QuantMonitor.cycle(this,10)
+        if (notify) android.widget.Toast.makeText(this,"Updated snapshots: ${result.updated}/${result.attempted}",android.widget.Toast.LENGTH_SHORT).show()
+        if (result.alerts.isNotEmpty()) {
+            alertSummary = result.alerts.take(3).joinToString("\n")
             android.widget.Toast.makeText(this,alertSummary,android.widget.Toast.LENGTH_LONG).show()
         }
+        if (!isFinishing) render()
     }
-
+    private fun refreshQuotes() {
+        if (refreshJob?.isActive == true || monitorJob?.isActive == true) return
+        refreshJob = lifecycleScope.launch { cycle(true) }
+    }
     private fun toggleMonitor() {
         if (monitorJob?.isActive == true) { stopMonitor(); render(); return }
         if (!QuantProAccess.allowsPlugin(this,QuantProAccess.PLUGIN_ID)) return
-        observedStates.clear()
+        refreshJob?.cancel()
         monitorControl.text = "Stop monitor"
         monitorJob = lifecycleScope.launch {
             while (isActive && QuantProAccess.allowsPlugin(this@QuantTerminalActivity,QuantProAccess.PLUGIN_ID)) {
-                refreshQuotes(false)
+                cycle(false)
                 delay(60_000L)
             }
         }
         render()
     }
     private fun stopMonitor() {
-        monitorJob?.cancel()
-        monitorJob = null
+        monitorJob?.cancel(); monitorJob = null
+        refreshJob?.cancel(); refreshJob = null
         if (::monitorControl.isInitialized) monitorControl.text = "Start monitor"
+    }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) toggleBackground()
+    }
+    private fun toggleBackground() {
+        val next = !QuantAlertJob.enabled(this)
+        if (next && android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        val ok = QuantAlertJob.setEnabled(this,next)
+        backgroundControl.text = if(QuantAlertJob.enabled(this)) "Disable background alerts" else "Enable background alerts"
+        android.widget.Toast.makeText(this,if(ok) (if(next) "Background snapshots enabled (OS scheduled, 15+ min)" else "Background alerts disabled") else "Notifications unavailable or scheduling failed",android.widget.Toast.LENGTH_SHORT).show()
+        render()
+    }
+    private fun checkBackend() {
+        healthJob?.cancel()
+        healthJob = lifecycleScope.launch {
+            val health = QuantBackendClient.health(this@QuantTerminalActivity)
+            val engines = health?.optJSONObject("engines")
+            val present = engines?.let { e -> e.keys().asSequence().count { e.optJSONObject(it)?.optBoolean("package_present") == true } } ?: 0
+            backendState = if(health == null) "Backend unavailable / not configured" else "Backend reachable · $present/8 packages reported installed · runtime not verified"
+            if (!isFinishing) render()
+        }
+    }
+    private fun configureBackend() {
+        val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18),dp(8),dp(18),dp(8)) }
+        val address = android.widget.EditText(this).apply { hint = "https://your-server.example"; setSingleLine(true); setText(QuantBackendClient.config(this@QuantTerminalActivity)?.url?.toString().orEmpty()) }
+        val token = android.widget.EditText(this).apply { hint = "Private report service token (not broker key)"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine(true) }
+        fields.addView(address); fields.addView(token)
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Read-only research backend").setView(fields)
+            .setPositiveButton("Save") { _,_ ->
+                val ok = QuantBackendClient.save(this,address.text.toString(),token.text.toString())
+                android.widget.Toast.makeText(this,if(ok) "Backend saved; checking" else "Invalid HTTPS origin or token",android.widget.Toast.LENGTH_SHORT).show()
+                if(ok) checkBackend()
+            }.setNeutralButton("Disconnect") { _,_ -> QuantBackendClient.clear(this); checkBackend() }
+            .setNegativeButton("Cancel",null).show()
     }
     override fun onStop() {
         stopMonitor()
+        healthJob?.cancel()
         super.onStop()
     }
 
@@ -173,6 +185,9 @@ class QuantTerminalActivity : AppCompatActivity() {
         root.addView(controls)
         monitorControl = label("Start monitor", 14f, cyan, true).apply { setOnClickListener { toggleMonitor() } }
         root.addView(monitorControl)
+        backgroundControl = label(if(QuantAlertJob.enabled(this)) "Disable background alerts" else "Enable background alerts",14f,cyan,true).apply { setOnClickListener { toggleBackground() } }
+        root.addView(backgroundControl)
+        root.addView(label("Backend settings / health",14f,cyan).apply { setOnClickListener { configureBackend() } })
         val scroll = ScrollView(this).apply { isFillViewport = true }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(14), 0, dp(16)) }
         scroll.addView(body)
@@ -182,7 +197,7 @@ class QuantTerminalActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!QuantProAccess.allowsPlugin(this, QuantProAccess.PLUGIN_ID)) { finish(); return }
-        if (::body.isInitialized) render()
+        if (::body.isInitialized) { render(); checkBackend() }
     }
     private fun render() {
         if (!QuantProAccess.allowsPlugin(this, QuantProAccess.PLUGIN_ID)) { finish(); return }
@@ -192,9 +207,11 @@ class QuantTerminalActivity : AppCompatActivity() {
             addView(label("MARKET RADAR", 12f, cyan, true))
             addView(label("${rows.length()}  tracked assets", 25f, white, true))
             addView(label("Public data snapshots • Local research journal", 12f, muted))
-            addView(label("Advanced engines: 0 / 8 connected", 12f, muted))
+            addView(label(backendState,12f,muted))
+            addView(label("Advanced engine runtime verification pending",12f,muted))
+            addView(label(if(QuantAlertJob.enabled(this)) "Background snapshots enabled · OS scheduled, 15+ min" else "Background alerts off",11f,muted))
             addView(label("Manual trading only · No broker access", 12f, cyan))
-            addView(label(if (monitorJob?.isActive == true) "MONITOR ON · Foreground, 60s snapshots, up to 5 crypto assets" else "MONITOR OFF · Opt in on this screen",11f,muted))
+            addView(label(if (monitorJob?.isActive == true) "MONITOR ON · 60s between cycles, 10 rotating assets" else "MONITOR OFF · Opt in on this screen",11f,muted))
             addView(label(alertSummary,11f,cyan))
             addView(RadarView(), LinearLayout.LayoutParams(-1,dp(120)))
         })
@@ -212,7 +229,8 @@ class QuantTerminalActivity : AppCompatActivity() {
                     val change = row.optDouble("change")
                     if (change.isFinite()) addView(label(String.format(Locale.US, "%+.2f%%  /  24h", change), 14f, if (change >= 0) green else red))
                     val at = row.optLong("quoteAt")
-                    addView(label("Snapshot: " + date(at) + " · " + row.optString("source"), 11f, muted))
+                    addView(label("Snapshot: " + date(at) + " · " + row.optString("source") + " " + row.optString("currency"), 11f, muted))
+                    if (row.optBoolean("delayed",true)) addView(label("DELAYED / UNKNOWN LIVE STATUS",11f,cyan))
                     addView(label(if (System.currentTimeMillis()-at > 120_000L) "STALE SNAPSHOT · Refresh via voice" else "Recent snapshot · Not a streaming quote", 11f, cyan))
                 } else addView(label("No verified quote stored", 13f, muted))
                 val candles = row.optJSONArray("candles")
@@ -225,11 +243,11 @@ class QuantTerminalActivity : AppCompatActivity() {
                     addView(label("HYPOTHETICAL LEVEL TRACKER", 11f, cyan, true))
                     addView(label("${levels.optString("direction")}   E: $e   T: $t   SL: $stop", 13f, white))
                     val quoteAt = row.optLong("quoteAt")
-                    val observed = if (quoteAt >= levels.optLong("createdAt"))
+                    val observed = if (!row.optBoolean("delayed",true) && quoteAt >= levels.optLong("createdAt"))
                         QuantLevelState.status(levels.optString("direction"),e,t,stop,row.optDouble("price"),quoteAt,System.currentTimeMillis())
                         else "AWAITING NEW QUOTE"
                     addView(label(observed + " · Snapshot only, no fills", 11f, muted))
-                    if (QuantPaperMath.fresh(quoteAt,levels.optLong("createdAt"),System.currentTimeMillis())) {
+                    if (!row.optBoolean("delayed",true) && QuantPaperMath.fresh(quoteAt,levels.optLong("createdAt"),System.currentTimeMillis())) {
                         QuantPaperMath.percent(levels.optString("direction"),e,row.optDouble("price"))?.let { value ->
                             addView(label(String.format(Locale.US,"Reference P/L %+.2f%% · hypothetical, before costs",value),13f,if(value>=0) green else red))
                         }
@@ -281,7 +299,7 @@ class QuantTerminalActivity : AppCompatActivity() {
             }
             paint.style = Paint.Style.FILL; paint.color = cyan
             paint.textAlign = Paint.Align.CENTER; paint.textSize = dp(13).toFloat()
-            canvas.drawText("0 / 8",cx,cy+dp(4),paint)
+            canvas.drawText("QOX",cx,cy+dp(4),paint)
         }
     }
     private inner class CandleView(private val data: JSONArray) : View(this@QuantTerminalActivity) {

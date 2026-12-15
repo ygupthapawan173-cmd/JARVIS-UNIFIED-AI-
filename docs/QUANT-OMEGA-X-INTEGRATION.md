@@ -41,3 +41,6 @@ Offline Python research core and optional Qlib data/Chronos forecast adapters ar
 
 ## v8.0.74 increment
 Optional foreground 60-second snapshot monitoring for up to five crypto assets, stops when terminal leaves foreground. Threshold change messages appear in app, not guaranteed market crossing or fills. Hypothetical reference P/L before costs uses only fresh snapshots after tracking began. Radar is explicitly 0/8 connected. Local authenticated historical report server source is available; not deployed, no remote Android binding. No full portfolio, live NSE/BSE access, continuous background alerts, engine consensus, upstream runtime validation or physical-device certification. No broker trading keys/orders.
+
+## v8.0.75 connectivity increment
+User-configured encrypted HTTPS origin/service token, historical report tool, health inventory, licensed NSE/BSE snapshot file contract, rotating watchlist with cancellable requests, explicit speech intent gate, and opt-in periodic Android job with deduplicated snapshot notifications. Remote deployment, licensed feed provisioning, eight upstream runtimes and calibration remain outstanding; package presence and imported reports are not execution. OS scheduling is not real time. Actual end-to-end network and device testing required.
