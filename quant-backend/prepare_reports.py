@@ -14,7 +14,7 @@ from report_service import SYMBOL
 def write_report(root, market, symbol, engine, output, version, source, summary):
     if market not in MARKETS or not SYMBOL.fullmatch(symbol) or symbol in {".",".."}:
         raise ValueError("invalid instrument")
-    if engine not in {"chronos","qlib","nautilustrader"}:
+    if engine not in {"chronos","qlib","nautilustrader","finrl"}:
         raise ValueError("unsupported native adapter")
     root=Path(root).resolve(strict=True)
     dest=(root/"reports"/engine/market/(symbol+".json")).resolve()

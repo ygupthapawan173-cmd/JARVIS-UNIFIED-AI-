@@ -11,5 +11,5 @@ class PreparedReportTest(unittest.TestCase):
             data=read_report(path,"chronos","CRYPTO","BTCUSDT","2025-02-01T00:00:00Z")
             self.assertEqual(data["status"],"imported_unverified")
             with self.assertRaises(ValueError): write_report(d,"CRYPTO","../BTC","chronos",{},"x","x","x")
-            with self.assertRaises(ValueError): write_report(d,"CRYPTO","BTCUSDT","finrl",{},"x","x","x")
+            with self.assertRaises(ValueError): write_report(d,"CRYPTO","BTCUSDT","unknown",{},"x","x","x")
 if __name__=="__main__": unittest.main()

@@ -1,0 +1,78 @@
+"""Optional FinRL historical environment diagnostic, with no broker or live execution.
+Fixed prior-bar SMA policy; not a trained reinforcement-learning agent.
+"""
+import argparse
+import importlib.metadata
+import math
+import statistics
+from pathlib import Path
+from quant_core import MARKETS, load_bars
+from prepare_reports import write_report
+from report_service import SYMBOL
+
+def policy(closes, index, held):
+    """Only earlier completed bars inform a simulated action at the current close."""
+    if index < 50: return 0
+    history=closes[index-50:index]
+    rising=statistics.mean(history[-20:])>statistics.mean(history)
+    return 1 if rising and held<1 else -1 if not rising and held>=1 else 0
+
+def metrics(values):
+    if len(values)<2 or any(not math.isfinite(v) or v<=0 for v in values):
+        raise ValueError("invalid simulated equity history")
+    peak=values[0]
+    drawdown=0.0
+    for v in values:
+        peak=max(peak,v)
+        drawdown=max(drawdown,1-v/peak)
+    return {"paper_return":values[-1]/values[0]-1,"max_drawdown":drawdown,"observations":len(values)}
+
+def native_replay(rows,symbol,fee_bps=10):
+    if not 60<=len(rows)<=100000 or not math.isfinite(fee_bps) or not 0<=fee_bps<=1000:
+        raise ValueError("invalid simulation inputs")
+    import numpy as np
+    import pandas as pd
+    from finrl.meta.env_stock_trading.env_stocktrading import StockTradingEnv
+    closes=[r[4] for r in rows]
+    frame=pd.DataFrame({"date":[r[0].isoformat() for r in rows],"tic":symbol,"close":closes})
+    initial=max(10000,math.ceil(max(closes)*2)) # simulation normalization, not a recommended capital amount
+    cost=fee_bps/10000
+    env=StockTradingEnv(df=frame,stock_dim=1,hmax=1,initial_amount=initial,
+        num_stock_shares=[0],buy_cost_pct=[cost],sell_cost_pct=[cost],
+        reward_scaling=1e-4,state_space=3,action_space=1,tech_indicator_list=[],
+        make_plots=False,print_verbosity=1000000)
+    try:
+        env.reset()
+        for i in range(len(rows)-1):
+            if env.day!=i: raise RuntimeError("unexpected FinRL day")
+            action=policy(closes,i,float(env.state[2]))
+            _,_,done,truncated,_=env.step(np.asarray([action],dtype=np.float32))
+            if done or truncated: raise RuntimeError("early termination")
+        values=[float(v) for v in env.asset_memory]
+        if len(values)!=len(rows): raise RuntimeError("equity history mismatch")
+        result=metrics(values)
+        return {"as_of":rows[-1][0].isoformat(),"status":"native_historical_environment",
+                "metrics":result,"simulated_trade_events":int(env.trades),
+                "cost_bps_each_side":fee_bps,"policy":"fixed_prior_bar_SMA",
+                "trained_agent":False,"live_orders":0,
+                "limitations":"One share maximum; historical close execution approximation; final mark-to-market, not liquidation; no spread/slippage or calibrated predictive model."}
+    finally:
+        env.close()
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--data",required=True)
+    p.add_argument("--market",choices=sorted(MARKETS),required=True)
+    p.add_argument("--symbol",required=True)
+    p.add_argument("--fee-bps",type=float,default=10)
+    a=p.parse_args()
+    if not SYMBOL.fullmatch(a.symbol) or a.symbol in {".",".."}: p.error("invalid symbol")
+    root=Path(a.data).resolve(strict=True)
+    path=(root/a.market/(a.symbol+".csv")).resolve(strict=True)
+    if not path.is_relative_to(root) or path.stat().st_size>20_000_000: p.error("invalid dataset")
+    result=native_replay(load_bars(path),a.symbol,a.fee_bps)
+    m=result["metrics"]
+    summary=f"Fixed prior-bar policy in historical FinRL environment: {m['observations']} equity observations; simulated mark-to-market return={m['paper_return']:.6g}, drawdown={m['max_drawdown']:.6g}. Not a trained RL agent or live result."
+    print(write_report(root,a.market,a.symbol,"finrl",result,importlib.metadata.version("finrl"),"Local FinRL StockTradingEnv; historical CSV",summary))
+
+if __name__=="__main__": main()

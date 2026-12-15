@@ -56,3 +56,6 @@ One-shot Binance public closed OHLCV importer and optional native Cryptofeed pub
 
 ## NautilusTrader increment
 Optional native historical observation adapter (ETHUSDT only), chronological next-close scoring, report publication and deterministic fixture tests. No simulated fills or live order path. Four adapter sources now exist (Qlib, Chronos, Cryptofeed, NautilusTrader); their external runtime verification is pending, as are RD-Agent, TradingAgents, FinRL and OpenAlgo native integrations. No Android change.
+
+## FinRL increment
+Optional native historical StockTradingEnv adapter with fixed prior-bar policy and simulated equity metrics, report publication and fixture tests. No trained RL model or live execution. Five native adapter sources now exist; actual runtime execution remains unverified. RD-Agent, TradingAgents and OpenAlgo native integration, deployment, licensed stock data and device tests remain open. No APK change.
