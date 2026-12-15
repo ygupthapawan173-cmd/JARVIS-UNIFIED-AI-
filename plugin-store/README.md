@@ -23,4 +23,6 @@ This catalog is a snapshot; the live GitHub tree and Plugin Store UI are authori
 
 - `jarvis_quant_omega_x.jva` — JARVIS QUANT OMEGA X Pro Starter v0.7 (skills): Jarvis Pro persona only on Android v8.0.70 or newer; read-only crypto and stock research. Full backend not connected. No trading orders or keys.
 
+- `universal_intelligence_keyless.jva` — Universal Intelligence KEYLESS ENGINE v1.0-preview (tools): 20 configured read-only public-data tools, no new keys. Prompt-level research routing; no new native engine. Schema and template validation only; live provider and on-device testing pending.
+
 New native Android features require the reviewed candidate and signed APK update workflow. Plugin installation alone does not change native code.
