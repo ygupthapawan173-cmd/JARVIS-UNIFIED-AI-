@@ -80,12 +80,24 @@ object QuantBackendClient {
                 .addQueryParameter("symbol",symbol).addQueryParameter("interval","1h")
                 .addQueryParameter("limit","300").build()
             val raw = requestText(Request.Builder().url(url).get().build(), 256_000L)
+            val capturedAt = System.currentTimeMillis()
             val report = withContext(Dispatchers.Default) {
-                QuantNativeCore.report(symbol,QuantNativeCore.parse(raw,"1h",System.currentTimeMillis()),"1h")
+                QuantNativeCore.report(symbol,QuantNativeCore.parse(raw,"1h",capturedAt),"1h")
             }
-            QuantJournal.acceptNativeReport(c,report)
+            val saved = QuantJournal.acceptNativeReport(c,report)
+            if (saved) withContext(Dispatchers.IO) { QuantJournal.cacheHistory(c,symbol,raw,capturedAt) }
+            saved
         } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
     }
+    private suspend fun cachedAnalysis(c: Context, symbol: String): Boolean = try {
+        val cached = withContext(Dispatchers.IO) { QuantJournal.cachedHistory(c,symbol) }
+        if (cached == null) false else {
+            val report = withContext(Dispatchers.Default) {
+                QuantNativeCore.report(symbol,QuantNativeCore.parse(cached.first,"1h",cached.second),"1h")
+            }
+            QuantJournal.acceptNativeReport(c,report,cached=true)
+        }
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
     private suspend fun backend(c: Context, route: String, market: String? = null, symbol: String? = null): JSONObject? {
         if (!QuantProAccess.allowsPlugin(c, QuantProAccess.PLUGIN_ID)) return null
         val cfg = config(c) ?: return null
@@ -103,9 +115,10 @@ object QuantBackendClient {
         if (market !in setOf("NSE","BSE","CRYPTO") || !QuantJournal.validSymbol(symbol)) return false
         if (!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID)) return false
         if (market == "CRYPTO" && nativeAnalysis(c,symbol)) return true
-        val report = backend(c,"analyze",market,symbol) ?: return false
-        if (report.optString("market") != market || report.optString("symbol") != symbol) return false
-        return QuantJournal.importReport(c,report.toString())
+        val report = backend(c,"analyze",market,symbol)
+        if (report != null && report.optString("market") == market && report.optString("symbol") == symbol &&
+            QuantJournal.importReport(c,report.toString())) return true
+        return market == "CRYPTO" && cachedAnalysis(c,symbol)
     }
     suspend fun quote(c: Context, market: String, symbol: String): Boolean {
         if (!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID) || !QuantJournal.validSymbol(symbol)) return false
