@@ -53,3 +53,6 @@ Add local Docker/Compose packaging and explicit native Qlib/Chronos report preco
 
 ## Public market history increment
 One-shot Binance public closed OHLCV importer and optional native Cryptofeed public candle capture source with fixture tests. No trading keys. Cryptofeed adapter is not yet runtime-verified; authorized NSE/BSE feeds and five remaining report-only engine integrations remain open. No Android source change.
+
+## NautilusTrader increment
+Optional native historical observation adapter (ETHUSDT only), chronological next-close scoring, report publication and deterministic fixture tests. No simulated fills or live order path. Four adapter sources now exist (Qlib, Chronos, Cryptofeed, NautilusTrader); their external runtime verification is pending, as are RD-Agent, TradingAgents, FinRL and OpenAlgo native integrations. No Android change.
