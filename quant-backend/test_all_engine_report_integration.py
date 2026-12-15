@@ -57,6 +57,28 @@ class AllEngineReportIntegrationTest(unittest.TestCase):
         self.assertEqual([r["engine"] for r in result["evidence"]], ["qlib"])
         self.assertFalse(result["orders_enabled"])
 
+    def test_corrupt_optional_reports_do_not_break_analysis(self):
+        self.evidence("qlib")
+        self.evidence("chronos", as_of=123)
+        self.evidence("finrl")
+        path = self.root / "reports" / "finrl" / "NSE" / "FIXTURE.json"
+        path.write_text("[]", encoding="utf-8")
+        result = report_for(self.root, "NSE", "FIXTURE")
+        self.assertEqual([r["engine"] for r in result["evidence"]], ["qlib"])
+
+    def test_malformed_quote_types_are_rejected(self):
+        path = self.root / "quotes" / "NSE" / "FIXTURE.json"
+        path.parent.mkdir(parents=True)
+        base = {"market": "NSE", "symbol": "FIXTURE", "currency": "INR",
+                "price": 100, "as_of": self.cutoff, "source": "synthetic fixture",
+                "delayed": True}
+        for invalid in ([], None, dict(base, price=True), dict(base, price="100"),
+                        dict(base, as_of=123)):
+            with self.subTest(invalid=invalid):
+                path.write_text(json.dumps(invalid), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    quote_for(self.root, "NSE", "FIXTURE")
+
     def test_delayed_quote_preserves_provenance(self):
         path = self.root / "quotes" / "NSE" / "FIXTURE.json"
         path.parent.mkdir(parents=True)
