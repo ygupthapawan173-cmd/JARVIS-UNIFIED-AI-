@@ -38,6 +38,14 @@ class QuantRealMarketHistoryTest {
             assertEquals((bars.size-60)/6,evaluation.getInt("windows"))
             assertFalse(evaluation.getBoolean("prospective_accuracy_verified"))
             assertFalse(report.getBoolean("orders_enabled"))
+            val gate=forecast.getJSONObject("quality_gate")
+            assertFalse(gate.getBoolean("prospective_accuracy_verified"))
+            if(gate.getString("status")=="persistence_no_validated_edge") {
+                assertEquals(bars.last().close,gate.getDouble("selected_estimate"),1e-9)
+            } else {
+                assertTrue(gate.getDouble("relative_skill")>=QuantForecastGate.MIN_RELATIVE_SKILL)
+                assertEquals(forecast.getDouble("next_bar_estimate"),gate.getDouble("selected_estimate"),1e-9)
+            }
             val mae=forecast.getDouble("mae")
             val persistence=forecast.getDouble("persistence_mae")
             reports.put(JSONObject().put("symbol",symbol).put("closed_bars",bars.size)

@@ -6,6 +6,8 @@ on:
       - '.github/workflows/quant-real-market-history.yml'
       - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantNativeCore.kt'
       - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantSignalResearch.kt'
+      - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantForecastGate.kt'
+      - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantSignalJson.kt'
       - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantScenarioEvaluation.kt'
       - 'Part 17/app/src/test/java/com/jarvis/assistant/pro/QuantRealMarketHistoryTest.kt'
   workflow_dispatch:

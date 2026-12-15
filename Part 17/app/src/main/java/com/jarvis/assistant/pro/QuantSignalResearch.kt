@@ -10,7 +10,8 @@ internal object QuantSignalResearch {
                         val entryHigh: Double? = null, val stop: Double? = null, val targets: List<Double> = emptyList())
     data class Forecast(val nextEstimate: Double, val intervalLow: Double, val intervalHigh: Double,
                         val samples: Int, val mae: Double, val persistenceMae: Double, val directionAccuracy: Double,
-                        val inferenceBackend: String = "kotlin_ridge")
+                        val inferenceBackend: String = "kotlin_ridge",
+                        val referenceClose: Double = nextEstimate)
     fun validate(bars: List<Bar>) {
         require(bars.size in 60..300)
         require(bars.zipWithNext().all { (a,b) -> a.at < b.at })
@@ -77,6 +78,6 @@ internal object QuantSignalResearch {
         val lo=maxOf(next*.000001,next+sorted[2]); val hi=maxOf(lo,next+sorted[21])
         require(listOf(next,lo,hi,base).all{it.isFinite()})
         return Forecast(next,lo,hi,24,errors.map(::abs).average(),base/24,correct/24.0,
-            if(verified) "onnx_cpu_ridge_parity_checked" else "kotlin_ridge")
+            if(verified) "onnx_cpu_ridge_parity_checked" else "kotlin_ridge",closes.last())
     }
 }

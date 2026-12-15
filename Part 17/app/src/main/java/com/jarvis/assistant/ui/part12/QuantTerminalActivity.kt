@@ -409,6 +409,12 @@ class QuantTerminalActivity : AppCompatActivity() {
                         addView(label("Inference: " + forecast.optString("inference_backend","kotlin_ridge"),11f,muted))
                         for (key in listOf("next_bar_estimate","empirical_residual_low","empirical_residual_high","mae","persistence_mae"))
                             addView(label(key + ": " + String.format(Locale.US,"%.6f",forecast.optDouble(key)),12f,white))
+                        forecast.optJSONObject("quality_gate")?.let { gate ->
+                            addView(label(if(gate.optString("status")=="model_research_only") "MODEL RESEARCH ONLY · NOT VALIDATED"
+                                else "NO VALIDATED MODEL EDGE · PERSISTENCE BASELINE",11f,cyan,true))
+                            addView(label("Selected reference estimate: " + String.format(Locale.US,"%.6f",gate.optDouble("selected_estimate")),12f,white))
+                            if(!gate.isNull("relative_skill")) addView(label(String.format(Locale.US,"Historical relative skill: %+.2f%%",100*gate.optDouble("relative_skill")),12f,muted))
+                        }
                     }
                     report.optJSONObject("forecastBenchmark")?.let { benchmark ->
                         addView(label("HISTORICAL FORECAST BASELINE · NOT AI OR LIVE ACCURACY",11f,cyan,true))
