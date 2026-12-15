@@ -92,3 +92,6 @@ An independent CI job retrieves actual BTCUSDT, ETHUSDT and SOLUSDT public 1h sp
 
 ## Android native runtime smoke
 Added a separate API 34 x86_64 emulator workflow that requires actual JNI ONNX scores for 20 deterministic inputs, full report parity with Kotlin reference and safe invalid-input/fallback behavior. All three instrumented tests must execute and pass; desktop graph tests alone are insufficient. No new app runtime capability or version bump. Physical Android 16 ARM64 performance, mic/voice behavior, authorized live data and future prediction accuracy remain separate verification requirements.
+
+## Emulator recovery and direct provider research
+The first native Android CI run failed before instrumentation because KVM was inaccessible. The workflow now selects hardware acceleration only when the device is accessible, otherwise attempts software emulation with a bounded extended boot timeout. Native assertions remain mandatory; emulator boot and runtime still require CI confirmation. Terminal now offers explicit NSE/BSE/NFT analysis using the same evidence route as voice, showing direct daily/snapshot results separately from imported/backend fallbacks or unavailable data. No API activation, live stock entitlement or physical tests are implied. Version unchanged until final release verification.
