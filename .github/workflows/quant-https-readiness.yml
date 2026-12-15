@@ -1,0 +1,124 @@
+name: Quant HTTPS deployment readiness
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-https-readiness.yml'
+      - 'quant-backend/compose.yaml'
+      - 'quant-backend/Dockerfile'
+      - 'quant-backend/report_service.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-https:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      QUANT_REPORT_TOKEN: ci-only-synthetic-report-token
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare isolated synthetic dataset and test certificate
+        run: |
+          mkdir -p "$RUNNER_TEMP/quant-https/data/NSE" "$RUNNER_TEMP/quant-https/data/quotes/NSE" "$RUNNER_TEMP/quant-https/tls"
+          python - <<'PY'
+          import csv,json,os
+          from datetime import datetime,timedelta,timezone
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"quant-https/data"
+          start=datetime(2025,1,1,tzinfo=timezone.utc)
+          with (root/"NSE/FIXTURE.csv").open("w",newline="") as f:
+              w=csv.writer(f)
+              w.writerow(["timestamp","open","high","low","close","volume"])
+              for i in range(80):
+                  p=100+i/2
+                  w.writerow([(start+timedelta(hours=i)).isoformat(),p,p+2,p-2,p+1,1000])
+          (root/"quotes/NSE/FIXTURE.json").write_text(json.dumps({
+              "market":"NSE","symbol":"FIXTURE","currency":"INR","price":140.5,
+              "as_of":start.isoformat(),"source":"synthetic CI fixture","delayed":True}))
+          PY
+          chmod -R a+rX "$RUNNER_TEMP/quant-https/data"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
+            -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
+            -keyout "$RUNNER_TEMP/quant-https/tls/key.pem" -out "$RUNNER_TEMP/quant-https/tls/cert.pem"
+          cat > "$RUNNER_TEMP/quant-https/default.conf" <<'NGINX'
+          server {
+            listen 127.0.0.1:18443 ssl;
+            server_name localhost;
+            ssl_certificate /tls/cert.pem;
+            ssl_certificate_key /tls/key.pem;
+            ssl_protocols TLSv1.2 TLSv1.3;
+            access_log off;
+            location / {
+              proxy_pass http://127.0.0.1:8765;
+              proxy_set_header Authorization $http_authorization;
+              proxy_connect_timeout 3s;
+              proxy_read_timeout 10s;
+            }
+          }
+          NGINX
+      - name: Start actual Compose service and loopback-only TLS proxy
+        working-directory: quant-backend
+        run: |
+          export QUANT_DATA_DIR="$RUNNER_TEMP/quant-https/data"
+          docker compose -p quant-https-ci up --build -d
+          docker run -d --name quant-https-proxy --network host \
+            -v "$RUNNER_TEMP/quant-https/default.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$RUNNER_TEMP/quant-https/tls:/tls:ro" nginx:1.28.0-alpine
+      - name: Verify authenticated HTTPS with certificate validation
+        run: |
+          python - <<'PY'
+          import json,os,ssl,time
+          from pathlib import Path
+          from urllib.request import Request,urlopen
+          from urllib.error import HTTPError,URLError
+          ca=Path(os.environ["RUNNER_TEMP"])/"quant-https/tls/cert.pem"
+          ctx=ssl.create_default_context(cafile=str(ca))
+          ctx.minimum_version=ssl.TLSVersion.TLSv1_2
+          token=os.environ["QUANT_REPORT_TOKEN"]
+          base="https://localhost:18443"
+          def get(path, auth=True):
+              headers={"Authorization":"Bearer "+token} if auth else {}
+              try:
+                  with urlopen(Request(base+path,headers=headers),context=ctx,timeout=3) as r:
+                      return r.status,json.load(r),r.headers.get("Cache-Control")
+              except HTTPError as e:
+                  return e.code,json.load(e),e.headers.get("Cache-Control")
+          for _ in range(30):
+              try:
+                  status,health,cache=get("/v1/health")
+                  if status==200: break
+              except (URLError,TimeoutError):
+                  pass
+              time.sleep(1)
+          else:
+              raise RuntimeError("HTTPS readiness failed")
+          assert health["orders_enabled"] is False and len(health["engines"])==8
+          assert cache=="no-store"
+          assert get("/v1/health",False)[0]==401
+          status,report,_=get("/v1/analyze?market=NSE&symbol=FIXTURE")
+          assert status==200 and report["metrics"]["last_close"]==140.5
+          assert report["orders_enabled"] is False
+          status,quote,_=get("/v1/quote?market=NSE&symbol=FIXTURE")
+          assert status==200 and quote["delayed"] is True
+          assert quote["orders_enabled"] is False
+          assert get("/v1/analyze?market=NSE&symbol=MISSING")[0]==422
+          assert get("/v1/orders")[0]==404
+          # Default trust store must not accept the private CI certificate.
+          try:
+              urlopen(Request(base+"/v1/health"),timeout=3).close()
+          except URLError as e:
+              assert isinstance(e.reason,ssl.SSLCertVerificationError)
+          else:
+              raise AssertionError("Untrusted test certificate unexpectedly accepted")
+          print("Compose + certificate-validated HTTPS + authenticated report endpoints passed.")
+          PY
+      - name: Clean up local test services
+        if: always()
+        working-directory: quant-backend
+        run: |
+          export QUANT_DATA_DIR="$RUNNER_TEMP/quant-https/data"
+          docker rm -f quant-https-proxy || true
+          docker compose -p quant-https-ci down || true
