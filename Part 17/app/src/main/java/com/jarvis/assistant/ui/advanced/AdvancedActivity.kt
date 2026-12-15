@@ -298,9 +298,75 @@ class AdvancedActivity : AppCompatActivity() {
                     .show()
             }
         })
+        panel.addView(android.widget.Button(this).apply {
+            text = "Run native routine"
+            minimumHeight = dp(48)
+            setOnClickListener { chooseNexusRoutine() }
+        })
         content.addView(panel, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(12) })
+    }
+
+    private fun chooseNexusRoutine() {
+        val actions = com.jarvis.assistant.nexus.NexusRoutinePolicy.Action.values()
+        val labels = arrayOf("Flashlight on", "Flashlight off", "Media volume up", "Media volume down")
+        val selected = BooleanArray(actions.size)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Choose native actions (in listed order)")
+            .setMultiChoiceItems(labels, selected) { _, index, checked -> selected[index] = checked }
+            .setPositiveButton("Run") { _, _ ->
+                val steps = actions.filterIndexed { index, _ -> selected[index] }
+                runNexusRoutine(steps)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun runNexusRoutine(steps: List<com.jarvis.assistant.nexus.NexusRoutinePolicy.Action>) {
+        val available = nexusMode() == com.jarvis.assistant.nexus.NexusPreviewPolicy.Mode.AVAILABLE
+        if (com.jarvis.assistant.nexus.NexusRoutinePolicy.validate(steps, true, available) !=
+            com.jarvis.assistant.nexus.NexusRoutinePolicy.Result.READY) {
+            toast("Select at least one action and check device availability.")
+            return
+        }
+        if (!nexusSession.startPreview(true, true)) {
+            toast("Stop the active NEXUS session first.")
+            return
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("NEXUS native routine")
+            .setMessage("Starting...")
+            .setNegativeButton("Stop") { _, _ -> nexusSession.stop() }
+            .create()
+        nexusDialog = dialog
+        dialog.setOnDismissListener {
+            nexusSession.stop()
+            nexusDialog = null
+        }
+        dialog.show()
+        lifecycleScope.launch {
+            val executor = com.jarvis.assistant.nexus.NexusNativeActions(this@AdvancedActivity)
+            var accepted = 0
+            for (step in steps) {
+                kotlinx.coroutines.delay(300L)
+                val ready = nexusMode() == com.jarvis.assistant.nexus.NexusPreviewPolicy.Mode.AVAILABLE
+                if (!dialog.isShowing || nexusSession.snapshot(ready).state !=
+                    com.jarvis.assistant.nexus.NexusSessionCore.State.ACTIVE) break
+                val result = executor.execute(step, userRequested = true, foreground = ready)
+                if (result != com.jarvis.assistant.nexus.NexusNativeActions.Outcome.REQUEST_ACCEPTED) {
+                    dialog.setMessage("Stopped at " + step.name + ": " + result.name)
+                    nexusSession.stop()
+                    return@launch
+                }
+                accepted++
+                dialog.setMessage("Requests accepted: " + accepted + "/" + steps.size +
+                    ". Hardware result not independently verified.")
+            }
+            nexusSession.stop()
+            if (dialog.isShowing) dialog.setMessage("Requests accepted: " + accepted + "/" +
+                steps.size + ". Hardware result not independently verified.")
+        }
     }
 
     private fun openNexusPreview() {
