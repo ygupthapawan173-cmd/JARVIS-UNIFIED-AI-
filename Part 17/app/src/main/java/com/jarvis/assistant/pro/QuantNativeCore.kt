@@ -33,6 +33,26 @@ internal object QuantNativeCore {
         return bars
     }
 
+    /** Retrospective one-step comparison; each estimate uses prior closes only. */
+    fun forecastBenchmark(closes: List<Double>): JSONObject {
+        require(closes.size in 60..300 && closes.all { it.isFinite() && it > 0 })
+        val first = closes.size - 24
+        var error = 0.0; var baselineError = 0.0; var correct = 0
+        for (i in first until closes.size) {
+            val prior = closes[i-1]
+            val drift = closes.subList(i-21,i).zipWithNext { a,b -> b/a-1 }.average()
+            val estimate = prior * (1 + drift.coerceIn(-0.05,0.05))
+            val actual = closes[i]
+            error += kotlin.math.abs(estimate-actual)
+            baselineError += kotlin.math.abs(prior-actual)
+            if (estimate.compareTo(prior) == actual.compareTo(prior)) correct++
+        }
+        return JSONObject().put("method","rolling_mean_return20")
+            .put("status","retrospective_baseline_not_ai")
+            .put("samples",24).put("mae",error/24).put("persistence_mae",baselineError/24)
+            .put("direction_accuracy",correct/24.0)
+    }
+
     fun report(symbol: String, bars: List<Bar>, interval: String): JSONObject {
         require(Regex("[A-Z0-9]{1,24}").matches(symbol))
         val step = requireNotNull(intervals[interval])
@@ -68,6 +88,7 @@ internal object QuantNativeCore {
             .put("evaluation_bars",bars.size-50).put("cost_bps_each_side",10)
         return JSONObject().put("schema",1).put("status","historical_research")
             .put("market","CRYPTO").put("symbol",symbol).put("metrics",metrics)
-            .put("paper_benchmark",benchmark).put("evidence",JSONArray()).put("orders_enabled",false)
+            .put("paper_benchmark",benchmark).put("forecast_benchmark",forecastBenchmark(c))
+            .put("evidence",JSONArray()).put("orders_enabled",false)
     }
 }
