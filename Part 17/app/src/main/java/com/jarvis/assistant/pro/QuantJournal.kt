@@ -122,7 +122,13 @@ object QuantJournal {
 
     /** Explicit local file import: display as unverified historical research, not live engine status. */
     @Synchronized
-    fun importReport(context: Context, text: String): Boolean {
+    fun importReport(context: Context, text: String): Boolean = storeReport(context, text, false)
+
+    @Synchronized
+    internal fun acceptNativeReport(context: Context, report: JSONObject): Boolean =
+        storeReport(context, report.toString(), true)
+
+    private fun storeReport(context: Context, text: String, native: Boolean): Boolean {
         if (!QuantProAccess.allowsPlugin(context, QuantProAccess.PLUGIN_ID) || text.length > 64_000) return false
         return try {
             val report = JSONObject(text)
@@ -134,7 +140,7 @@ object QuantJournal {
             val metrics = report.getJSONObject("metrics")
             val at = java.time.Instant.parse(metrics.getString("as_of")).toEpochMilli()
             if (at <= 0 || at > System.currentTimeMillis()) return false
-            val sanitized = JSONObject().put("asOf", at)
+            val sanitized = JSONObject().put("asOf", at).put("native", native)
             for (key in listOf("last_close", "sma20", "sma50", "rsi14_simple", "return_volatility20_per_bar")) {
                 val v = metrics.optDouble(key)
                 if (v.isFinite()) sanitized.put(key, v)
