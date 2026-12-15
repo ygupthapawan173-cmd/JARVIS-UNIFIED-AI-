@@ -28,6 +28,22 @@ class QuantNativeCoreTest {
         assertEquals(30,report.getJSONObject("paper_benchmark").getInt("evaluation_bars"))
         assertEquals(1,report.getJSONObject("paper_benchmark").getInt("trade_events"))
     }
+    @Test fun flatForecastBaseline() {
+        val result=QuantNativeCore.forecastBenchmark(List(80){100.0})
+        assertEquals(24,result.getInt("samples"))
+        assertEquals(0.0,result.getDouble("mae"),1e-9)
+        assertEquals(0.0,result.getDouble("persistence_mae"),1e-9)
+        assertEquals(1.0,result.getDouble("direction_accuracy"),1e-9)
+        assertEquals("retrospective_baseline_not_ai",result.getString("status"))
+    }
+    @Test fun forecastUsesPreviousBarsOnly() {
+        val closes=MutableList(80){100.0}
+        closes[79]=120.0
+        val result=QuantNativeCore.forecastBenchmark(closes)
+        assertEquals(20.0/24,result.getDouble("mae"),1e-9)
+        assertEquals(20.0/24,result.getDouble("persistence_mae"),1e-9)
+        assertEquals(23.0/24,result.getDouble("direction_accuracy"),1e-9)
+    }
     @Test fun excludesOpenCandle() {
         val bars=QuantNativeCore.parse(fixture().toString(),"1h",start+79*step+100)
         assertEquals(79,bars.size)
