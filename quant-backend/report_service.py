@@ -30,7 +30,9 @@ def report_for(root, market, symbol):
         candidate = (folder / "reports" / engine / market / (symbol + ".json")).resolve()
         if candidate.is_relative_to(folder) and candidate.is_file():
             try: evidence.append(read_report(candidate,engine,market,symbol,rows[-1][0].isoformat()))
-            except (OSError, ValueError, KeyError, TypeError): pass
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
+                # A corrupt optional report must not suppress valid research data.
+                continue
     return {"schema":1,"status":"historical_research","market":market,"symbol":symbol,
             "metrics":indicators(rows),"paper_benchmark":replay(rows),
             "engines":inventory(),"evidence":evidence,"orders_enabled":False}
@@ -44,8 +46,12 @@ def quote_for(root, market, symbol):
     if not path.is_relative_to(folder) or not path.is_file() or path.stat().st_size>16000:
         raise ValueError("invalid quote")
     obj=json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(obj, dict):
+        raise ValueError("quote must be a JSON object")
     if obj.get("market")!=market or obj.get("symbol")!=symbol or obj.get("currency")!="INR" or type(obj.get("delayed")) is not bool:
         raise ValueError("invalid quote metadata")
+    if type(obj.get("price")) not in (int, float) or not isinstance(obj.get("as_of"), str):
+        raise ValueError("invalid quote field types")
     price=float(obj["price"])
     at=utc(obj["as_of"])
     source=obj.get("source")
@@ -82,7 +88,9 @@ def handler(root, token):
                 if set(params)!={"market","symbol"} or any(len(v)!=1 for v in params.values()):
                     raise ValueError("invalid parameters")
                 data = (quote_for if target.path == "/v1/quote" else report_for)(root,params["market"][0],params["symbol"][0])
-            except (OSError, ValueError, KeyError, TypeError):
+                # Reject non-finite derived metrics before sending any response headers.
+                json.dumps(data, allow_nan=False)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
                 self.reply(422,{"status":"unavailable","message":"No valid authorized historical dataset."}); return
             self.reply(200,data)
     return Reports
