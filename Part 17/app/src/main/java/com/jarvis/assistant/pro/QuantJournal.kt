@@ -125,10 +125,39 @@ object QuantJournal {
     fun importReport(context: Context, text: String): Boolean = storeReport(context, text, false)
 
     @Synchronized
-    internal fun acceptNativeReport(context: Context, report: JSONObject): Boolean =
-        storeReport(context, report.toString(), true)
+    internal fun acceptNativeReport(context: Context, report: JSONObject, cached: Boolean = false): Boolean =
+        storeReport(context, report.toString(), true, cached)
 
-    private fun storeReport(context: Context, text: String, native: Boolean): Boolean {
+    private fun historyPrefs(c: Context) = c.applicationContext.getSharedPreferences("quant_native_history_v1", Context.MODE_PRIVATE)
+
+    @Synchronized
+    internal fun cacheHistory(c: Context, asset: String, raw: String, capturedAt: Long) {
+        if (!QuantProAccess.allowsPlugin(c, QuantProAccess.PLUGIN_ID) ||
+            !Regex("[A-Z0-9]{1,24}").matches(asset) || raw.length > 256_000 ||
+            capturedAt <= 0 || capturedAt > System.currentTimeMillis()) return
+        val p = historyPrefs(c)
+        val existing = p.all.keys.filter { it.startsWith("at:") && it != "at:$asset" }
+            .sortedByDescending { p.getLong(it,0L) }
+        val edit = p.edit().putLong("at:$asset",capturedAt).putString("raw:$asset",raw)
+        for (key in existing.drop(7)) {
+            edit.remove(key).remove("raw:" + key.removePrefix("at:"))
+        }
+        edit.apply()
+    }
+
+    @Synchronized
+    internal fun cachedHistory(c: Context, asset: String): Pair<String,Long>? {
+        if (!QuantProAccess.allowsPlugin(c, QuantProAccess.PLUGIN_ID) ||
+            !Regex("[A-Z0-9]{1,24}").matches(asset)) return null
+        val p = historyPrefs(c)
+        val at = p.getLong("at:$asset",0L)
+        val now = System.currentTimeMillis()
+        if (at <= 0 || at > now || now-at > 7*86_400_000L) return null
+        val raw = p.getString("raw:$asset",null) ?: return null
+        return if (raw.length <= 256_000) raw to at else null
+    }
+
+    private fun storeReport(context: Context, text: String, native: Boolean, cached: Boolean = false): Boolean {
         if (!QuantProAccess.allowsPlugin(context, QuantProAccess.PLUGIN_ID) || text.length > 64_000) return false
         return try {
             val report = JSONObject(text)
@@ -140,7 +169,7 @@ object QuantJournal {
             val metrics = report.getJSONObject("metrics")
             val at = java.time.Instant.parse(metrics.getString("as_of")).toEpochMilli()
             if (at <= 0 || at > System.currentTimeMillis()) return false
-            val sanitized = JSONObject().put("asOf", at).put("native", native)
+            val sanitized = JSONObject().put("asOf", at).put("native", native).put("cached", native && cached)
             for (key in listOf("last_close", "sma20", "sma50", "rsi14_simple", "return_volatility20_per_bar")) {
                 val v = metrics.optDouble(key)
                 if (v.isFinite()) sanitized.put(key, v)
@@ -149,6 +178,16 @@ object QuantJournal {
             if (replay != null) for (key in listOf("paper_return", "buy_hold_net", "max_drawdown_mark_to_market", "trade_events", "evaluation_bars")) {
                 val v = replay.optDouble(key)
                 if (v.isFinite()) sanitized.put(key, v)
+            }
+            if (native) report.optJSONObject("forecast_benchmark")?.let { forecast ->
+                if (forecast.optString("status") == "retrospective_baseline_not_ai") {
+                    val clean = JSONObject()
+                    for (key in listOf("samples","mae","persistence_mae","direction_accuracy")) {
+                        val v = forecast.optDouble(key)
+                        if (v.isFinite()) clean.put(key,v)
+                    }
+                    sanitized.put("forecastBenchmark",clean)
+                }
             }
             val evidence = JSONArray()
             val items = report.optJSONArray("evidence") ?: JSONArray()
