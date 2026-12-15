@@ -23,7 +23,9 @@ jobs:
       - name: Install candidate native environment
         run: |
           python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.7.1"
-          python -m pip install "FinRL==0.3.7"
+          python -m pip install "FinRL==0.3.7" "numpy==1.26.4" "pandas==2.2.3" "gymnasium==1.1.1" "matplotlib==3.10.3" "stable-baselines3==2.6.0"
+          python -m pip check
+          python -c "import numpy, pandas, gymnasium, matplotlib; from finrl.meta.env_stock_trading.env_stocktrading import StockTradingEnv"
       - name: Replay synthetic historical environment
         working-directory: quant-backend
         run: |
