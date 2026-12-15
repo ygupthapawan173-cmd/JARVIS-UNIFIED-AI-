@@ -263,10 +263,23 @@ class QuantTerminalActivity : AppCompatActivity() {
                     }
                 }
                 row.optJSONObject("offlineReport")?.let { report ->
-                    addView(label(if (report.optBoolean("native")) "ON-DEVICE HISTORICAL RESEARCH · BINANCE 1H" else "IMPORTED HISTORICAL RESEARCH · UNVERIFIED", 11f, cyan, true))
+                    addView(label(when {
+                        report.optBoolean("cached") -> "CACHED ON-DEVICE RESEARCH · NOT LIVE"
+                        report.optBoolean("native") -> "ON-DEVICE HISTORICAL RESEARCH · BINANCE 1H"
+                        else -> "IMPORTED HISTORICAL RESEARCH · UNVERIFIED"
+                    }, 11f, cyan, true))
                     addView(label("As of " + date(report.optLong("asOf")),11f,muted))
                     for (k in listOf("sma20","sma50","rsi14_simple","paper_return","buy_hold_net","max_drawdown_mark_to_market")) {
                         if (report.has(k)) addView(label(k + ": " + String.format(Locale.US,"%.4f",report.optDouble(k)),12f,white))
+                    }
+                    report.optJSONObject("forecastBenchmark")?.let { benchmark ->
+                        addView(label("HISTORICAL FORECAST BASELINE · NOT AI OR LIVE ACCURACY",11f,cyan,true))
+                        addView(label("Samples: " + benchmark.optInt("samples"),11f,muted))
+                        for (k in listOf("mae","persistence_mae")) {
+                            if (benchmark.has(k)) addView(label(k + ": " + String.format(Locale.US,"%.4f",benchmark.optDouble(k)),12f,white))
+                        }
+                        if (benchmark.has("direction_accuracy"))
+                            addView(label(String.format(Locale.US,"Historical direction: %.1f%%",100*benchmark.optDouble("direction_accuracy")),12f,white))
                     }
                     val ev = report.optJSONArray("evidence") ?: JSONArray()
                     for (i in 0 until ev.length()) {
