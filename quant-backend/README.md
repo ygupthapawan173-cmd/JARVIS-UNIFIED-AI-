@@ -15,3 +15,6 @@ OpenAlgo may require market-data credentials; no broker trading credentials are 
 No server deployed; no Android network bridge. Do not expose files/engine outputs as a public unauthenticated service.
 No production readiness claim; upstream license/dependency pinning, native engine runs, data entitlements, calibration,
 market session validation, server authentication, Android wiring and physical testing remain required.
+
+## Local report service
+`QUANT_REPORT_TOKEN` must contain a private service token of at least 24 characters (not a broker key). Run `python report_service.py --data /path/to/authorized-data` on a workstation. Files are grouped by market (`NSE/RELIANCE.csv`, etc.). The service binds localhost only and serves authenticated historical `/v1/health` and `/v1/analyze?market=NSE&symbol=RELIANCE` GETs. No orders or live data. For remote use, configure a TLS reverse proxy and access policy; none is deployed. Android currently imports the JSON report through the file picker; no automatic remote service connection.

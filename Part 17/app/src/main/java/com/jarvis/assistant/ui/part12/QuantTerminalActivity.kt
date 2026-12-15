@@ -16,6 +16,10 @@ import androidx.appcompat.app.AppCompatActivity
 import com.jarvis.assistant.pro.QuantJournal
 import com.jarvis.assistant.pro.QuantProAccess
 import com.jarvis.assistant.pro.QuantLevelState
+import com.jarvis.assistant.pro.QuantPaperMath
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import com.jarvis.assistant.pro.PluginManager
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -39,6 +43,10 @@ class QuantTerminalActivity : AppCompatActivity() {
     private val red = Color.rgb(232, 124, 140)
     private lateinit var body: LinearLayout
     private var refreshing = false
+    private var monitorJob: Job? = null
+    private lateinit var monitorControl: TextView
+    private val observedStates = mutableMapOf<String, String>()
+    private var alertSummary = "No new observed threshold changes."
     private val reportPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && QuantProAccess.allowsPlugin(this, QuantProAccess.PLUGIN_ID)) lifecycleScope.launch {
             val ok = withContext(Dispatchers.IO) {
@@ -61,7 +69,7 @@ class QuantTerminalActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshQuotes() {
+    private fun refreshQuotes(notify: Boolean = true) {
         if (refreshing || !QuantProAccess.allowsPlugin(this, QuantProAccess.PLUGIN_ID)) return
         refreshing = true
         lifecycleScope.launch {
@@ -76,13 +84,58 @@ class QuantTerminalActivity : AppCompatActivity() {
                     PluginManager.execute(this@QuantTerminalActivity, "plugin_qox_crypto_24h", JSONObject().put("symbol",row.getString("symbol")),result)
                     if (result.optBoolean("success")) success++
                 }
-                android.widget.Toast.makeText(this@QuantTerminalActivity,"Quote requests succeeded: $success / ${assets.size}",android.widget.Toast.LENGTH_SHORT).show()
+                if (notify) android.widget.Toast.makeText(this@QuantTerminalActivity,"Quote requests succeeded: $success / ${assets.size}",android.widget.Toast.LENGTH_SHORT).show()
+                if (success > 0 && monitorJob?.isActive == true) updateThresholds()
             } finally {
                 refreshing = false
                 if (!isFinishing) render()
             }
         }
     }
+    private fun updateThresholds() {
+        val rows = QuantJournal.snapshot(this)
+        val now = System.currentTimeMillis()
+        val changes = mutableListOf<String>()
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val level = row.optJSONObject("levels") ?: continue
+            val at = row.optLong("quoteAt")
+            if (!QuantPaperMath.fresh(at,level.optLong("createdAt"),now)) continue
+            val state = QuantLevelState.status(level.optString("direction"),level.optDouble("entry"),
+                level.optDouble("target"),level.optDouble("stop"),row.optDouble("price"),at,now)
+            val key = row.optString("key") + ":" + level.optLong("createdAt")
+            val old = observedStates.put(key,state)
+            if (old != null && old != state && QuantPaperMath.thresholdState(state)) changes.add(row.optString("symbol") + " · " + state)
+        }
+        if (changes.isNotEmpty()) {
+            alertSummary = changes.take(3).joinToString("\n")
+            android.widget.Toast.makeText(this,alertSummary,android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun toggleMonitor() {
+        if (monitorJob?.isActive == true) { stopMonitor(); render(); return }
+        if (!QuantProAccess.allowsPlugin(this,QuantProAccess.PLUGIN_ID)) return
+        observedStates.clear()
+        monitorControl.text = "Stop monitor"
+        monitorJob = lifecycleScope.launch {
+            while (isActive && QuantProAccess.allowsPlugin(this@QuantTerminalActivity,QuantProAccess.PLUGIN_ID)) {
+                refreshQuotes(false)
+                delay(60_000L)
+            }
+        }
+        render()
+    }
+    private fun stopMonitor() {
+        monitorJob?.cancel()
+        monitorJob = null
+        if (::monitorControl.isInitialized) monitorControl.text = "Start monitor"
+    }
+    override fun onStop() {
+        stopMonitor()
+        super.onStop()
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density + .5f).toInt()
     private fun label(s: String, size: Float, color: Int = white, bold: Boolean = false) =
         TextView(this).apply {
@@ -118,6 +171,8 @@ class QuantTerminalActivity : AppCompatActivity() {
         controls.addView(label("Refresh quotes", 13f, cyan).apply { setOnClickListener { refreshQuotes() } }, LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(label("Import report", 13f, cyan).apply { setOnClickListener { reportPicker.launch(arrayOf("application/json", "text/plain")) } }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(controls)
+        monitorControl = label("Start monitor", 14f, cyan, true).apply { setOnClickListener { toggleMonitor() } }
+        root.addView(monitorControl)
         val scroll = ScrollView(this).apply { isFillViewport = true }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(14), 0, dp(16)) }
         scroll.addView(body)
@@ -139,6 +194,9 @@ class QuantTerminalActivity : AppCompatActivity() {
             addView(label("Public data snapshots • Local research journal", 12f, muted))
             addView(label("Advanced engines: 0 / 8 connected", 12f, muted))
             addView(label("Manual trading only · No broker access", 12f, cyan))
+            addView(label(if (monitorJob?.isActive == true) "MONITOR ON · Foreground, 60s snapshots, up to 5 crypto assets" else "MONITOR OFF · Opt in on this screen",11f,muted))
+            addView(label(alertSummary,11f,cyan))
+            addView(RadarView(), LinearLayout.LayoutParams(-1,dp(120)))
         })
         if (rows.length() == 0) body.addView(section().apply {
             addView(label("Awaiting research", 18f, white, true))
@@ -171,6 +229,11 @@ class QuantTerminalActivity : AppCompatActivity() {
                         QuantLevelState.status(levels.optString("direction"),e,t,stop,row.optDouble("price"),quoteAt,System.currentTimeMillis())
                         else "AWAITING NEW QUOTE"
                     addView(label(observed + " · Snapshot only, no fills", 11f, muted))
+                    if (QuantPaperMath.fresh(quoteAt,levels.optLong("createdAt"),System.currentTimeMillis())) {
+                        QuantPaperMath.percent(levels.optString("direction"),e,row.optDouble("price"))?.let { value ->
+                            addView(label(String.format(Locale.US,"Reference P/L %+.2f%% · hypothetical, before costs",value),13f,if(value>=0) green else red))
+                        }
+                    }
                 }
                 row.optJSONObject("offlineReport")?.let { report ->
                     addView(label("IMPORTED HISTORICAL RESEARCH · UNVERIFIED", 11f, cyan, true))
@@ -195,6 +258,30 @@ class QuantTerminalActivity : AppCompatActivity() {
                     }
                 }
             })
+        }
+    }
+    private inner class RadarView : View(this@QuantTerminalActivity) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun onDraw(canvas: Canvas) {
+            val cx = width/2f; val cy = height/2f
+            val radius = minOf(cx,cy)*.82f
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1).toFloat()
+            paint.color = Color.rgb(41,63,80)
+            for (i in 1..3) canvas.drawCircle(cx,cy,radius*i/3,paint)
+            for (i in 0..7) {
+                val angle = i*Math.PI/4
+                val x = cx+radius*kotlin.math.cos(angle).toFloat()
+                val y = cy+radius*kotlin.math.sin(angle).toFloat()
+                canvas.drawLine(cx,cy,x,y,paint)
+                paint.style = Paint.Style.FILL
+                paint.color = muted
+                canvas.drawCircle(x,y,dp(3).toFloat(),paint)
+                paint.style = Paint.Style.STROKE
+                paint.color = Color.rgb(41,63,80)
+            }
+            paint.style = Paint.Style.FILL; paint.color = cyan
+            paint.textAlign = Paint.Align.CENTER; paint.textSize = dp(13).toFloat()
+            canvas.drawText("0 / 8",cx,cy+dp(4),paint)
         }
     }
     private inner class CandleView(private val data: JSONArray) : View(this@QuantTerminalActivity) {
