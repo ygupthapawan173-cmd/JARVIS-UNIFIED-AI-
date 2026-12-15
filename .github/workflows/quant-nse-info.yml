@@ -1,0 +1,37 @@
+name: Quant official keyless NSE informational connection
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-nse-info.yml'
+      - 'Part 17/app/src/main/java/com/jarvis/assistant/pro/QuantNseInfo.kt'
+      - 'Part 17/app/src/test/java/com/jarvis/assistant/pro/QuantNseInfoTest.kt'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify official keyless informational requests
+        working-directory: 'Part 17'
+        env:
+          QUANT_NSE_INFO_LIVE_TEST: '1'
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --tests com.jarvis.assistant.pro.QuantNseInfoTest --no-daemon --no-build-cache
+          python3 - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET
+          files=list(pathlib.Path('app/build/test-results/testDebugUnitTest').glob('TEST-*QuantNseInfoTest.xml'))
+          assert len(files)==1
+          cases=list(ET.parse(files[0]).getroot().iter('testcase'))
+          assert len(cases)==3
+          assert all(not any(c.tag in ('skipped','failure','error') for c in t) for t in cases)
+          PY

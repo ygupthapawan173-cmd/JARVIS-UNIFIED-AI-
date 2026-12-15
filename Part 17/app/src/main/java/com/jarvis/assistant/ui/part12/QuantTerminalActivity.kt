@@ -234,7 +234,37 @@ class QuantTerminalActivity : AppCompatActivity() {
                     }.show()
             }.setNegativeButton("Cancel",null).show()
     }
+    private var nseInfoJob: Job? = null
+    private fun showNseInfo() {
+        if(nseInfoJob?.isActive==true || !QuantProAccess.allowsPlugin(this,QuantProAccess.PLUGIN_ID))return
+        val field=android.widget.EditText(this).apply { hint="SBIN / NIFTY 50 / BANK NIFTY"; setSingleLine(true) }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("NSE information · delayed")
+            .setMessage("Personal informational use only. NSE reports an approximate 1–3 minute delay during market hours; data may be older. Not for trading or forecasts. No data key required.")
+            .setView(field).setNegativeButton("Cancel",null)
+            .setPositiveButton("Fetch information"){_,_ ->
+                val raw=field.text.toString()
+                if(com.jarvis.assistant.pro.QuantNseInfo.select(raw)==null){
+                    android.widget.Toast.makeText(this,"Invalid NSE stock or index identifier",android.widget.Toast.LENGTH_SHORT).show()
+                }else if(nseInfoJob?.isActive!=true){
+                    nseInfoJob=lifecycleScope.launch {
+                        val message=try {
+                            val snap=com.jarvis.assistant.pro.QuantNseInfo.fetch(raw)
+                            "Source: Official NSE MCP\nRequested: "+snap.selection.value+
+                                "\nRetrieved: "+date(snap.retrievedAt)+
+                                "\nProvider response (observation time may differ):\n\n"+snap.text
+                        }catch(e:kotlinx.coroutines.CancellationException){throw e}
+                         catch(_:Exception){"NSE informational data unavailable. Retry later. No substitute price."}
+                        if(!isFinishing && !isDestroyed && QuantProAccess.allowsPlugin(this@QuantTerminalActivity,QuantProAccess.PLUGIN_ID))
+                            androidx.appcompat.app.AlertDialog.Builder(this@QuantTerminalActivity)
+                                .setTitle("NSE · information only · not a live trading feed")
+                                .setMessage(message).setPositiveButton("Close",null).show()
+                    }
+                }
+            }.show()
+    }
     override fun onStop() {
+        nseInfoJob?.cancel()
         stopMonitor()
         if(analysisJob?.isActive==true && providerResearchState.endsWith(" · requesting research")) providerResearchState="Research cancelled · terminal closed"
         analysisJob?.cancel()
@@ -283,6 +313,7 @@ class QuantTerminalActivity : AppCompatActivity() {
         root.addView(streamControl); root.addView(streamStatus)
         root.addView(label("Analyze crypto history",14f,cyan,true).apply { setOnClickListener { analyzeCrypto() } })
         root.addView(label("Analyze stock / index / NFT",14f,cyan,true).apply { setOnClickListener { analyzeOtherMarket() } })
+        root.addView(label("NSE information · keyless delayed snapshots",14f,cyan,true).apply { setOnClickListener { showNseInfo() } })
         root.addView(label("Import authorized stock / index / NFT CSV",14f,cyan).apply { setOnClickListener { localMarketPicker.launch(arrayOf("text/csv","text/plain","application/octet-stream")) } })
         monitorControl = label("Start monitor", 14f, cyan, true).apply { setOnClickListener { toggleMonitor() } }
         root.addView(monitorControl)
