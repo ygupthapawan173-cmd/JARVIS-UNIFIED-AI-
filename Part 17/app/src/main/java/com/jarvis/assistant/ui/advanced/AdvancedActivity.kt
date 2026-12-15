@@ -119,6 +119,7 @@ class AdvancedActivity : AppCompatActivity() {
         setContentView(root)
         ThemeManager.applyDynamicBackground(root)
 
+        buildNexusPreview()
         buildVision()
         buildCoding()
         buildAutomation()
@@ -235,6 +236,105 @@ class AdvancedActivity : AppCompatActivity() {
     }
 
     // ------------------------------------------------------------------ 1. Vision
+
+    // NEXUS: explicit, foreground-only preview. No automatic screen capture or gestures.
+    private val nexusSession = com.jarvis.assistant.nexus.NexusSessionCore(nowMs = {
+        android.os.SystemClock.elapsedRealtime()
+    })
+    private var nexusDialog: androidx.appcompat.app.AlertDialog? = null
+
+    override fun onPause() {
+        nexusSession.stop()
+        nexusDialog?.dismiss()
+        super.onPause()
+    }
+
+    private fun nexusMode(): com.jarvis.assistant.nexus.NexusPreviewPolicy.Mode {
+        val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+        val power = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+        val battery = getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager
+        val percent = battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        return com.jarvis.assistant.nexus.NexusPreviewPolicy.evaluate(
+            foreground = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED),
+            unlocked = !keyguard.isDeviceLocked,
+            powerSaver = power.isPowerSaveMode,
+            batteryPercent = percent.takeIf { it in 0..100 },
+            thermalSevere = android.os.Build.VERSION.SDK_INT >= 29 &&
+                power.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE
+        )
+    }
+
+    private fun buildNexusPreview() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_jarvis_action_card)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        panel.addView(TextView(this).apply {
+            text = "NEXUS CORE · Preview"
+            textSize = 16f
+            setTextColor(textPrimary)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        panel.addView(TextView(this).apply {
+            text = "Local session diagnostics and optional analysis of an image you select. No automatic device actions."
+            setTextColor(textSecondary)
+            textSize = 13f
+        })
+        panel.addView(android.widget.Button(this).apply {
+            text = "Start NEXUS preview"
+            minimumHeight = dp(48)
+            setOnClickListener { openNexusPreview() }
+        })
+        panel.addView(android.widget.Button(this).apply {
+            text = "Choose image for AI analysis"
+            minimumHeight = dp(48)
+            setOnClickListener {
+                MaterialAlertDialogBuilder(this@AdvancedActivity)
+                    .setTitle("Image analysis")
+                    .setMessage("Choose an image and ask a question. The selected image may be sent to your configured AI provider for analysis. Do not select private or sensitive images.")
+                    .setPositiveButton("Choose image") { _, _ -> pickImage.launch("image/*") }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        })
+        content.addView(panel, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) })
+    }
+
+    private fun openNexusPreview() {
+        val mode = nexusMode()
+        if (mode != com.jarvis.assistant.nexus.NexusPreviewPolicy.Mode.AVAILABLE) {
+            toast("NEXUS preview unavailable: " + mode.name)
+            return
+        }
+        if (!nexusSession.startPreview(userInitiated = true, deviceUnlocked = true)) return
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("NEXUS CORE")
+            .setMessage("Local preview active. No screen capture or device actions.")
+            .setNegativeButton("Stop") { _, _ -> nexusSession.stop() }
+            .create()
+        nexusDialog = dialog
+        dialog.setOnDismissListener {
+            nexusSession.stop()
+            nexusDialog = null
+        }
+        dialog.show()
+        lifecycleScope.launch {
+            while (dialog.isShowing) {
+                val available = nexusMode() == com.jarvis.assistant.nexus.NexusPreviewPolicy.Mode.AVAILABLE
+                val snapshot = nexusSession.snapshot(deviceUnlocked = available)
+                if (snapshot.state != com.jarvis.assistant.nexus.NexusSessionCore.State.ACTIVE) {
+                    dialog.dismiss()
+                    break
+                }
+                dialog.setMessage("Local preview active · " + ((snapshot.remainingMs + 999L) / 1000L) +
+                    "s remaining. No screen capture or device actions.")
+                kotlinx.coroutines.delay(1000L)
+            }
+        }
+    }
 
     private fun buildVision() {
         val c = card("\uD83D\uDC41", R.string.pro_vision_title, R.string.pro_vision_desc)
