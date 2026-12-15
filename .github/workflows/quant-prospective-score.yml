@@ -1,0 +1,69 @@
+name: Quant prospective forecast scoring
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-prospective-score.yml'
+      - 'quant-backend/prospective_score.py'
+      - 'quant-backend/test_prospective_score.py'
+  workflow_dispatch:
+    inputs:
+      capture_run_id:
+        description: 'Successful Quant public market history validation run ID, archived before its target candle closed'
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s quant-backend -p test_prospective_score.py -v
+  score:
+    if: github.event_name == 'workflow_dispatch'
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify capture run and archive timestamp
+        id: archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.capture_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > "$RUNNER_TEMP/capture-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100" > "$RUNNER_TEMP/capture-artifacts.json"
+          python3 - <<'PY'
+          import datetime,json,os,pathlib
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])
+          run=json.loads((root/"capture-run.json").read_text())
+          assert run["name"]=="Quant public market history validation"
+          assert run["head_branch"]=="main" and run["conclusion"]=="success"
+          assert run["head_repository"]["full_name"]==os.environ["GITHUB_REPOSITORY"]
+          items=json.loads((root/"capture-artifacts.json").read_text())["artifacts"]
+          matches=[a for a in items if a["name"]=="quant-real-history-evaluation" and not a["expired"]]
+          assert len(matches)==1
+          at=datetime.datetime.fromisoformat(matches[0]["created_at"].replace("Z","+00:00"))
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              f.write(f"created_ms={int(at.timestamp()*1000)}\n")
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: quant-real-history-evaluation
+          path: capture
+          run-id: ${{ inputs.capture_run_id }}
+          github-token: ${{ github.token }}
+      - name: Score later closed public candles
+        env:
+          ARCHIVE_MS: ${{ steps.archive.outputs.created_ms }}
+        run: python3 quant-backend/prospective_score.py capture/evaluation.json --artifact-created-ms "$ARCHIVE_MS" --output prospective-results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quant-prospective-results
+          path: prospective-results.json
+          if-no-files-found: error

@@ -50,7 +50,8 @@ class QuantRealMarketHistoryTest {
             val persistence=forecast.getDouble("persistence_mae")
             reports.put(JSONObject().put("symbol",symbol).put("closed_bars",bars.size)
                 .put("first_closed_at_ms",bars.first().at).put("last_closed_at_ms",bars.last().at)
-                .put("capture_at_ms",captured).put("forecast",forecast)
+                .put("capture_at_ms",captured).put("issued_at_ms",System.currentTimeMillis())
+                .put("target_close_at_ms",bars.last().at+3600000L).put("forecast",forecast)
                 .put("persistence_relative_skill",if(persistence>0) 1-mae/persistence else JSONObject.NULL)
                 .put("scenario_evaluation",evaluation))
         }
