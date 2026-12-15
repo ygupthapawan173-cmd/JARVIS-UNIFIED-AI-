@@ -115,9 +115,21 @@ object QuantBackendClient {
         analyzeEvidence(c,market,symbol) != null
 
     internal suspend fun analyzeEvidence(c: Context, market: String, symbol: String): JSONObject? {
-        if (market !in setOf("NSE","BSE","CRYPTO","NFT") || !QuantJournal.validSymbol(symbol)) return null
+        if (market !in setOf("NSE","BSE","CRYPTO","NFT")) return null
+        if (market == "NFT") {
+            if (QuantNftProvider.collectionId(symbol)==null && !QuantJournal.validSymbol(symbol)) return null
+        } else if (!QuantJournal.validSymbol(symbol)) return null
         if (!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID)) return null
-        if (market == "NFT") return withContext(Dispatchers.IO) { QuantLocalMarketStore.read(c,market,symbol) }
+        if (market == "NFT") {
+            val req=withContext(Dispatchers.IO){QuantNftProvider.request(c,symbol)}
+            if(req!=null) {
+                try {
+                    val raw=requestText(req,512_000L)
+                    QuantNftProvider.parse(JSONObject(raw),symbol,System.currentTimeMillis())?.let{return it}
+                } catch(e:CancellationException){throw e} catch(_:Exception){}
+            }
+            return withContext(Dispatchers.IO){QuantLocalMarketStore.read(c,market,symbol)}
+        }
         if (market == "CRYPTO") nativeAnalysis(c,symbol)?.let { return it }
         val report = backend(c,"analyze",market,symbol)
         if (report != null && report.optString("market") == market && report.optString("symbol") == symbol) {
