@@ -27,12 +27,35 @@ def metrics(values):
         drawdown=max(drawdown,1-v/peak)
     return {"paper_return":values[-1]/values[0]-1,"max_drawdown":drawdown,"observations":len(values)}
 
+def offline_environment():
+    """Load the installed, pinned historical environment without the eager trade initializer.
+
+    FinRL 0.3.7 imports unrelated live broker modules in its package initializer.
+    Use only the installed distribution's fixed historical module, not a remote
+    source, mock, broker client or user-selected executable path.
+    """
+    import importlib.util
+    dist = importlib.metadata.distribution("FinRL")
+    if dist.version != "0.3.7":
+        raise RuntimeError("historical module loader requires FinRL 0.3.7")
+    relative = "finrl/meta/env_stock_trading/env_stocktrading.py"
+    entry = next((p for p in (dist.files or []) if str(p) == relative), None)
+    if entry is None:
+        raise RuntimeError("installed FinRL historical environment missing")
+    path = Path(dist.locate_file(entry)).resolve(strict=True)
+    spec = importlib.util.spec_from_file_location("_quant_finrl_offline_env", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("cannot load installed historical environment")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.StockTradingEnv
+
 def native_replay(rows,symbol,fee_bps=10):
     if not 60<=len(rows)<=100000 or not math.isfinite(fee_bps) or not 0<=fee_bps<=1000:
         raise ValueError("invalid simulation inputs")
     import numpy as np
     import pandas as pd
-    from finrl.meta.env_stock_trading.env_stocktrading import StockTradingEnv
+    StockTradingEnv = offline_environment()
     closes=[r[4] for r in rows]
     frame=pd.DataFrame({"date":[r[0].isoformat() for r in rows],"tic":symbol,"close":closes})
     initial=max(10000,math.ceil(max(closes)*2)) # simulation normalization, not a recommended capital amount
