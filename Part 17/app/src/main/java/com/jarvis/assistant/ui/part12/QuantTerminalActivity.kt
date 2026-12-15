@@ -48,6 +48,9 @@ class QuantTerminalActivity : AppCompatActivity() {
     private var monitorJob: Job? = null
     private var healthJob: Job? = null
     private var analysisJob: Job? = null
+    private var streamJob: Job? = null
+    private lateinit var streamStatus: TextView
+    private lateinit var streamControl: TextView
     private val localMarketPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && QuantProAccess.allowsPlugin(this,QuantProAccess.PLUGIN_ID)) lifecycleScope.launch {
             val report = withContext(Dispatchers.IO) {
@@ -168,6 +171,31 @@ class QuantTerminalActivity : AppCompatActivity() {
                 }
             }.show()
     }
+    private fun stopStream() {
+        streamJob?.cancel(); streamJob=null
+        if (::streamControl.isInitialized) streamControl.text="Start public crypto stream"
+        if (::streamStatus.isInitialized) streamStatus.text="Stream off · no live quote"
+    }
+    private fun toggleStream() {
+        if (streamJob?.isActive==true) { stopStream(); return }
+        if (!QuantProAccess.allowsPlugin(this,QuantProAccess.PLUGIN_ID)) return
+        val field=android.widget.EditText(this).apply { hint="BTCUSDT"; setSingleLine(true) }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Public spot trade stream")
+            .setView(field).setNegativeButton("Cancel",null)
+            .setPositiveButton("Start"){_,_ ->
+                val symbol=field.text.toString().trim().uppercase(Locale.ROOT)
+                if (!Regex("[A-Z0-9]{1,24}").matches(symbol)) {
+                    android.widget.Toast.makeText(this,"Invalid pair",android.widget.Toast.LENGTH_SHORT).show()
+                } else if(streamJob?.isActive!=true) {
+                    streamControl.text="Stop public crypto stream"
+                    streamJob=lifecycleScope.launch {
+                        com.jarvis.assistant.pro.QuantPublicStream.watch(this@QuantTerminalActivity,symbol,
+                            { state -> streamStatus.text=state },
+                            { tick -> streamStatus.text=symbol+" · "+String.format(Locale.US,"%.6f",tick.price)+" · "+date(tick.at)+" · sampled public trade" })
+                    }
+                }
+            }.show()
+    }
     private fun checkBackend() {
         healthJob?.cancel()
         healthJob = lifecycleScope.launch {
@@ -199,6 +227,7 @@ class QuantTerminalActivity : AppCompatActivity() {
         stopMonitor()
         healthJob?.cancel()
         analysisJob?.cancel()
+        stopStream()
         super.onStop()
     }
 
@@ -237,6 +266,9 @@ class QuantTerminalActivity : AppCompatActivity() {
         controls.addView(label("Refresh quotes", 13f, cyan).apply { setOnClickListener { refreshQuotes() } }, LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(label("Import report", 13f, cyan).apply { setOnClickListener { reportPicker.launch(arrayOf("application/json", "text/plain")) } }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(controls)
+        streamControl=label("Start public crypto stream",14f,cyan,true).apply { setOnClickListener { toggleStream() } }
+        streamStatus=label("Stream off · no live quote",11f,muted)
+        root.addView(streamControl); root.addView(streamStatus)
         root.addView(label("Analyze crypto history",14f,cyan,true).apply { setOnClickListener { analyzeCrypto() } })
         root.addView(label("Import authorized stock / index / NFT CSV",14f,cyan).apply { setOnClickListener { localMarketPicker.launch(arrayOf("text/csv","text/plain","application/octet-stream")) } })
         monitorControl = label("Start monitor", 14f, cyan, true).apply { setOnClickListener { toggleMonitor() } }
