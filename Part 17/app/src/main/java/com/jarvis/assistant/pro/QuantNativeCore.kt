@@ -27,6 +27,7 @@ internal object QuantNativeCore {
             val c = a.getDouble(4); val v = a.getDouble(5)
             require(listOf(o,h,l,c).all { it.isFinite() && it > 0 } &&
                 v.isFinite() && v >= 0 && h >= maxOf(o,c) && l <= minOf(o,c))
+            require(start <= now && (end < now || i == data.length()-1))
             if (end < now) bars.add(Bar(o,h,l,c,v,end))
         }
         require(bars.size >= 60 && now - bars.last().at <= 3 * step)
