@@ -49,6 +49,10 @@ class QuantNativeCoreTest {
         assertEquals(79,bars.size)
     }
     @Test(expected=IllegalArgumentException::class)
+    fun rejectsFutureCandles() {
+        QuantNativeCore.parse(fixture().toString(),"1h",start+78*step+100)
+    }
+    @Test(expected=IllegalArgumentException::class)
     fun rejectsGap() {
         val a=fixture()
         a.remove(10)
