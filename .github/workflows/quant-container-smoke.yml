@@ -1,0 +1,81 @@
+name: Quant container smoke test
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'quant-backend/**'
+      - '.github/workflows/quant-container-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create synthetic data and build local container
+        working-directory: quant-backend
+        run: |
+          mkdir -p "$RUNNER_TEMP/quant-fixture/NSE" "$RUNNER_TEMP/quant-fixture/quotes/NSE"
+          python - <<'PY'
+          import csv, json, os
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "quant-fixture"
+          start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+          with (root / "NSE/FIXTURE.csv").open("w", newline="") as f:
+              w = csv.writer(f)
+              w.writerow(["timestamp", "open", "high", "low", "close", "volume"])
+              for i in range(80):
+                  w.writerow([(start + timedelta(hours=i)).isoformat(), 100, 102, 98, 101, 1000])
+          (root / "quotes/NSE/FIXTURE.json").write_text(json.dumps({
+              "market":"NSE","symbol":"FIXTURE","currency":"INR","price":101,
+              "as_of":start.isoformat(),"source":"synthetic CI fixture","delayed":True}))
+          PY
+          chmod -R a+rX "$RUNNER_TEMP/quant-fixture"
+          docker build -t quant-smoke .
+      - name: Verify container endpoints
+        env:
+          QUANT_REPORT_TOKEN: synthetic-ci-token-not-a-real-secret
+        run: |
+          docker run -d --name quant-smoke --network host --read-only --cap-drop ALL \
+            --security-opt no-new-privileges -e QUANT_REPORT_TOKEN \
+            -v "$RUNNER_TEMP/quant-fixture:/data:ro" quant-smoke --port 18765
+          python - <<'PY'
+          import json, os, time
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError, URLError
+          base = "http://127.0.0.1:18765"
+          def get(path, authorized=True):
+              headers = {"Authorization":"Bearer "+os.environ["QUANT_REPORT_TOKEN"]} if authorized else {}
+              try:
+                  with urlopen(Request(base+path, headers=headers), timeout=3) as r:
+                      return r.status, json.load(r)
+              except HTTPError as e:
+                  return e.code, json.load(e)
+          for attempt in range(30):
+              try:
+                  status, health = get("/v1/health")
+                  break
+              except (URLError, TimeoutError):
+                  time.sleep(1)
+          else:
+              raise RuntimeError("Container did not start")
+          assert status == 200 and len(health["engines"]) == 8
+          assert health["orders_enabled"] is False
+          assert get("/v1/health", False)[0] == 401
+          status, report = get("/v1/analyze?market=NSE&symbol=FIXTURE")
+          assert status == 200 and report["metrics"]["last_close"] == 101
+          assert report["orders_enabled"] is False
+          status, quote = get("/v1/quote?market=NSE&symbol=FIXTURE")
+          assert status == 200 and quote["delayed"] is True and quote["price"] == 101
+          assert get("/v1/analyze?market=NSE&symbol=MISSING")[0] == 422
+          assert get("/v1/orders")[0] == 404
+          print("Synthetic container smoke checks passed; no native engine or live data verified.")
+          PY
+      - name: Container cleanup
+        if: always()
+        run: |
+          docker logs quant-smoke || true
+          docker rm -f quant-smoke || true
