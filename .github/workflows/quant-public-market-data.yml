@@ -1,0 +1,60 @@
+name: Quant public market data smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-public-market-data.yml'
+      - 'quant-backend/public_history.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Import actual public closed spot candles and validate analysis
+        working-directory: quant-backend
+        run: |
+          python - <<'PY'
+          import json, math, tempfile
+          from datetime import datetime, timezone, timedelta
+          from pathlib import Path
+          from public_history import import_history
+          from quant_core import load_bars
+          from report_service import report_for
+          from forecast_evaluation import score_forecasts
+          with tempfile.TemporaryDirectory() as d:
+              root = Path(d)
+              path, count = import_history(root, "BTCUSDT", "1h", 300)
+              rows = load_bars(path)
+              assert count == len(rows) and 299 <= count <= 300
+              assert all(b[0]-a[0] == timedelta(hours=1) for a,b in zip(rows,rows[1:]))
+              age = datetime.now(timezone.utc)-rows[-1][0]
+              assert timedelta(0) <= age <= timedelta(hours=3), "Public dataset is stale"
+              report = report_for(root, "CRYPTO", "BTCUSDT")
+              assert report["metrics"]["as_of"] == rows[-1][0].isoformat()
+              assert report["metrics"]["last_close"] == rows[-1][4]
+              assert report["orders_enabled"] is False
+              json.dumps(report, allow_nan=False)
+              # Fixed persistence benchmark on real bars; no trained-model claim.
+              forecasts = [{"issued_at":a[0].isoformat(),
+                            "target_at":b[0].isoformat(),"prediction":a[4]}
+                           for a,b in zip(rows[50:-1],rows[51:])]
+              result = score_forecasts(rows, forecasts)
+              assert result["count"] == len(rows)-51
+              assert math.isfinite(result["mae"])
+              assert result["mae"] == result["persistence_mae"]
+              assert result["orders_enabled"] is False
+              print("Real public BTCUSDT closed-bar import and historical analysis passed.")
+              print(json.dumps({"bars":count,"as_of":report["metrics"]["as_of"],
+                  "benchmark_observations":result["count"],
+                  "source":"Binance public spot market-data endpoint",
+                  "live_orders":False,"trained_model_verified":False},allow_nan=False))
+          PY
