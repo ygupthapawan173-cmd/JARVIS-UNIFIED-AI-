@@ -9,6 +9,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.jarvis.assistant.pro.JvaPlugins
 import com.jarvis.assistant.pro.PluginImporter
+import com.jarvis.assistant.pro.QuantProAccess
 import com.jarvis.assistant.util.ThemeManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -234,7 +235,7 @@ class PluginStoreActivity : AppCompatActivity() {
             addView(bar)
         }
         col.addView(filters)
-        for (it in items.filter { filter == "all" || it.category == filter }) {
+        for (it in items.filter { (filter == "all" || it.category == filter) && QuantProAccess.allowsPlugin(this, it.id) }) {
             val card = UiKit.card(this); card.tag = "item"
             card.addView(UiKit.label(this, it.name + "  \u00B7  " + it.category, 16f, bold = true))
             if (it.version.isNotBlank()) card.addView(UiKit.label(this, "Version " + it.version, 11f, muted = true))

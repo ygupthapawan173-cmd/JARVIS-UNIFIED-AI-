@@ -33,6 +33,7 @@ object JvaPlugins {
         if (o.optInt("jva", 0) < 1) return "Missing \"jva\": 1 at the top of the file."
         val id = o.optString("id", "").trim().lowercase()
         if (!ID_RE.matches(id)) return "\"id\" must be 2-40 characters: a-z, 0-9, _ or -."
+        if (!QuantProAccess.allowsPlugin(context, id)) return QuantProAccess.REQUIRED_MESSAGE
         if (o.optString("name", "").isBlank()) return "\"name\" is required."
         if (o.optString("html", "").length > 1_500_000) return "The html part is too big (limit about 1.5 MB)."
         // Installable tools are validated by the existing plugin parser first.
@@ -495,7 +496,7 @@ object JvaPlugins {
 
     /** Added to the chat and live-voice prompts: whatever the plugin files say. */
     fun promptBlock(context: Context): String {
-        val items = list(context).filter { it.instructions.isNotBlank() }
+        val items = list(context).filter { it.instructions.isNotBlank() && QuantProAccess.allowsPlugin(context, it.id) }
         if (items.isEmpty()) return ""
         val sb = StringBuilder("[INSTALLED .jva PLUGINS - follow these extra instructions when they apply]\n")
         for (p in items) sb.append("- ").append(p.name).append(" (").append(p.category).append("): ").append(p.instructions.take(1500)).append('\n')

@@ -1,7 +1,7 @@
 # JARVIS QUANT OMEGA X — integration preparation
 
 ## Release status
-Starter v0.1 is published as an independent JVA skill. The full eight-engine architecture remains a planned backend, not installed or deployed. No Android source, signing, updater, voice, VEELA or existing plugin package changes. No automatic buy/sell, broker order credentials, deposits or withdrawals. User executes trades manually.
+Starter v0.2 is a Pro-persona-scoped JVA skill. The full eight-engine architecture remains a planned backend, not installed or deployed. Android v8.0.70 adds a narrow gate at catalog rendering, JVA installation, prompt inclusion, tool declaration and execution. Older APKs cannot enforce this gate; update and restart Live sessions. This is a local persona feature restriction, not subscription enforcement or a private-server authentication boundary. Signing, updater, native audio/voice pipeline and VEELA remain unchanged. No automatic buy/sell, broker order credentials, deposits or withdrawals. User executes trades manually.
 
 ## Starter
 Four GET-only public Binance spot tools: individual 24-hour quote, 12 recent candles, five-level depth and server clock. Indian stocks use existing web research; delayed quotes must be labeled. Per-symbol research only, not a whole-market scanner or verified quantitative forecast. Existing AI access is required. JVA prompt cap is 1500 characters; tool data cap is 3000 characters. Reject truncated, stale, failed or mismatched data. No guaranteed real-time feed. Public endpoints can be rate limited or regionally unavailable. Install via Settings > Plugins > Plugin Store > Refresh, review permissions, then restart Live session. Example: Bitcoin 1-hour market analysis చెప్పు.

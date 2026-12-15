@@ -34,6 +34,6 @@ This catalog is a snapshot; the live GitHub tree and Plugin Store UI are authori
 
 - `universal_tool_studio_rw.jva` — Universal Tool Studio (tools): AI plugin creator and offline JVA editor.
 
-- `jarvis_quant_omega_x.jva` — JARVIS QUANT OMEGA X Starter v0.1 (skills): Read-only public crypto tools and stock web research; full quantitative backend not connected. No trading orders or keys.
+- `jarvis_quant_omega_x.jva` — JARVIS QUANT OMEGA X Pro Starter v0.2 (skills): Jarvis Pro persona only on Android v8.0.70 or newer; read-only crypto and stock research. Full backend not connected. No trading orders or keys.
 
 New native Android features require the reviewed candidate and signed APK update workflow. Plugin installation alone does not change native code.

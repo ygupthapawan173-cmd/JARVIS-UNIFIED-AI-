@@ -236,7 +236,7 @@ object PluginManager {
 
     fun declarations(context: Context): List<JSONObject> {
         return try {
-            list(context).map { p ->
+            list(context).filter { QuantProAccess.allowsTool(context, it.name) }.map { p ->
                 val props = LinkedHashMap<String, JSONObject>()
                 for (param in p.params) {
                     props[param.name] = FeatureTools.prop(param.type.uppercase(Locale.ROOT), param.description.ifBlank { param.name })
@@ -286,6 +286,10 @@ object PluginManager {
     }
 
     suspend fun execute(context: Context, toolName: String, args: JSONObject, result: JSONObject) {
+        if (!QuantProAccess.allowsTool(context, toolName)) {
+            FeatureTools.fail(result, QuantProAccess.REQUIRED_MESSAGE)
+            return
+        }
         val plugin = list(context).firstOrNull { "plugin_" + it.name == toolName }
         if (plugin == null) {
             FeatureTools.fail(result, "Plugin not found.")
