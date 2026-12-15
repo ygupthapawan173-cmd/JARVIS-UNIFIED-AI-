@@ -46,7 +46,6 @@ class QuantTerminalActivity : AppCompatActivity() {
     private lateinit var body: LinearLayout
     private var refreshJob: Job? = null
     private var monitorJob: Job? = null
-    private var healthJob: Job? = null
     private var analysisJob: Job? = null
     private var streamJob: Job? = null
     private lateinit var streamStatus: TextView
@@ -73,8 +72,6 @@ class QuantTerminalActivity : AppCompatActivity() {
         }
     }
     private var providerResearchState = "No stock / NFT research requested"
-    private var backendState = "Backend not checked"
-    private var engineStatus = emptyList<String>()
     private var lastCycle = "No refresh attempted"
     private lateinit var backgroundControl: TextView
     private lateinit var monitorControl: TextView
@@ -163,7 +160,6 @@ class QuantTerminalActivity : AppCompatActivity() {
                         val message = when(result?.optString("source_route")) {
                             "native_binance_1h" -> "On-device historical analysis saved"
                             "cached_native_binance_1h" -> "Cached historical analysis saved; not live"
-                            "optional_backend_unverified" -> "Optional historical backend report saved; unverified"
                             else -> "No valid historical data available"
                         }
                         android.widget.Toast.makeText(this@QuantTerminalActivity,message,android.widget.Toast.LENGTH_SHORT).show()
@@ -204,15 +200,14 @@ class QuantTerminalActivity : AppCompatActivity() {
             .setItems(markets){_,index ->
                 val market=markets[index]
                 val field=android.widget.EditText(this).apply {
-                    hint=if(market=="NFT") "CoinGecko collection ID" else if(market=="NSE") "SBIN / NIFTY50 / BANKNIFTY" else "BSE ticker"
+                    hint=if(market=="NFT") "Imported NFT collection identifier" else if(market=="NSE") "SBIN / NIFTY50 / BANKNIFTY" else "BSE ticker"
                     setSingleLine(true)
                 }
                 androidx.appcompat.app.AlertDialog.Builder(this).setTitle("$market research")
                     .setView(field).setNegativeButton("Cancel",null)
                     .setPositiveButton("Analyze"){_,_ ->
                         val symbol=com.jarvis.assistant.pro.QuantProviderStatus.normalize(market,field.text.toString())
-                        val valid=if(market=="NFT") com.jarvis.assistant.pro.QuantNftProvider.collectionId(symbol)!=null ||
-                            QuantJournal.validSymbol(symbol) else QuantJournal.validSymbol(symbol)
+                        val valid=QuantJournal.validSymbol(symbol)
                         if(!valid) {
                             android.widget.Toast.makeText(this,"Invalid research identifier",android.widget.Toast.LENGTH_SHORT).show()
                         } else if(analysisJob?.isActive!=true && QuantProAccess.allowsPlugin(this,QuantProAccess.PLUGIN_ID)) {
@@ -223,11 +218,8 @@ class QuantTerminalActivity : AppCompatActivity() {
                                 if(!QuantProAccess.allowsPlugin(this@QuantTerminalActivity,QuantProAccess.PLUGIN_ID)) return@launch
                                 val route=result?.optString("source_route").orEmpty()
                                 providerResearchState=when(route) {
-                                    "twelvedata_licensed_daily_history" -> "$market $symbol · provider daily data received; not live"
-                                    "coingecko_demo_collection_snapshot" -> "NFT $symbol · collection snapshot received; freshness unverified"
-                                    "user_supplied_csv_unverified" -> "$market $symbol · imported historical fallback; provider not verified"
-                                    "optional_backend_unverified" -> "$market $symbol · optional backend evidence; direct provider not verified"
-                                    else -> "$market $symbol · no valid data · "+(result?.optString("provider_status")?.takeIf{it.isNotBlank()} ?: "check key, entitlement, symbol and network")
+                                    "user_supplied_csv_unverified" -> "$market $symbol · imported historical research; not live"
+                                    else -> "$market $symbol · no valid data · "+(result?.optString("provider_status")?.takeIf{it.isNotBlank()} ?: "import authorized historical CSV")
                                 }
                                 if(!isFinishing && !isDestroyed) {
                                     render()
@@ -241,66 +233,8 @@ class QuantTerminalActivity : AppCompatActivity() {
                     }.show()
             }.setNegativeButton("Cancel",null).show()
     }
-    private fun configureStockData() {
-        val field=android.widget.EditText(this).apply {
-            hint="Personal licensed Twelve Data API key"
-            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Stock data (optional)")
-            .setMessage("End-of-day data only. Your plan must authorize the requested exchange and symbol. No broker access.")
-            .setView(field).setNegativeButton("Cancel",null)
-            .setNeutralButton("Clear"){_,_->com.jarvis.assistant.pro.QuantStockProvider.clear(this)}
-            .setPositiveButton("Save"){_,_->
-                val ok=com.jarvis.assistant.pro.QuantStockProvider.save(this,field.text.toString().trim())
-                android.widget.Toast.makeText(this,if(ok)"Data key saved; connectivity not yet verified" else "Invalid data key",android.widget.Toast.LENGTH_SHORT).show()
-            }.show()
-    }
-    private fun configureNftData() {
-        val field=android.widget.EditText(this).apply {
-            hint="Personal CoinGecko demo API key"
-            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("NFT data (optional)")
-            .setMessage("Personal read-only data key. Stored locally; no wallet or trading access.")
-            .setView(field).setNegativeButton("Cancel",null)
-            .setNeutralButton("Clear"){_,_->com.jarvis.assistant.pro.QuantNftProvider.clear(this)}
-            .setPositiveButton("Save"){_,_->
-                val ok=com.jarvis.assistant.pro.QuantNftProvider.save(this,field.text.toString().trim())
-                android.widget.Toast.makeText(this,if(ok)"Data key saved; connectivity not yet verified" else "Invalid data key",android.widget.Toast.LENGTH_SHORT).show()
-            }.show()
-    }
-    private fun checkBackend() {
-        healthJob?.cancel()
-        healthJob = lifecycleScope.launch {
-            val health = QuantBackendClient.health(this@QuantTerminalActivity)
-            val engines = health?.optJSONObject("engines")
-            val present = engines?.let { e -> e.keys().asSequence().count { e.optJSONObject(it)?.optBoolean("package_present") == true } } ?: 0
-            backendState = if(health == null) "Optional backend unavailable / not configured · native crypto supported" else "Backend reachable · $present/8 packages reported installed · runtime not verified"
-            engineStatus = listOf("qlib","rd-agent","chronos","tradingagents","nautilustrader","finrl","cryptofeed","openalgo").map { name ->
-                val item = engines?.optJSONObject(name)
-                name + " · " + when { health == null -> "not checked"; item?.optBoolean("package_present") == true -> "package present / runtime unverified"; else -> "not reported installed" }
-            }
-            if (!isFinishing) render()
-        }
-    }
-    private fun configureBackend() {
-        val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18),dp(8),dp(18),dp(8)) }
-        val address = android.widget.EditText(this).apply { hint = "https://your-server.example"; setSingleLine(true); setText(QuantBackendClient.config(this@QuantTerminalActivity)?.url?.toString().orEmpty()) }
-        val token = android.widget.EditText(this).apply { hint = "Private report service token (not broker key)"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine(true) }
-        fields.addView(address); fields.addView(token)
-        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Read-only research backend").setView(fields)
-            .setPositiveButton("Save") { _,_ ->
-                val ok = QuantBackendClient.save(this,address.text.toString(),token.text.toString())
-                android.widget.Toast.makeText(this,if(ok) "Backend saved; checking" else "Invalid HTTPS origin or token",android.widget.Toast.LENGTH_SHORT).show()
-                if(ok) checkBackend()
-            }.setNeutralButton("Disconnect") { _,_ -> QuantBackendClient.clear(this); checkBackend() }
-            .setNegativeButton("Cancel",null).show()
-    }
     override fun onStop() {
         stopMonitor()
-        healthJob?.cancel()
         if(analysisJob?.isActive==true && providerResearchState.endsWith(" · requesting research")) providerResearchState="Research cancelled · terminal closed"
         analysisJob?.cancel()
         stopStream()
@@ -325,6 +259,7 @@ class QuantTerminalActivity : AppCompatActivity() {
     private fun date(at: Long): String = if (at > 0L) DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(at)) else "Unknown time"
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        lifecycleScope.launch(Dispatchers.IO) { com.jarvis.assistant.pro.QuantKeylessMigration.clear(this@QuantTerminalActivity) }
         if (!QuantProAccess.allowsPlugin(this, QuantProAccess.PLUGIN_ID)) { finish(); return }
         window.statusBarColor = bg; window.navigationBarColor = bg
         val root = LinearLayout(this).apply {
@@ -342,8 +277,6 @@ class QuantTerminalActivity : AppCompatActivity() {
         controls.addView(label("Refresh quotes", 13f, cyan).apply { setOnClickListener { refreshQuotes() } }, LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(label("Import report", 13f, cyan).apply { setOnClickListener { reportPicker.launch(arrayOf("application/json", "text/plain")) } }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(controls)
-        root.addView(label("Stock daily data settings",14f,cyan).apply { setOnClickListener { configureStockData() } })
-        root.addView(label("NFT data settings",14f,cyan).apply { setOnClickListener { configureNftData() } })
         streamControl=label("Start public crypto stream",14f,cyan,true).apply { setOnClickListener { toggleStream() } }
         streamStatus=label("Stream off · no live quote",11f,muted)
         root.addView(streamControl); root.addView(streamStatus)
@@ -354,7 +287,6 @@ class QuantTerminalActivity : AppCompatActivity() {
         root.addView(monitorControl)
         backgroundControl = label(if(QuantAlertJob.enabled(this)) "Disable background alerts" else "Enable background alerts",14f,cyan,true).apply { setOnClickListener { toggleBackground() } }
         root.addView(backgroundControl)
-        root.addView(label("Backend settings / health",14f,cyan).apply { setOnClickListener { configureBackend() } })
         val scroll = ScrollView(this).apply { isFillViewport = true }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(14), 0, dp(16)) }
         scroll.addView(body)
@@ -364,7 +296,7 @@ class QuantTerminalActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!QuantProAccess.allowsPlugin(this, QuantProAccess.PLUGIN_ID)) { finish(); return }
-        if (::body.isInitialized) { render(); checkBackend() }
+        if (::body.isInitialized) render()
     }
     private fun render() {
         if (!QuantProAccess.allowsPlugin(this, QuantProAccess.PLUGIN_ID)) { finish(); return }
@@ -374,15 +306,13 @@ class QuantTerminalActivity : AppCompatActivity() {
             addView(label("MARKET RADAR", 12f, cyan, true))
             addView(label("${rows.length()}  tracked assets", 25f, white, true))
             addView(label("Public data snapshots • Local research journal", 12f, muted))
-            addView(label(backendState,12f,muted))
             addView(label(providerResearchState,12f,muted))
-            addView(label("Advanced engine runtime verification pending",12f,muted))
+            addView(label("Keyless research · crypto public API · stock/index/NFT historical import",12f,muted))
             addView(label(if(QuantAlertJob.enabled(this@QuantTerminalActivity)) "Background snapshots enabled · OS scheduled, 15+ min" else "Background alerts off",11f,muted))
             addView(label("Manual trading only · No broker access", 12f, cyan))
             addView(label(if (monitorJob?.isActive == true) "MONITOR ON · 60s between cycles, 10 rotating assets" else "MONITOR OFF · Opt in on this screen",11f,muted))
             addView(label(lastCycle,11f,muted))
             addView(label(alertSummary,11f,cyan))
-            for (status in engineStatus) addView(label(status,11f,muted))
             addView(RadarView(), LinearLayout.LayoutParams(-1,dp(120)))
         })
         if (rows.length() == 0) body.addView(section().apply {

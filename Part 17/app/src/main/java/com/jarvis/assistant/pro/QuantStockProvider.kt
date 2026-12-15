@@ -1,43 +1,16 @@
 package com.jarvis.assistant.pro
 
-import android.content.Context
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Request
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
-/** Optional licensed daily market data; never an intraday feed or trading account. */
+/** Historical parser retained for existing regression fixtures; no network or credential path. */
 internal object QuantStockProvider {
     private val zone=ZoneId.of("Asia/Kolkata")
-    private fun prefs(c:Context)=EncryptedSharedPreferences.create(c.applicationContext,
-        "quant_stock_data_config",MasterKey.Builder(c.applicationContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
-    private fun validKey(key:String)=key.length in 8..256 && key.all{it.code in 33..126}
-    fun save(c:Context,key:String):Boolean {
-        if(!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID) || !validKey(key))return false
-        return runCatching{prefs(c).edit().putString("data_key",key).commit()}.getOrDefault(false)
-    }
-    fun clear(c:Context){runCatching{prefs(c).edit().clear().commit()}}
     private fun mic(market:String)=when(market){"NSE"->"XNSE";"BSE"->"XBOM";else->null}
     private fun isIndex(market:String,symbol:String)=market=="NSE" && symbol in setOf("NIFTY50","BANKNIFTY")
-    fun request(c:Context,market:String,symbol:String):Request? {
-        if(!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID) || !QuantJournal.validSymbol(symbol))return null
-        val exchange=mic(market) ?: return null
-        val key=runCatching{prefs(c).getString("data_key",null)}.getOrNull() ?: return null
-        if(!validKey(key))return null
-        val url="https://api.twelvedata.com/time_series".toHttpUrl().newBuilder()
-            .addQueryParameter("symbol",symbol).addQueryParameter("mic_code",exchange)
-            .addQueryParameter("interval","1day").addQueryParameter("outputsize","300")
-            .addQueryParameter("order","asc").addQueryParameter("format","JSON").build()
-        return Request.Builder().url(url).header("Authorization","apikey "+key).get().build()
-    }
     internal fun parse(data:JSONObject,market:String,symbol:String,now:Long,
         scorer:((DoubleArray,DoubleArray,Double)->Double?)?=null):JSONObject? = try {
         val expectedMic=requireNotNull(mic(market))
