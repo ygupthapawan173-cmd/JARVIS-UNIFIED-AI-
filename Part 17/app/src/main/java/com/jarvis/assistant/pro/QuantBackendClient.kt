@@ -17,6 +17,8 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Read-only fixed API paths, no redirects, no broker credentials or model-generated host. */
 object QuantBackendClient {
@@ -50,7 +52,7 @@ object QuantBackendClient {
     }
     fun clear(context: Context) { runCatching { prefs(context).edit().clear().commit() } }
 
-    private suspend fun request(request: Request): JSONObject = suspendCancellableCoroutine { cont ->
+    private suspend fun requestText(request: Request, maxBytes: Long = 64_000L): String = suspendCancellableCoroutine { cont ->
         val call = client.newCall(request)
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
@@ -60,8 +62,8 @@ object QuantBackendClient {
                     val value = response.use {
                         if (!it.isSuccessful) throw IOException("HTTP " + it.code)
                         val body = it.body ?: throw IOException("Empty response")
-                        if (body.source().request(64_001L)) throw IOException("Response too large")
-                        JSONObject(body.string())
+                        if (body.source().request(maxBytes + 1)) throw IOException("Response too large")
+                        body.string()
                     }
                     if (cont.isActive) cont.resume(value)
                 } catch (e: Exception) {
@@ -69,6 +71,20 @@ object QuantBackendClient {
                 }
             }
         })
+    }
+    private suspend fun request(request: Request): JSONObject = JSONObject(requestText(request))
+    private suspend fun nativeAnalysis(c: Context, symbol: String): Boolean {
+        if (!Regex("[A-Z0-9]{1,24}").matches(symbol)) return false
+        return try {
+            val url = "https://data-api.binance.vision/api/v3/klines".toHttpUrlOrNull()!!.newBuilder()
+                .addQueryParameter("symbol",symbol).addQueryParameter("interval","1h")
+                .addQueryParameter("limit","300").build()
+            val raw = requestText(Request.Builder().url(url).get().build(), 256_000L)
+            val report = withContext(Dispatchers.Default) {
+                QuantNativeCore.report(symbol,QuantNativeCore.parse(raw,"1h",System.currentTimeMillis()),"1h")
+            }
+            QuantJournal.acceptNativeReport(c,report)
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
     }
     private suspend fun backend(c: Context, route: String, market: String? = null, symbol: String? = null): JSONObject? {
         if (!QuantProAccess.allowsPlugin(c, QuantProAccess.PLUGIN_ID)) return null
@@ -85,6 +101,8 @@ object QuantBackendClient {
     suspend fun health(c: Context): JSONObject? = backend(c,"health")
     suspend fun analyze(c: Context, market: String, symbol: String): Boolean {
         if (market !in setOf("NSE","BSE","CRYPTO") || !QuantJournal.validSymbol(symbol)) return false
+        if (!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID)) return false
+        if (market == "CRYPTO" && nativeAnalysis(c,symbol)) return true
         val report = backend(c,"analyze",market,symbol) ?: return false
         if (report.optString("market") != market || report.optString("symbol") != symbol) return false
         return QuantJournal.importReport(c,report.toString())
