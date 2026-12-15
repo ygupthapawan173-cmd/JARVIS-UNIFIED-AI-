@@ -102,6 +102,55 @@ jobs:
           assert get("/v1/analyze?market=NSE&symbol=FIXTURE",method="POST")[0]==404
           print("Production Compose services and Caddy read-only routes passed with local TLS.")
           PY
+      - name: Verify backend and proxy restart recovery with existing TLS trust
+        run: |
+          export QUANT_DATA_DIR="$RUNNER_TEMP/quant-production-data"
+          compose() {
+            docker compose -p quant-production-ci -f compose.yaml -f compose.production.yaml -f "$RUNNER_TEMP/quant-ci-overlay.yaml" "$@"
+          }
+          verify() {
+            python - <<'PY'
+          import json, os, ssl, time
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError, URLError
+          ctx = ssl.create_default_context(cafile=str(Path(os.environ["RUNNER_TEMP"])/"quant-ca.crt"))
+          base = "https://localhost:18443"
+          headers = {"Authorization":"Bearer "+os.environ["QUANT_REPORT_TOKEN"]}
+          for _ in range(45):
+              try:
+                  with urlopen(Request(base+"/v1/health",headers=headers),context=ctx,timeout=3) as response:
+                      health=json.load(response)
+                  assert health["orders_enabled"] is False and len(health["engines"])==8
+                  break
+              except (URLError, TimeoutError):
+                  time.sleep(1)
+          else:
+              raise RuntimeError("Service failed to recover")
+          with urlopen(Request(base+"/v1/analyze?market=NSE&symbol=FIXTURE",headers=headers),context=ctx,timeout=5) as response:
+              report=json.load(response)
+          assert report["metrics"]["last_close"]==101 and report["orders_enabled"] is False
+          try:
+              urlopen(base+"/v1/health",context=ctx,timeout=5).close()
+          except HTTPError as exc:
+              assert exc.code==401
+          else:
+              raise AssertionError("Authentication was lost after restart")
+          print("HTTPS report and authentication recovered with original trusted CA.")
+          PY
+          }
+          compose restart quant
+          verify
+          compose restart caddy
+          verify
+          container="$(compose ps -q quant)"
+          test -n "$container"
+          for i in $(seq 1 45); do
+            state="$(docker inspect --format '{{.State.Health.Status}}' "$container")"
+            if [ "$state" = healthy ]; then break; fi
+            sleep 1
+          done
+          test "$state" = healthy
       - name: Clean up test containers and local certificate volumes
         if: always()
         run: |
