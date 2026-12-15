@@ -210,7 +210,7 @@ class QuantTerminalActivity : AppCompatActivity() {
                 androidx.appcompat.app.AlertDialog.Builder(this).setTitle("$market research")
                     .setView(field).setNegativeButton("Cancel",null)
                     .setPositiveButton("Analyze"){_,_ ->
-                        val symbol=field.text.toString().trim().uppercase(Locale.ROOT)
+                        val symbol=com.jarvis.assistant.pro.QuantProviderStatus.normalize(market,field.text.toString())
                         val valid=if(market=="NFT") com.jarvis.assistant.pro.QuantNftProvider.collectionId(symbol)!=null ||
                             QuantJournal.validSymbol(symbol) else QuantJournal.validSymbol(symbol)
                         if(!valid) {
@@ -227,7 +227,7 @@ class QuantTerminalActivity : AppCompatActivity() {
                                     "coingecko_demo_collection_snapshot" -> "NFT $symbol · collection snapshot received; freshness unverified"
                                     "user_supplied_csv_unverified" -> "$market $symbol · imported historical fallback; provider not verified"
                                     "optional_backend_unverified" -> "$market $symbol · optional backend evidence; direct provider not verified"
-                                    else -> "$market $symbol · no valid data; check key, entitlement, symbol and network"
+                                    else -> "$market $symbol · no valid data · "+(result?.optString("provider_status")?.takeIf{it.isNotBlank()} ?: "check key, entitlement, symbol and network")
                                 }
                                 if(!isFinishing && !isDestroyed) {
                                     render()

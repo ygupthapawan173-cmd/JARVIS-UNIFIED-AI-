@@ -78,6 +78,7 @@ internal object QuantStockProvider {
             .put("session_date",last.toString()).put("session_timezone","Asia/Kolkata")
             .put("retrieved_at",Instant.ofEpochMilli(now).toString())
             .put("observation_time_precision","session_date_only")
+            .put("calendar_days_since_session",java.time.temporal.ChronoUnit.DAYS.between(last,today))
             .put("live_feed_verified",false).put("orders_enabled",false)
             .put("metrics",JSONObject().put("last_close",closes.last()).put("sma20",closes.takeLast(20).average())
                 .put("sma50",closes.takeLast(50).average()))

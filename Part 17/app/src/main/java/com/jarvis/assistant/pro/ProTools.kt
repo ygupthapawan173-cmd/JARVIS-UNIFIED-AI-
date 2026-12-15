@@ -181,7 +181,7 @@ object ProTools {
             "qox_backend_report" -> {
                 val evidence = QuantBackendClient.analyzeEvidence(context,args.optString("market").uppercase(Locale.ROOT),args.optString("symbol").uppercase(Locale.ROOT))
                 if (evidence != null) FeatureTools.ok(result,evidence.toString())
-                else FeatureTools.fail(result,"No valid historical data available. Crypto: direct history/cache; stock, index and NFT: authorized local dataset or configured backend where supported.")
+                else FeatureTools.fail(result,"No valid research evidence available. Check market, symbol, provider configuration, entitlement or local history.")
             }
             "qox_track_levels" -> {
                 if (QuantJournal.trackLevels(context,args.optString("market"),args.optString("symbol"),args.optString("direction"),args.optDouble("entry"),args.optDouble("target"),args.optDouble("stop"))) FeatureTools.ok(result,"Hypothetical levels saved. No orders or automatic alerts.")

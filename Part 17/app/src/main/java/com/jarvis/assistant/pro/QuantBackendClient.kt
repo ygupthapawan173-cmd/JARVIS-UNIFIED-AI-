@@ -52,6 +52,7 @@ object QuantBackendClient {
     }
     fun clear(context: Context) { runCatching { prefs(context).edit().clear().commit() } }
 
+    private class HttpFailure(val code:Int): IOException("HTTP " + code)
     private suspend fun requestText(request: Request, maxBytes: Long = 64_000L): String = suspendCancellableCoroutine { cont ->
         val call = client.newCall(request)
         cont.invokeOnCancellation { call.cancel() }
@@ -60,7 +61,7 @@ object QuantBackendClient {
             override fun onResponse(call: Call, response: Response) {
                 try {
                     val value = response.use {
-                        if (!it.isSuccessful) throw IOException("HTTP " + it.code)
+                        if (!it.isSuccessful) throw HttpFailure(it.code)
                         val body = it.body ?: throw IOException("Empty response")
                         if (body.source().request(maxBytes + 1)) throw IOException("Response too large")
                         body.string()
@@ -112,23 +113,34 @@ object QuantBackendClient {
     }
     suspend fun health(c: Context): JSONObject? = backend(c,"health")
     suspend fun analyze(c: Context, market: String, symbol: String): Boolean =
-        analyzeEvidence(c,market,symbol) != null
+        analyzeEvidence(c,market,symbol)?.optString("status")?.let { it != "research_unavailable" } == true
 
-    internal suspend fun analyzeEvidence(c: Context, market: String, symbol: String): JSONObject? {
+    internal suspend fun analyzeEvidence(c: Context, market: String, rawSymbol: String): JSONObject? {
+        val symbol=QuantProviderStatus.normalize(market,rawSymbol)
         if (market !in setOf("NSE","BSE","CRYPTO","NFT")) return null
         if (market == "NFT") {
             if (QuantNftProvider.collectionId(symbol)==null && !QuantJournal.validSymbol(symbol)) return null
         } else if (!QuantJournal.validSymbol(symbol)) return null
         if (!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID)) return null
+        var providerStatus="not_configured_or_invalid_identifier"
+        val provider=if(market=="NFT") "coingecko_demo" else "twelvedata_daily"
         if (market == "NFT") {
             val req=withContext(Dispatchers.IO){QuantNftProvider.request(c,symbol)}
             if(req!=null) {
                 try {
                     val raw=requestText(req,512_000L)
-                    QuantNftProvider.parse(JSONObject(raw),symbol,System.currentTimeMillis())?.let{return it}
-                } catch(e:CancellationException){throw e} catch(_:Exception){}
+                    QuantNftProvider.parse(JSONObject(raw),symbol,System.currentTimeMillis())?.let {
+                        return it.takeIf { QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID) }
+                    }
+                    providerStatus="invalid_or_unavailable_data"
+                } catch(e:CancellationException){throw e}
+                  catch(e:HttpFailure){providerStatus=QuantProviderStatus.http(e.code)}
+                  catch(_:Exception){providerStatus="network_or_invalid_response"}
             }
-            return withContext(Dispatchers.IO){QuantLocalMarketStore.read(c,market,symbol)}
+            if(!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID))return null
+            val fallback=withContext(Dispatchers.IO){QuantLocalMarketStore.read(c,market,symbol)}
+            return fallback?.let{QuantProviderStatus.attachFallback(it,providerStatus,provider)}
+                ?: QuantProviderStatus.diagnostic(market,symbol,providerStatus,provider)
         }
         if (market in setOf("NSE","BSE")) {
             val req=withContext(Dispatchers.IO){QuantStockProvider.request(c,market,symbol)}
@@ -138,17 +150,24 @@ object QuantBackendClient {
                     val evidence=withContext(Dispatchers.Default){
                         QuantStockProvider.parse(JSONObject(raw),market,symbol,System.currentTimeMillis(),QuantOnnxScorer::score)
                     }
-                    if(evidence!=null)return evidence
-                } catch(e:CancellationException){throw e} catch(_:Exception){}
+                    if(evidence!=null)return evidence.takeIf{QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID)}
+                    providerStatus="invalid_or_unavailable_data"
+                } catch(e:CancellationException){throw e}
+                  catch(e:HttpFailure){providerStatus=QuantProviderStatus.http(e.code)}
+                  catch(_:Exception){providerStatus="network_or_invalid_response"}
             }
         }
         if (market == "CRYPTO") nativeAnalysis(c,symbol)?.let { return it }
         val report = backend(c,"analyze",market,symbol)
         if (report != null && report.optString("market") == market && report.optString("symbol") == symbol) {
             val evidence = researchEvidence(report,"optional_backend_unverified")
-            if (evidence != null && QuantJournal.importReport(c,report.toString())) return evidence
+            if (evidence != null && QuantJournal.importReport(c,report.toString())) return if(market=="CRYPTO") evidence else QuantProviderStatus.attachFallback(evidence,providerStatus,provider)
         }
-        return if (market == "CRYPTO") cachedAnalysis(c,symbol) else withContext(Dispatchers.IO) { QuantLocalMarketStore.read(c,market,symbol) }
+        if(market=="CRYPTO")return cachedAnalysis(c,symbol)
+        if(!QuantProAccess.allowsPlugin(c,QuantProAccess.PLUGIN_ID))return null
+        val fallback=withContext(Dispatchers.IO){QuantLocalMarketStore.read(c,market,symbol)}
+        return fallback?.let{QuantProviderStatus.attachFallback(it,providerStatus,provider)}
+            ?: QuantProviderStatus.diagnostic(market,symbol,providerStatus,provider)
     }
 
     /** Only bounded numeric historical evidence is passed to the conversational model. */

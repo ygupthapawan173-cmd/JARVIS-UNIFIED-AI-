@@ -95,3 +95,6 @@ Added a separate API 34 x86_64 emulator workflow that requires actual JNI ONNX s
 
 ## Emulator recovery and direct provider research
 The first native Android CI run failed before instrumentation because KVM was inaccessible. The workflow now selects hardware acceleration only when the device is accessible, otherwise attempts software emulation with a bounded extended boot timeout. Native assertions remain mandatory; emulator boot and runtime still require CI confirmation. Terminal now offers explicit NSE/BSE/NFT analysis using the same evidence route as voice, showing direct daily/snapshot results separately from imported/backend fallbacks or unavailable data. No API activation, live stock entitlement or physical tests are implied. Version unchanged until final release verification.
+
+## Consolidated batch 1: provider reliability
+NSE index aliases normalize without substituting ETFs. Direct stock/NFT research returns bounded status codes on unavailable credentials, entitlement, rate limits or invalid data, and preserves fallback provenance. No raw HTTP body or credential is exposed. Daily session age is explicit, not a live quote. The existing optional licensed quote service remains the stock snapshot route; actual real-time entitlement/provider connection is not established by this commit.
