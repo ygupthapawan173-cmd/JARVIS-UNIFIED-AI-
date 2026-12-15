@@ -25,6 +25,7 @@ internal object QuantLocalMarketStore {
                     .put("metrics",JSONObject().put("last_close",closes.last()).put("sma20",closes.takeLast(20).average())
                         .put("sma50",closes.takeLast(50).average()))
                     .put("historical_scenario",QuantSignalJson.scenario(QuantSignalResearch.scenario(bars)))
+                    .put("scenario_evaluation",QuantScenarioEvaluation.evaluate(bars))
                     .put("model_forecast",QuantSignalJson.forecast(QuantSignalResearch.forecast(closes)))
             }
             val key=d.market+":"+d.symbol

@@ -92,6 +92,7 @@ internal object QuantNativeCore {
             .put("market","CRYPTO").put("symbol",symbol).put("metrics",metrics)
             .put("paper_benchmark",benchmark).put("forecast_benchmark",forecastBenchmark(c))
             .put("historical_scenario",QuantSignalJson.scenario(QuantSignalResearch.scenario(researchBars)))
+            .put("scenario_evaluation",QuantScenarioEvaluation.evaluate(researchBars))
             .put("model_forecast",QuantSignalJson.forecast(QuantSignalResearch.forecast(c)))
             .put("evidence",JSONArray()).put("orders_enabled",false)
     }

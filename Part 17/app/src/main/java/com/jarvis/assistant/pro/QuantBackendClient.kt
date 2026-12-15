@@ -151,7 +151,7 @@ object QuantBackendClient {
         }
         result.put("metrics",clean)
         if (route != "optional_backend_unverified") {
-            for (key in listOf("historical_scenario","model_forecast")) {
+            for (key in listOf("historical_scenario","model_forecast","scenario_evaluation")) {
                 report.optJSONObject(key)?.let { result.put(key,it) }
             }
             report.optJSONObject("forecast_benchmark")?.let { benchmark ->

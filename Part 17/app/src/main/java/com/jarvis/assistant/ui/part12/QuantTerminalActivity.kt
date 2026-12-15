@@ -363,6 +363,15 @@ class QuantTerminalActivity : AppCompatActivity() {
                             addView(label("Historical targets: " + scenario.optJSONArray("targets").toString(),12f,white))
                         }
                     }
+                    report.optJSONObject("scenario_evaluation")?.let { evaluation ->
+                        addView(label("HISTORICAL TOUCH EVALUATION · NO VERIFIED FILLS",11f,cyan,true))
+                        addView(label("Six-bar windows: " + evaluation.optInt("windows"),12f,white))
+                        val counts=evaluation.optJSONObject("counts")
+                        if(counts!=null) for(key in listOf("no_setup","entry_not_observed","ambiguous","stop_observed","target_observed","unresolved"))
+                            addView(label(key + ": " + counts.optInt(key),12f,white))
+                        if(!evaluation.isNull("target_fraction_among_resolved"))
+                            addView(label(String.format(Locale.US,"Target touches among resolved: %.1f%%",100*evaluation.optDouble("target_fraction_among_resolved")),12f,muted))
+                    }
                     report.optJSONObject("model_forecast")?.let { forecast ->
                         addView(label("RIDGE AR(3) · HISTORICAL MODEL, NOT CALIBRATED",11f,cyan,true))
                         for (key in listOf("next_bar_estimate","empirical_residual_low","empirical_residual_high","mae","persistence_mae"))

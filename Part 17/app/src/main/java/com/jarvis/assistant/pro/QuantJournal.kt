@@ -180,7 +180,7 @@ object QuantJournal {
                 if (v.isFinite()) sanitized.put(key, v)
             }
             if (native) {
-                for (key in listOf("historical_scenario","model_forecast")) {
+                for (key in listOf("historical_scenario","model_forecast","scenario_evaluation")) {
                     report.optJSONObject(key)?.let { sanitized.put(key,it) }
                 }
             }
