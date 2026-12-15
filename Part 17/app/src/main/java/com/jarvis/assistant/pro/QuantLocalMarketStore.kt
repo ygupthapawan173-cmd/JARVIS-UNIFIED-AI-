@@ -13,6 +13,8 @@ internal object QuantLocalMarketStore {
             val report=JSONObject().put("market",d.market).put("symbol",d.symbol).put("currency",d.currency)
                 .put("source_route","user_supplied_csv_unverified").put("status","historical_research_only")
                 .put("live_feed_verified",false).put("orders_enabled",false)
+                .put("source_label_user_supplied",d.source)
+                .put("observation_time_precision",if(d.sessionDatesOnly) "session_date_only" else "user_supplied_timestamp")
             if(d.market=="NFT"){
                 val m=QuantLocalMarketData.nftMetrics(d)
                 report.put("as_of",Instant.ofEpochMilli(m.observedAt).toString())
@@ -20,6 +22,9 @@ internal object QuantLocalMarketStore {
                         .put("last_period_sales",m.sales).put("floor_change_over_up_to_seven_observations",m.floorChange))
             } else {
                 val bars=d.bars; val closes=bars.map{it.close}
+                if(d.sessionDatesOnly) report.put("session_date",Instant.ofEpochMilli(bars.last().at)
+                    .atZone(java.time.ZoneId.of("Asia/Kolkata")).toLocalDate().toString())
+                    .put("session_timezone","Asia/Kolkata").put("as_of_is_ordering_marker",true)
                 report.put("as_of",Instant.ofEpochMilli(bars.last().at).toString())
                     .put("instrument_type",if(QuantLocalMarketData.isIndex(d)) "index" else "stock")
                     .put("metrics",JSONObject().put("last_close",closes.last()).put("sma20",closes.takeLast(20).average())
