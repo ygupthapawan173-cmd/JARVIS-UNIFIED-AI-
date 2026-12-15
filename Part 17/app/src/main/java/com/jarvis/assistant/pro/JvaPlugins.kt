@@ -33,6 +33,7 @@ object JvaPlugins {
         if (o.optInt("jva", 0) < 1) return "Missing \"jva\": 1 at the top of the file."
         val id = o.optString("id", "").trim().lowercase()
         if (!ID_RE.matches(id)) return "\"id\" must be 2-40 characters: a-z, 0-9, _ or -."
+        if (RetiredPlugins.isRetired(id)) return RetiredPlugins.MESSAGE
         if (!QuantProAccess.allowsPlugin(context, id)) return QuantProAccess.REQUIRED_MESSAGE
         if (o.optString("name", "").isBlank()) return "\"name\" is required."
         if (o.optString("html", "").length > 1_500_000) return "The html part is too big (limit about 1.5 MB)."
@@ -52,6 +53,7 @@ object JvaPlugins {
         if (text.length > 1_600_000) return "Plugin is too large."
         val o = try { JSONObject(text) } catch (_: Exception) { return "Invalid plugin JSON." }
         if (o.optInt("jva") != 1 || !ID_RE.matches(o.optString("id"))) return "Invalid plugin ID or format."
+        if (RetiredPlugins.isRetired(o.optString("id"))) return RetiredPlugins.MESSAGE
         if (o.optString("name").isBlank()) return "Name is required."
         if (o.optString("category") !in setOf("games", "apps", "coding", "tools", "skills")) return "Invalid category."
         if (o.has("tools") || o.has("python")) return "Local revisions cannot add network tools or PC scripts."
@@ -72,6 +74,7 @@ object JvaPlugins {
             "Only documented tool-draft fields are supported."
         }
         require(o.optInt("jva") == 1 && ID_RE.matches(o.optString("id")) && o.optString("category") == "tools")
+        require(!RetiredPlugins.isRetired(o.optString("id"))) { RetiredPlugins.MESSAGE }
         require(o.optString("name").isNotBlank() && o.optString("name").length <= 100)
         require(o.optString("description").isNotBlank() && o.optString("description").length <= 500)
         require(o.optString("instructions").length <= 1500)
@@ -182,6 +185,7 @@ object JvaPlugins {
     }
 
     internal fun validateExistingToolPackage(text: String): String? = try {
+        require(!RetiredPlugins.isRetired(JSONObject(text).optString("id"))) { RetiredPlugins.MESSAGE }
         toolRevisionSource(text)
         null
     } catch (e: Exception) { e.message ?: "Unsupported tool package." }
@@ -467,8 +471,35 @@ object JvaPlugins {
         return deleted
     }
 
+    /** Remove only retired packages and their own revision/draft remnants. Run on app startup. */
+    @Synchronized
+    fun purgeRetired(context: Context) {
+        val folder = dir(context)
+        val ids = mutableSetOf<String>()
+        folder.listFiles()?.forEach { f ->
+            val id = f.name.substringBefore(".jva")
+            if (ID_RE.matches(id) && RetiredPlugins.isRetired(id)) ids.add(id)
+        }
+        val history = revisionHistory(context)
+        history.all.keys.forEach { key ->
+            val id = key.removePrefix("tool:")
+            if (ID_RE.matches(id) && RetiredPlugins.isRetired(id)) ids.add(id)
+        }
+        for (id in ids) {
+            runCatching { remove(context, id) }
+            android.util.AtomicFile(File(folder, "$id.jva")).delete()
+            history.edit().remove(id).remove("tool:" + id).apply()
+        }
+        File(context.applicationContext.filesDir, "jva_drafts").listFiles()?.forEach { file ->
+            val id = file.name.substringBefore(".jva").substringBeforeLast("-")
+            if (file.isFile && ID_RE.matches(id) && RetiredPlugins.isRetired(id)) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
     fun rawText(context: Context, id: String): String? =
-        if (ID_RE.matches(id)) File(dir(context), "$id.jva").takeIf { it.exists() }?.readText() else null
+        if (ID_RE.matches(id) && !RetiredPlugins.isRetired(id)) File(dir(context), "$id.jva").takeIf { it.exists() }?.readText() else null
 
     fun htmlOf(context: Context, id: String): String? = try {
         rawText(context, id)?.let { JSONObject(it).optString("html", "").ifBlank { null } }
@@ -480,6 +511,7 @@ object JvaPlugins {
         for (f in files.sortedBy { it.name }) {
             try {
                 val o = JSONObject(f.readText())
+                if (RetiredPlugins.isRetired(o.optString("id")) || RetiredPlugins.isRetired(f.nameWithoutExtension)) continue
                 val tools = o.optJSONArray("tools") ?: JSONArray()
                 out.add(
                     Jva(

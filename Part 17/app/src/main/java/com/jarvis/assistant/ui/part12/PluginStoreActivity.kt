@@ -10,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import com.jarvis.assistant.pro.JvaPlugins
 import com.jarvis.assistant.pro.PluginImporter
 import com.jarvis.assistant.pro.QuantProAccess
+import com.jarvis.assistant.pro.RetiredPlugins
 import com.jarvis.assistant.util.ThemeManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -228,14 +229,14 @@ class PluginStoreActivity : AppCompatActivity() {
         for (i in col.childCount - 1 downTo 0) if (col.getChildAt(i).tag == "item" || col.getChildAt(i).tag == "filter") col.removeViewAt(i)
         val installed = JvaPlugins.list(this).map { it.id }.toSet()
         val bar = LinearLayout(this)
-        for (c in listOf("all", "games", "coding", "tools", "apps", "skills")) bar.addView(UiKit.chip(this, c, filter == c) { filter = c; render() })
+        for (c in listOf("all", "coding", "tools", "apps", "skills")) bar.addView(UiKit.chip(this, c, filter == c) { filter = c; render() })
         val filters = android.widget.HorizontalScrollView(this).apply {
             tag = "filter"
             isHorizontalScrollBarEnabled = false
             addView(bar)
         }
         col.addView(filters)
-        for (it in items.filter { (filter == "all" || it.category == filter) && QuantProAccess.allowsPlugin(this, it.id) }) {
+        for (it in items.filter { (filter == "all" || it.category == filter) && !RetiredPlugins.isStoreRetired(it.id, it.category) && QuantProAccess.allowsPlugin(this, it.id) }) {
             val card = UiKit.card(this); card.tag = "item"
             card.addView(UiKit.label(this, it.name + "  \u00B7  " + it.category, 16f, bold = true))
             if (it.version.isNotBlank()) card.addView(UiKit.label(this, "Version " + it.version, 11f, muted = true))

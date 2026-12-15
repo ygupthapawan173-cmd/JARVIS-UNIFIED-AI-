@@ -1,11 +1,8 @@
 {
   "schemaVersion": 1,
   "files": [
-    "air_hockey.jva",
     "bug_hunter.jva",
-    "carrom_pro.jva",
     "daily_planner.jva",
-    "game_2048.jva",
     "jarvis_development_studio.jva",
     "jarvis_feature_discovery.jva",
     "jarvis_knowledge_discovery.jva",
@@ -14,18 +11,8 @@
     "jarvis_quant_omega_x.jva",
     "jarvis_source_reader.jva",
     "jarvis_voice_interruption.jva",
-    "memory_match.jva",
-    "pool_clear.jva",
     "pro_coder.jva",
-    "screen_game_buddy.jva",
-    "snake_game.jva",
     "study_buddy.jva",
-    "tic_tac_toe.jva",
-    "universal_tool_studio_rw.jva",
-    "veela_emotional_core.jva",
-    "veela_passion_x.jva",
-    "veela_roleplay_x.jva",
-    "veela_ultra_voice_x.jva",
-    "veela_unbound.jva"
+    "universal_tool_studio_rw.jva"
   ]
 }

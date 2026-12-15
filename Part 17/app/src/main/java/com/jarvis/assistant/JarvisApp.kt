@@ -62,6 +62,7 @@ class JarvisApp : Application() {
         super.onCreate()
         instance = this
         preferences = AppPreferences(this)
+        runCatching { com.jarvis.assistant.pro.JvaPlugins.purgeRetired(this) }
         chatRepository = ChatRepository(preferences)
 
         // Memory System
