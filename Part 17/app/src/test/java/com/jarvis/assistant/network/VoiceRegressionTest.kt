@@ -1,0 +1,138 @@
+package com.jarvis.assistant.network
+
+import com.jarvis.assistant.audio.CaptureHealth
+import com.jarvis.assistant.audio.PlaybackQueue
+import com.jarvis.assistant.automation.command.CommandParser
+import com.jarvis.assistant.automation.command.JarvisCommand
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class VoiceRegressionTest {
+    @Test fun requestsBothTranscriptsWithoutChangingAudioMode() {
+        val setup = JSONObject().put("mode", "AUDIO")
+        LiveStreamGuard.requestTranscripts(setup)
+        assertEquals("AUDIO", setup.getString("mode"))
+        assertNotNull(setup.optJSONObject("inputAudioTranscription"))
+        assertNotNull(setup.optJSONObject("outputAudioTranscription"))
+    }
+
+    @Test fun inputDeltasAndCumulativeUpdatesComposeOneCommand() {
+        val text = StringBuilder()
+        listOf("టార్చ్", "టార్చ్ ఆన్", "చేయి", "టార్చ్ ఆన్ చేయి", ".").forEach {
+            LiveStreamGuard.append(text, it)
+        }
+        assertEquals("టార్చ్ ఆన్ చేయి.", text.toString())
+        assertEquals(JarvisCommand.Flash(true), CommandParser.parse(text.toString()).command)
+    }
+
+    @Test fun repeatedTeluguPhraseIsClippedToOneCopy() {
+        val part = "ఇప్పుడు నేను మీకు చెప్పగలను."
+        val reply = StringBuilder()
+        repeat(3) { LiveStreamGuard.append(reply, part, keepRepeatedPhrases = true) }
+        val cut = requireNotNull(LiveStreamGuard.repeatedTailStart(reply.toString()))
+        assertEquals(part, reply.substring(0, cut).trim())
+    }
+
+    @Test fun doesNotCutShortRepetitionsOrSimilarSentences() {
+        assertNull(LiveStreamGuard.repeatedTailStart("yes yes yes yes"))
+        assertNull(LiveStreamGuard.repeatedTailStart("ఇది మొదటి దశ. ఇది రెండవ దశ. ఇది మూడవ దశ."))
+        assertNull(LiveStreamGuard.repeatedTailStart("The update is ready. The update is ready."))
+    }
+
+    @Test fun interruptionBoundaryDoesNotCompleteTheNewInput() {
+        val gate = LiveTurnBoundary()
+        gate.observeContent()
+        gate.interrupt()
+        assertFalse(gate.acceptsOutput())
+        gate.observeContent() // incoming user speech during interruption
+        assertFalse(gate.finish(true, false))
+        assertFalse(gate.finish(false, true))
+        assertFalse(gate.acceptsOutput())
+        gate.observeContent()
+        assertTrue(gate.acceptsOutput())
+        assertTrue(gate.finish(true, false))
+    }
+
+    @Test fun toolReplayIsDeduplicatedPerSession() {
+        val calls = LiveToolCalls()
+        assertTrue(calls.accept("call-a"))
+        assertFalse(calls.accept("call-a"))
+        assertTrue(calls.accept("call-b"))
+        assertTrue(calls.accept(""))
+        assertTrue(calls.accept(""))
+        calls.reset()
+        assertTrue(calls.accept("call-a"))
+    }
+
+    @Test fun flushCancelsInFlightAsWellAsQueuedSpeech() {
+        val queue = PlaybackQueue()
+        queue.offer(ByteArray(3200) { 8 })
+        queue.offer(ByteArray(3200) { 10 })
+        val inFlight = requireNotNull(queue.poll())
+        assertTrue(queue.isCurrent(inFlight))
+        queue.clear()
+        assertFalse(queue.isCurrent(inFlight))
+        assertNull(queue.poll())
+        queue.offer(inFlight.pcm)
+        assertTrue(queue.isCurrent(requireNotNull(queue.poll())))
+    }
+
+    @Test fun speechPacketsAreDeduplicatedButSilenceAndNewTurnsArePreserved() {
+        val queue = PlaybackQueue()
+        val a = ByteArray(2400) { 12 }
+        val b = ByteArray(2400) { 6 }
+        queue.offer(a)
+        queue.offer(b)
+        queue.offer(a.copyOf())
+        assertArrayEquals(a, queue.poll()?.pcm)
+        assertArrayEquals(b, queue.poll()?.pcm)
+        assertNull(queue.poll())
+        queue.beginTurn()
+        queue.offer(a)
+        repeat(2) { queue.offer(ByteArray(2400)) }
+        repeat(3) { assertNotNull(queue.poll()) }
+        assertTrue(queue.isEmpty())
+    }
+
+    @Test fun recorderRecoversFromZeroAndNegativeReadsButToleratesTransientErrors() {
+        val state = CaptureHealth()
+        repeat(9) { assertFalse(state.needsRestart(-3)) }
+        assertFalse(state.needsRestart(640))
+        repeat(9) { assertFalse(state.needsRestart(0)) }
+        assertTrue(state.needsRestart(-3))
+    }
+
+    @Test fun mixedLanguageDeviceCommandsAreAnchored() {
+        fun parse(s: String) = CommandParser.parse(s).command
+        assertEquals(JarvisCommand.Flash(false), parse("ఫ్లాష్ లైట్ ఆఫ్ చెయ్యి"))
+        assertEquals(JarvisCommand.Flash(true), parse("హే జార్విస్, టార్చ్ ఆన్ చేయి!"))
+        assertEquals(JarvisCommand.Flash(true), parse("torch on chey"))
+        assertEquals(JarvisCommand.OpenApp("whatsapp"), parse("వాట్సాప్ ని ఓపెన్ చెయ్యి"))
+        assertEquals(JarvisCommand.OpenApp("youtube"), parse("యూట్యూబ్ ఓపెన్ చేయి"))
+        assertEquals(JarvisCommand.Volume(0, true, 1), parse("వాల్యూమ్ పెంచు"))
+        assertEquals(JarvisCommand.Brightness(45), parse("బ్రైట్ నెస్ 45 శాతం పెట్టు"))
+        assertFalse(CommandParser.isExplicitDeviceControl(CommandParser.parse("టార్చ్ ఆన్ చేయకు")))
+        assertFalse(CommandParser.isExplicitDeviceControl(CommandParser.parse("don't turn on the flashlight")))
+    }
+
+    @Test fun backAndScrollAreNavigationNotMedia() {
+        fun parse(s: String) = CommandParser.parse(s).command
+        assertEquals(JarvisCommand.Back, parse("go back"))
+        assertEquals(JarvisCommand.Back, parse("వెనక్కి వెళ్ళు"))
+        assertEquals(JarvisCommand.PreviousMedia, parse("previous song"))
+        assertEquals(JarvisCommand.Scroll("up"), parse("పైకి స్క్రోల్ చేయి"))
+        assertEquals(JarvisCommand.Scroll("down"), parse("scroll down"))
+    }
+
+    @Test fun directControlsRequireAMatchingToolAndAnExplicitRequest() {
+        val parsed = CommandParser.parse("open WhatsApp")
+        assertEquals(JarvisCommand.OpenApp("whatsapp"), CommandParser.directCommand(parsed, "open_app"))
+        assertNull(CommandParser.directCommand(parsed, "press_key"))
+        assertNull(CommandParser.directCommand(CommandParser.parse("What is WhatsApp?"), "open_app"))
+        assertNull(CommandParser.directCommand(CommandParser.parse("volume up"), "set_brightness"))
+        assertFalse(CommandParser.controlSucceeded("Unable to access the flashlight."))
+        assertFalse(CommandParser.controlSucceeded("Launch requested for youtube; foreground not verified."))
+        assertTrue(CommandParser.controlSucceeded("Flashlight turned off."))
+    }
+}

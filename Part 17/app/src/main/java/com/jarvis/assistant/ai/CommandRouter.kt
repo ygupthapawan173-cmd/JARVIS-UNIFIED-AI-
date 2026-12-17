@@ -116,7 +116,7 @@ Commands (type them in chat):
                         }
                     }
                 }
-                "plugins" -> JvaPlugins.list(c).joinToString("\n") { "- " + it.name + " (" + it.category + ")" }.ifBlank { "No plugins installed." }
+                "plugins" -> JvaPlugins.list(c).joinToString("\n") { "- " + it.name + " (" + it.category + ") " + if (JvaPlugins.isEnabled(c, it.id)) "ON" else "OFF" }.ifBlank { "No plugins installed." }
                 else -> "Unknown command /$cmd. Type /help."
             }
         } catch (e: Exception) { "Command failed: " + (e.message ?: e.javaClass.simpleName) }

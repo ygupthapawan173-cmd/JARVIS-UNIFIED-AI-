@@ -40,7 +40,10 @@ object CommandParser {
     }
 
     fun parse(input: String, isAwaitingConfirmation: Boolean = false, isAwaitingDisambiguation: Boolean = false): ParsedCommandResult {
-        val clean = input
+        val clean = input.trim()
+            .replace(Regex("[\\u200B-\\u200D]"), "")
+            .replace(Regex("\\s+"), " ")
+            .replace(Regex("^(?:హే\\s+)?(?:జార్విస్|జార్వీస్|ఫ్రైడే)[,\\s]+"), "")
             .replace(Regex("(?i)^(hey jarvis|hi jarvis|hello jarvis|ok jarvis|jarvis|service)[,\\s]*"), "")
             .replace(Regex("[.,!?:;\"'\\s]+$"), "")
             .trim()
@@ -68,17 +71,48 @@ object CommandParser {
         val prefix = "^(?:please\\s+|can you\\s+|could you\\s+|just\\s+)?"
 
         // Explicit Telugu / mixed-language app open commands before WhatsApp message parsing.
-        val appAliases = mapOf("వాట్సాప్" to "whatsapp", "వాట్సప్" to "whatsapp", "వాట్స్ యాప్" to "whatsapp",
+        val appAliases = mapOf("వాట్సాప్ యాప్" to "whatsapp", "వాట్సాప్ యాప్ ని" to "whatsapp",
+            "వాట్సాప్ ని" to "whatsapp", "వాట్సాప్ ను" to "whatsapp", "వాట్సాప్ని" to "whatsapp",
+            "యూట్యూబ్ ని" to "youtube", "యూట్యూబ్ యాప్" to "youtube", "యూ ట్యూబ్" to "youtube", "you tube" to "youtube",
+            "వాట్సాప్" to "whatsapp", "వాట్సప్" to "whatsapp", "వాట్స్ యాప్" to "whatsapp",
             "యూట్యూబ్" to "youtube", "యూట్యూబు" to "youtube", "ఇన్స్టాగ్రామ్" to "instagram", "ఇన్‌స్టాగ్రామ్" to "instagram",
             "క్రోమ్" to "chrome", "ఫేస్‌బుక్" to "facebook", "whats app" to "whatsapp",
             "whatsapp business" to "whatsapp business", "whatsapp" to "whatsapp", "youtube" to "youtube",
             "instagram" to "instagram", "chrome" to "chrome", "facebook" to "facebook")
         val explicit = Regex("^(?:open|launch|ఓపెన్|తెరువు)\\s+(.+?)(?:\\s+(?:app|please|చేయి|చెయ్|చేయండి))?$")
             .matchEntire(clean)?.groupValues?.get(1)
-            ?: Regex("^(.+?)\\s+(?:ఓపెన్|open|తెరువు|తెరచు)(?:\\s+(?:చేయి|చెయ్|చేయండి|chey|cheyyi|please))?$")
+            ?: Regex("^(.+?)\\s+(?:ఓపెన్|open|తెరువు|తెరచు)(?:\\s+(?:చేయి|చెయ్|చెయ్యి|చేయ్|చేయండి|chey|cheyyi|cheyi|please))?$")
                 .matchEntire(clean)?.groupValues?.get(1)
         explicit?.trim()?.let { appAliases[it] }?.let { app ->
             return ParsedCommandResult(JarvisCommand.OpenApp(app), 0.99f, "EXPLICIT_APP_LAUNCH")
+        }
+
+        // Only complete, explicit device commands. Do not match quoted or negated requests.
+        val ending = """(?:\s*(?:చేయి|చెయ్|చెయ్యి|చేయ్|చేయండి|చెయ్యండి|chey|cheyi|cheyyi|please))?"""
+        val torch = """(?:టార్చ్|టార్చి|ఫ్లాష్|ఫ్లాషు|ఫ్లాష్ లైట్|టార్చ్ లైట్|లైట్|torch|flash|flash light|flashlight|torch light|light)"""
+        val flashMatch = Regex("""$prefix$torch\s*(?:ని\s+)?(ఆన్|అన్|on|వెలిగించు|ఆఫ్|ఆఫు|off|ఆర్పు|ఆపేయ్)$ending""").matchEntire(clean)
+        if (flashMatch != null) {
+            val on = flashMatch.groupValues[1] in setOf("ఆన్", "అన్", "on", "వెలిగించు")
+            return ParsedCommandResult(JarvisCommand.Flash(on), 0.99f, if (on) "FLASH_ON" else "FLASH_OFF")
+        }
+        if (Regex("""$prefix(?:go back|back|press back|వెనక్కి వెళ్ళు|వెనక్కి వెళ్లు|వెనక్కి వెళ్ళి|బ్యాక్|బ్యాక్ కి వెళ్ళు|బ్యాక్ వెళ్ళు)$ending""").matches(clean)) {
+            return ParsedCommandResult(JarvisCommand.Back, 0.99f, "SCREEN_BACK")
+        }
+        val scroll = Regex("""$prefix(?:(?:scroll|స్క్రోల్)\s+(down|up|డౌన్|అప్)|(?:కిందికి|కిందకు|క్రిందికి|పైకి|డౌన్|అప్)\s+(?:స్క్రోల్|scroll))$ending""")
+        if (scroll.matches(clean)) {
+            val up = Regex("""(?:^|\s)(?:up|అప్|పైకి)(?:\s|$)""").containsMatchIn(clean)
+            return ParsedCommandResult(JarvisCommand.Scroll(if (up) "up" else "down"), 0.99f, "SCREEN_SCROLL")
+        }
+        val control = Regex("""$prefix(వాల్యూమ్|వాల్యూం|సౌండ్|volume|బ్రైట్నెస్|బ్రైట్నెస్స్|బ్రైట్ నెస్|brightness)\s+(పెంచు|తగ్గించు|పెంచండి|తగ్గించండి|\d{1,3})(?:\s*(?:%|శాతం|పర్సెంట్))?(?:\s*(?:పెట్టు|పెట్టండి))?$ending""").matchEntire(clean)
+        if (control != null) {
+            val brightness = control.groupValues[1].startsWith("బ్రై") || control.groupValues[1] == "brightness"
+            val value = control.groupValues[2]
+            val level = value.toIntOrNull()
+            val delta = if (level != null) 0 else if (value.startsWith("పెం")) 1 else -1
+            val absolute = (level ?: 0).coerceIn(0, 100)
+            val cmd = if (brightness) JarvisCommand.Brightness(absolute, level == null, delta * 20)
+                else JarvisCommand.Volume(absolute, level == null, delta)
+            return ParsedCommandResult(cmd, 0.98f, "DEVICE_LEVEL")
         }
 
         // 3. Flashlight / Torch Commands (Strict Anchoring & Natural Variations across Indian languages)
@@ -226,7 +260,7 @@ object CommandParser {
             return ParsedCommandResult(JarvisCommand.NextMedia, 0.98f, "MEDIA_NEXT")
         }
         if (clean == "previous" || clean == "previous video" || clean == "previous song" ||
-            clean == "go back" || clean == "previous track" || clean == "play previous") {
+            clean == "previous track" || clean == "play previous") {
             return ParsedCommandResult(JarvisCommand.PreviousMedia, 0.98f, "MEDIA_PREVIOUS")
         }
 
@@ -517,6 +551,32 @@ object CommandParser {
 
         return ParsedCommandResult(null, 0.0f)
     }
+
+    internal fun isExplicitDeviceControl(result: ParsedCommandResult): Boolean =
+        result.confidence >= CONFIDENCE_THRESHOLD && when (result.command) {
+            is JarvisCommand.Flash, is JarvisCommand.Volume, is JarvisCommand.Brightness,
+            is JarvisCommand.Scroll, JarvisCommand.Back -> true
+            is JarvisCommand.OpenApp -> result.matchedPattern == "EXPLICIT_APP_LAUNCH"
+            else -> false
+        }
+
+    internal fun directCommand(result: ParsedCommandResult, tool: String): JarvisCommand? {
+        if (!isExplicitDeviceControl(result)) return null
+        val expected = when (result.command) {
+            is JarvisCommand.Flash -> "set_flashlight"
+            is JarvisCommand.Volume -> "set_volume"
+            is JarvisCommand.Brightness -> "set_brightness"
+            is JarvisCommand.Scroll -> "scroll_screen"
+            JarvisCommand.Back -> "press_key"
+            is JarvisCommand.OpenApp -> "open_app"
+            else -> return null
+        }
+        return result.command.takeIf { tool == expected }
+    }
+
+    internal fun controlSucceeded(message: String): Boolean =
+        listOf("Volume increased ", "Volume decreased ", "Volume set ", "Media volume muted.",
+            "Screen brightness set ", "Flashlight turned ", "Opened ", "Navigation requested.").any(message::startsWith)
 
     private fun parseNumericLevel(token: String): Int? {
         val clean = token.lowercase(Locale.ROOT).trim()

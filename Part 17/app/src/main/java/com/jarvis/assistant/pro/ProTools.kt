@@ -494,12 +494,11 @@ object ProTools {
     // ------------------------------------------------------------------ plugins
 
     private fun pluginList(context: Context, result: JSONObject) {
-        val plugins = PluginManager.list(context)
+        val packages = JvaPlugins.list(context).filter { QuantProAccess.allowsPlugin(context, it.id) }
+        val plugins = packages.map {
+            it.name + (if (JvaPlugins.isEnabled(context, it.id)) " [ON]" else " [OFF]")
+        } + PluginManager.active(context).map { "plugin_" + it.name + ": " + it.description }
         result.put("success", true)
-        result.put(
-            "plugins",
-            if (plugins.isEmpty()) "No plugins installed. Open Settings > Pro Capabilities > Plugins to add some."
-            else plugins.joinToString("\n") { "plugin_" + it.name + ": " + it.description }
-        )
+        result.put("plugins", plugins.joinToString("\n").ifEmpty { "No plugins installed. Open Settings > Plugins." })
     }
 }

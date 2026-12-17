@@ -1,0 +1,58 @@
+package com.jarvis.assistant.network
+
+import org.json.JSONObject
+
+/** Input and output transcripts must be requested separately from streaming PCM. */
+internal object LiveStreamGuard {
+    fun requestTranscripts(setup: JSONObject) {
+        setup.put("inputAudioTranscription", JSONObject())
+        setup.put("outputAudioTranscription", JSONObject())
+    }
+
+    // Transcripts may arrive as deltas, or repeat an already received prefix.
+    fun append(buffer: StringBuilder, part: String, keepRepeatedPhrases: Boolean = false) {
+        if (part.isBlank()) return
+        val text = part.trim()
+        val before = buffer.toString()
+        val fullPhrase = keepRepeatedPhrases && text.length >= 15 && word.findAll(text).take(4).count() == 4
+        if ((!fullPhrase || text != before) && before.isNotEmpty() && text.startsWith(before) &&
+            (text.length == before.length || text[before.length].isWhitespace())) {
+            buffer.setLength(0)
+            buffer.append(text)
+            return
+        }
+        if (!fullPhrase && text.length >= 12 && before.endsWith(text) && before.getOrNull(before.length - text.length - 1)?.isWhitespace() == true) return
+        if (before.isNotEmpty() && text.first().isLetterOrDigit()) buffer.append(' ')
+        buffer.append(text)
+    }
+
+    // A multi-word phrase repeated three consecutive times is strong evidence of a loop.
+    // Compare only a bounded tail and retain Telugu combining marks.
+    private val word = Regex("""[\p{L}\p{M}\p{N}]+""")
+    fun repeatedTailStart(text: String): Int? {
+        val start = (text.length - 2048).coerceAtLeast(0)
+        val words = word.findAll(text.substring(start)).toList().takeLast(96)
+        for (n in 4..(words.size / 3)) {
+            val first = words.size - 3 * n
+            if (words[first + n - 1].range.last - words[first].range.first < 14) continue
+            if ((0 until 2 * n).all { words[first + it].value.equals(words[first + n + it].value, true) }) {
+                return start + words[first + n].range.first
+            }
+        }
+        return null
+    }
+}
+
+/** A duplicate function call may appear in both envelope styles. IDs are scoped to the socket. */
+internal class LiveToolCalls {
+    private val seen = linkedSetOf<String>()
+
+    @Synchronized fun reset() = seen.clear()
+
+    @Synchronized fun accept(id: String): Boolean {
+        if (id.isBlank()) return true
+        if (!seen.add(id)) return false
+        if (seen.size > 256) seen.remove(seen.first())
+        return true
+    }
+}

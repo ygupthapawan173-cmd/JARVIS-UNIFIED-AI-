@@ -39,7 +39,7 @@ Where things are (bottom tabs: Home, Chat, Updates, Settings):
 - Settings > Persona & Voice: Jarvis Pro, Girlfriend, Boyfriend and up to 2 custom personas (record a real voice or pick the tone by hand).
 - Settings > Owner Voice: enroll your voice so Jarvis answers only you (stricter threshold = safer).
 - Settings > PC Control: run the JARVIS PC Agent on the PC, type its 6-digit code here; works both ways and starts by itself.
-- Settings > Plugins: import .jva plugin files (games, coding, tools); they plug in automatically.
+- Settings > Plugins: import .jva files or open Plugin Store. Use the ON/OFF switch on installed plugins. Voice refreshes when idle.
 - Settings > Call Assistant: Jarvis answers calls for you (question, favorite numbers, "Now I am" options, SMS-only mode, Diagnostics card).
 - Settings > Routines: silent times (school, office, sleep) and reminders (meals, water). Settings > Live Translator. Settings > PC Tools. Settings > Security & Backup (app lock, privacy mode, emergency stop, history, backup).
 - Settings > Plugins: Plugin Store (one tap), Build a plugin with AI, import files. Chat: type /help for commands; the + button adds photos, PDFs, files, Deep thinking and Deep research.

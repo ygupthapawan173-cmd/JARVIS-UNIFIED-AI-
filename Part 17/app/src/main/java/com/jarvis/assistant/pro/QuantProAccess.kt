@@ -20,5 +20,6 @@ object QuantProAccess {
         allowsPlugin(AppPreferences(context).personality, id)
 
     fun allowsTool(context: Context, name: String): Boolean =
-        allowsTool(AppPreferences(context).personality, name)
+        allowsTool(AppPreferences(context).personality, name) &&
+            (!name.removePrefix("plugin_").startsWith("qox_") || JvaPlugins.isEnabled(context, PLUGIN_ID))
 }

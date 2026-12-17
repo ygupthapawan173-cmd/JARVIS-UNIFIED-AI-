@@ -26,6 +26,44 @@ object JvaPlugins {
     private fun dir(context: Context): File =
         File(context.applicationContext.filesDir, "jva").apply { if (!exists()) mkdirs() }
 
+    // Existing installations stay enabled. Updating a package never overrides its switch.
+    private fun switches(context: Context) =
+        context.applicationContext.getSharedPreferences("jva_activation", Context.MODE_PRIVATE)
+
+    private val mutableRevision = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    internal val revision: kotlinx.coroutines.flow.StateFlow<Long> = mutableRevision
+
+    private fun changed() { mutableRevision.value += 1L }
+
+    internal fun active(id: String, enabled: Boolean, allowed: Boolean): Boolean =
+        enabled && allowed && !RetiredPlugins.isRetired(id)
+
+    fun isEnabled(context: Context, id: String): Boolean =
+        ID_RE.matches(id) && active(id, switches(context).getBoolean(id, true), QuantProAccess.allowsPlugin(context, id))
+
+    @Synchronized
+    fun setEnabled(context: Context, id: String, enabled: Boolean): String? {
+        if (!ID_RE.matches(id) || RetiredPlugins.isRetired(id)) return "Invalid plugin."
+        if (enabled && !QuantProAccess.allowsPlugin(context, id)) return QuantProAccess.REQUIRED_MESSAGE
+        val installed = list(context).firstOrNull { it.id == id } ?: return "Plugin is not installed."
+        if (enabled && installed.toolNames.isNotEmpty()) {
+            val names = PluginManager.list(context).map { it.name }.toSet()
+            if (!names.containsAll(installed.toolNames)) return "Missing tools. Reinstall this plugin from the store."
+        }
+        val prefs = switches(context)
+        val previous = prefs.getBoolean(id, true)
+        if (previous == enabled) return null
+        if (!prefs.edit().putBoolean(id, enabled).commit()) {
+            prefs.edit().putBoolean(id, previous).apply()
+            return "Could not save the plugin switch."
+        }
+        changed()
+        return null
+    }
+
+    internal fun disabledTools(items: List<Jva>, isActive: (String) -> Boolean): Set<String> =
+        items.filterNot { isActive(it.id) }.flatMap { it.toolNames }.toSet()
+
     /** Returns an error text or null on success. */
     @Synchronized
     fun install(context: Context, text: String): String? {
@@ -37,15 +75,27 @@ object JvaPlugins {
         if (!QuantProAccess.allowsPlugin(context, id)) return QuantProAccess.REQUIRED_MESSAGE
         if (o.optString("name", "").isBlank()) return "\"name\" is required."
         if (o.optString("html", "").length > 1_500_000) return "The html part is too big (limit about 1.5 MB)."
-        // Installable tools are validated by the existing plugin parser first.
         val tools = o.optJSONArray("tools") ?: JSONArray()
+        val definitions = linkedMapOf<String, String>()
         for (i in 0 until tools.length()) {
-            val (plugin, err) = PluginManager.parse(tools.optJSONObject(i)?.toString() ?: "")
+            val definition = tools.optJSONObject(i)?.toString() ?: ""
+            val (plugin, err) = PluginManager.parse(definition)
             if (plugin == null) return "Tool #" + (i + 1) + ": " + (err ?: "invalid")
+            if (definitions.put(plugin.name, definition) != null) return "Duplicate tool: " + plugin.name
         }
-        File(dir(context), "$id.jva").writeText(text.trim())
-        for (i in 0 until tools.length()) PluginManager.install(context, tools.getJSONObject(i).toString())
-        return null
+        return try {
+            val items = list(context)
+            val previous = items.firstOrNull { it.id == id }?.toolNames.orEmpty().toSet()
+            val otherNames = items.filter { it.id != id }.flatMap { it.toolNames }.toSet()
+            require(definitions.keys.none { it in otherNames }) { "Another plugin owns this tool name." }
+            val target = File(dir(context), "$id.jva")
+            PluginManager.installPackageTools(context, previous - otherNames, definitions) {
+                atomicWrite(target, text.trim())
+                check(target.readText() == text.trim()) { "Plugin write verification failed." }
+            }
+            changed()
+            null
+        } catch (e: Exception) { e.message ?: "Plugin installation failed." }
     }
 
     // Reviewed local apps and skills are isolated from native code, network tools and PC scripts.
@@ -142,6 +192,7 @@ object JvaPlugins {
                     throw e
                 }
             }
+            changed()
             null
         } catch (e: Exception) {
             e.message ?: "Could not install reviewed plugin."
@@ -335,6 +386,7 @@ object JvaPlugins {
                     throw e
                 }
             }
+            changed()
             null
         } catch (e: Exception) { e.message ?: "Tool revision failed." }
     }
@@ -411,6 +463,7 @@ object JvaPlugins {
                 .put("previous", previous).put("currentHash", digest(text)).toString())
             if (!edit.commit()) return "Could not save revision history."
             atomicWrite(file, text)
+            changed()
             null
         } catch (_: Exception) { "Could not save the local revision." }
     }
@@ -430,6 +483,7 @@ object JvaPlugins {
             if (validateLocalRevision(previous) != null || JSONObject(previous).getString("id") != id) return "Previous revision is invalid."
             atomicWrite(file, previous)
             revisionHistory(context).edit().remove(id).apply()
+            changed()
             null
         } catch (_: Exception) { "Rollback could not be completed." }
     }
@@ -460,14 +514,23 @@ object JvaPlugins {
     fun remove(context: Context, id: String): Boolean {
         if (!ID_RE.matches(id)) return false
         val f = File(dir(context), "$id.jva")
-        if (f.exists()) {
-            try {
-                val tools = JSONObject(f.readText()).optJSONArray("tools")
-                if (tools != null) for (i in 0 until tools.length()) PluginManager.remove(context, tools.getJSONObject(i).optString("name"))
-            } catch (e: Exception) { /* ignore */ }
+        val packages = list(context)
+        val own = runCatching {
+            val tools = JSONObject(f.readText()).optJSONArray("tools") ?: JSONArray()
+            (0 until tools.length()).map { tools.getJSONObject(it).optString("name").trim() }
+        }.getOrDefault(emptyList())
+        val shared = packages.filter { it.id != id }.flatMap { it.toolNames }.toSet()
+        val deleted = try {
+            PluginManager.installPackageTools(context, own.toSet() - shared, emptyMap()) {
+                check(f.delete()) { "Could not remove plugin." }
+            }
+            true
+        } catch (_: Exception) { false }
+        if (deleted) {
+            switches(context).edit().remove(id).apply()
+            revisionHistory(context).edit().remove(id).remove("tool:" + id).apply()
+            changed()
         }
-        val deleted = f.delete()
-        if (deleted) revisionHistory(context).edit().remove(id).remove("tool:" + id).apply()
         return deleted
     }
 
@@ -502,9 +565,10 @@ object JvaPlugins {
         if (ID_RE.matches(id) && !RetiredPlugins.isRetired(id)) File(dir(context), "$id.jva").takeIf { it.exists() }?.readText() else null
 
     fun htmlOf(context: Context, id: String): String? = try {
-        rawText(context, id)?.let { JSONObject(it).optString("html", "").ifBlank { null } }
+        if (!isEnabled(context, id)) null else rawText(context, id)?.let { JSONObject(it).optString("html", "").ifBlank { null } }
     } catch (e: Exception) { null }
 
+    @Synchronized
     fun list(context: Context): List<Jva> {
         val out = ArrayList<Jva>()
         val files = dir(context).listFiles { f -> f.isFile && f.name.endsWith(".jva") } ?: return out
@@ -515,9 +579,9 @@ object JvaPlugins {
                 val tools = o.optJSONArray("tools") ?: JSONArray()
                 out.add(
                     Jva(
-                        o.optString("id"), o.optString("name"), o.optString("category", "tools"), o.optString("description"),
+                        f.nameWithoutExtension, o.optString("name"), o.optString("category", "tools"), o.optString("description"),
                         o.optString("instructions"), o.optString("html").isNotBlank(), o.optString("python").isNotBlank(),
-                        (0 until tools.length()).map { tools.getJSONObject(it).optString("name") },
+                        (0 until tools.length()).map { tools.getJSONObject(it).optString("name").trim() },
                         o.optString("version")
                     )
                 )
@@ -526,9 +590,11 @@ object JvaPlugins {
         return out
     }
 
-    /** Added to the chat and live-voice prompts: whatever the plugin files say. */
-    fun promptBlock(context: Context): String {
-        val items = list(context).filter { it.instructions.isNotBlank() && QuantProAccess.allowsPlugin(context, it.id) }
+    /** Chat and live voice share the same activation filter. */
+    fun promptBlock(context: Context): String = promptFor(list(context)) { isEnabled(context, it) }
+
+    internal fun promptFor(installed: List<Jva>, isActive: (String) -> Boolean): String {
+        val items = installed.filter { it.instructions.isNotBlank() && isActive(it.id) }
         if (items.isEmpty()) return ""
         val sb = StringBuilder("[INSTALLED .jva PLUGINS - follow these extra instructions when they apply]\n")
         for (p in items) sb.append("- ").append(p.name).append(" (").append(p.category).append("): ").append(p.instructions.take(1500)).append('\n')

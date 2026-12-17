@@ -36,6 +36,15 @@ class CommandExecutor(
             is JarvisCommand.ToggleFullscreen -> youtubeManager.toggleFullscreen()
 
             // Phone Controls
+            is JarvisCommand.Scroll, JarvisCommand.Back -> {
+                val service = com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.instance
+                if (service == null) "Enable JARVIS Accessibility to navigate the screen."
+                else {
+                    val sent = if (command is JarvisCommand.Scroll) service.performSmartScroll(command.direction)
+                        else service.performSystemGesture("back")
+                    if (sent) "Navigation requested." else "Navigation unavailable on this screen."
+                }
+            }
             is JarvisCommand.Flash -> phoneManager.setFlashlight(command.enabled)
             is JarvisCommand.Brightness -> {
                 if (command.isRelative) {

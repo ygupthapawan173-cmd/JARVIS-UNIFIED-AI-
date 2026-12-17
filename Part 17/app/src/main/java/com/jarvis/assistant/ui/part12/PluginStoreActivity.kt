@@ -227,7 +227,8 @@ class PluginStoreActivity : AppCompatActivity() {
     private fun render() {
         // keep the top rows (source, buttons, status): remove only previous cards
         for (i in col.childCount - 1 downTo 0) if (col.getChildAt(i).tag == "item" || col.getChildAt(i).tag == "filter") col.removeViewAt(i)
-        val installed = JvaPlugins.list(this).map { it.id }.toSet()
+        val installed = JvaPlugins.list(this).associateBy { it.id }
+        val registeredTools = com.jarvis.assistant.pro.PluginManager.list(this).map { it.name }.toSet()
         val bar = LinearLayout(this)
         for (c in listOf("all", "coding", "tools", "apps", "skills")) bar.addView(UiKit.chip(this, c, filter == c) { filter = c; render() })
         val filters = android.widget.HorizontalScrollView(this).apply {
@@ -242,9 +243,15 @@ class PluginStoreActivity : AppCompatActivity() {
             if (it.version.isNotBlank()) card.addView(UiKit.label(this, "Version " + it.version, 11f, muted = true))
             if (it.description.isNotBlank()) card.addView(UiKit.label(this, it.description, 12f, muted = true))
             val has = it.id in installed
-            val newer = has && it.version.isNotBlank() && JvaPlugins.installedVersion(this, it.id) != it.version
+            val newer = has && it.version.isNotBlank() && installed[it.id]?.version != it.version
             val row = LinearLayout(this)
-            if (!has || newer) row.addView(UiKit.chip(this, if (newer) "Update to v" + it.version else "Install", true) {
+            val missing = installed[it.id]?.toolNames?.any { name -> name !in registeredTools } == true
+            val label = when {
+                newer -> "Update to v" + it.version
+                missing -> "Repair tools"
+                else -> "Install"
+            }
+            if (!has || newer || missing) row.addView(UiKit.chip(this, label, true) {
                 val perms = JvaPlugins.permissionsOf(it.jva)
                 androidx.appcompat.app.AlertDialog.Builder(this).setTitle(it.name + " will:")
                     .setMessage("- " + perms.joinToString("\n- ") + "\n\nOnly install plugins you trust.")
@@ -255,8 +262,8 @@ class PluginStoreActivity : AppCompatActivity() {
                         render()
                     }.setNegativeButton("Cancel", null).show()
             })
-            if (has) row.addView(UiKit.chip(this, if (newer) "Installed (older)" else "Installed \u2713", false) {})
-            card.addView(row)
+            if (row.childCount > 0) card.addView(row)
+            if (has) card.addView(UiKit.pluginSwitch(this, it.id, it.name) { render() })
             col.addView(card)
         }
     }

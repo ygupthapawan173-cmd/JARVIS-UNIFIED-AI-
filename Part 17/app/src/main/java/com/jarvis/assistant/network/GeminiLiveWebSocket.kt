@@ -53,6 +53,7 @@ class GeminiLiveWebSocket(
     @Volatile private var webSocket: WebSocket? = null
     private val connectionEpoch = AtomicLong(0L)
     private val turnBoundary = LiveTurnBoundary()
+    private val toolCalls = LiveToolCalls()
     private val isConnected = AtomicBoolean(false)
     private val isSetupComplete = AtomicBoolean(false)
     private val isManuallyStopped = AtomicBoolean(false)
@@ -60,7 +61,7 @@ class GeminiLiveWebSocket(
 
     private var sessionRenewalJob: Job? = null
     private var reconnectJob: Job? = null
-    var promptProvider: (() -> String)? = null
+    @Volatile var promptProvider: (() -> String)? = null
 
     fun isSessionReady(): Boolean = isConnected.get() && isSetupComplete.get()
 
@@ -89,6 +90,7 @@ class GeminiLiveWebSocket(
 
             val epoch = connectionEpoch.incrementAndGet()
             turnBoundary.reset()
+            toolCalls.reset()
             webSocket = client.newWebSocket(request, object : WebSocketListener() {
                 private fun current() = connectionEpoch.get() == epoch && !isManuallyStopped.get()
                 override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -225,10 +227,11 @@ class GeminiLiveWebSocket(
     }
 
     private fun sendSetupMessage(ws: WebSocket) {
-        val effectivePrompt = systemPrompt
+        val effectivePrompt = promptProvider?.invoke() ?: systemPrompt
         val setup = JSONObject().apply {
             put("setup", JSONObject().apply {
                 put("model", activeModel)
+                LiveStreamGuard.requestTranscripts(this)
                 put("system_instruction", JSONObject().apply {
                     put("parts", JSONArray().put(JSONObject().put("text", effectivePrompt)))
                 })
@@ -766,22 +769,26 @@ class GeminiLiveWebSocket(
                         val name = call.optString("name", "")
                         val id = call.optString("id", "")
                         val args = call.optJSONObject("args") ?: JSONObject()
-                        if (name.isNotEmpty()) {
+                        if (name.isNotEmpty() && toolCalls.accept(id)) {
                             Log.i(TAG, "Gemini invoked toolCall: $name (id=$id)")
                             listener.onToolCall(id, name, args)
                         }
                     }
                 }
-                return
             }
 
             // 2. serverContent
             val serverContent = json.optJSONObject("serverContent")
             if (serverContent != null) {
+                val interrupted = serverContent.optBoolean("interrupted", false)
+                if (interrupted) {
+                    // A cancelled answer must not finalize the new utterance or requeue obsolete PCM.
+                    turnBoundary.interrupt()
+                    listener.onInterrupted()
+                }
                 if (serverContent.has("modelTurn") || serverContent.has("inputTranscription") ||
-                    serverContent.has("outputTranscription") || serverContent.has("toolCall") ||
-                    serverContent.optBoolean("interrupted",false)) turnBoundary.observeContent()
-                val scToolCall = serverContent.optJSONObject("toolCall")
+                    serverContent.has("toolCall")) turnBoundary.observeContent()
+                val scToolCall = if (interrupted) null else serverContent.optJSONObject("toolCall")
                 if (scToolCall != null) {
                     val functionCalls = scToolCall.optJSONArray("functionCalls")
                     if (functionCalls != null) {
@@ -790,7 +797,7 @@ class GeminiLiveWebSocket(
                             val name = call.optString("name", "")
                             val id = call.optString("id", "")
                             val args = call.optJSONObject("args") ?: JSONObject()
-                            if (name.isNotEmpty()) {
+                            if (name.isNotEmpty() && toolCalls.accept(id)) {
                                 Log.i(TAG, "Gemini invoked toolCall (serverContent): $name (id=$id)")
                                 listener.onToolCall(id, name, args)
                             }
@@ -819,7 +826,7 @@ class GeminiLiveWebSocket(
 
                 var hasOutputTranscriptionText = false
                 val outputTrans = serverContent.optJSONObject("outputTranscription")
-                if (outputTrans != null) {
+                if (!interrupted && turnBoundary.acceptsOutput() && outputTrans != null) {
                     var outText = outputTrans.optString("text", "")
                     if (outText.isEmpty()) {
                         val parts = outputTrans.optJSONArray("parts")
@@ -838,12 +845,7 @@ class GeminiLiveWebSocket(
                     }
                 }
 
-                if (serverContent.optBoolean("interrupted", false)) {
-                    Log.d(TAG, "Server signaled turn interrupted")
-                    listener.onInterrupted()
-                }
-
-                val modelTurn = serverContent.optJSONObject("modelTurn")
+                val modelTurn = if (turnBoundary.acceptsOutput()) serverContent.optJSONObject("modelTurn") else null
                 if (modelTurn != null) {
                     val parts = modelTurn.optJSONArray("parts")
                     if (parts != null) {

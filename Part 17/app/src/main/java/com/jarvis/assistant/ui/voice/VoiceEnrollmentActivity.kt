@@ -3,9 +3,7 @@ package com.jarvis.assistant.ui.voice
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
+import com.jarvis.assistant.audio.AudioRecorder
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
@@ -20,8 +18,6 @@ import com.jarvis.assistant.audio.OwnerVoiceManager
 import com.jarvis.assistant.audio.VoskModelManager
 import com.jarvis.assistant.databinding.ActivityVoiceEnrollmentBinding
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -43,8 +39,8 @@ class VoiceEnrollmentActivity : AppCompatActivity() {
 
     private var isRecording = false
     private var isTesting = false
-    private var recordingJob: Job? = null
-    private var audioRecord: AudioRecord? = null
+    private var recorder: AudioRecorder? = null
+    private var captureId = 0L
     private val recordingBuffer = ByteArrayOutputStream()
 
     private val requestAudioLauncher = registerForActivityResult(
@@ -191,6 +187,7 @@ class VoiceEnrollmentActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun startRecordingSample() {
+        if (isTesting || isRecording) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             checkPermissions()
             return
@@ -201,9 +198,7 @@ class VoiceEnrollmentActivity : AppCompatActivity() {
         binding.btnRecordSample.setBackgroundColor(getColor(R.color.status_amber))
         binding.tvRecordFeedback.text = "Listening... Speak the phrase above now!"
 
-        startAudioCapture { pcmChunk ->
-            recordingBuffer.write(pcmChunk)
-        }
+        startAudioCapture()
     }
 
     private fun stopRecordingSample() {
@@ -260,6 +255,7 @@ class VoiceEnrollmentActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun startTestingVoice() {
+        if (isRecording || isTesting) return
         if (!preferences.hasOwnerVoiceProfile()) {
             Toast.makeText(this, "Please enroll your voice samples first!", Toast.LENGTH_SHORT).show()
             return
@@ -277,9 +273,7 @@ class VoiceEnrollmentActivity : AppCompatActivity() {
         binding.btnTestVoice.strokeColor = android.content.res.ColorStateList.valueOf(amberColor)
         binding.layoutTestResult.visibility = View.GONE
 
-        startAudioCapture { pcmChunk ->
-            recordingBuffer.write(pcmChunk)
-        }
+        startAudioCapture()
     }
 
     private fun stopTestingVoice() {
@@ -326,62 +320,34 @@ class VoiceEnrollmentActivity : AppCompatActivity() {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun startAudioCapture(onChunk: (ByteArray) -> Unit) {
+    private fun startAudioCapture() {
         stopAudioCapture()
-        recordingBuffer.reset()
-
-        recordingJob = lifecycleScope.launch(Dispatchers.IO) {
-            val sampleRate = 16000
-            val channelConfig = AudioFormat.CHANNEL_IN_MONO
-            val audioFormat = AudioFormat.ENCODING_PCM_16BIT
-            val minBufSize = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
-            val bufferSize = maxOf(minBufSize * 2, 32000)
-
-            try {
-                val record = AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                    sampleRate,
-                    channelConfig,
-                    audioFormat,
-                    bufferSize
-                )
-
-                if (record.state != AudioRecord.STATE_INITIALIZED) {
-                    record.release()
-                    return@launch
-                }
-
-                record.startRecording()
-                audioRecord = record
-
-                val chunk = ByteArray(640) // 20ms chunk at 16kHz 16-bit
-                while (isActive) {
-                    val read = record.read(chunk, 0, chunk.size)
-                    if (read > 0) {
-                        onChunk(chunk.copyOf(read))
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            } finally {
-                try {
-                    audioRecord?.stop()
-                    audioRecord?.release()
-                } catch (_: Exception) {}
-                audioRecord = null
+        val id = synchronized(recordingBuffer) {
+            recordingBuffer.reset()
+            captureId
+        }
+        val capture = AudioRecorder { chunk, _, _ ->
+            synchronized(recordingBuffer) {
+                if (id == captureId) recordingBuffer.write(chunk)
             }
         }
+        recorder = capture
+        fun failed() {
+            if (recorder !== capture) return
+            synchronized(recordingBuffer) {
+                captureId++
+                recordingBuffer.reset()
+            }
+            if (isRecording) stopRecordingSample() else if (isTesting) stopTestingVoice()
+            Toast.makeText(this, "Could not record. Check microphone access and try again.", Toast.LENGTH_LONG).show()
+        }
+        if (!capture.start(lifecycleScope) { runOnUiThread { failed() } }) failed()
     }
 
     private fun stopAudioCapture() {
-        recordingJob?.cancel()
-        recordingJob = null
-        try {
-            audioRecord?.stop()
-            audioRecord?.release()
-        } catch (_: Exception) {}
-        audioRecord = null
+        synchronized(recordingBuffer) { captureId++ }
+        recorder?.stop()
+        recorder = null
     }
 
     override fun onDestroy() {

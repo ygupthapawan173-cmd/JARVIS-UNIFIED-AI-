@@ -28,204 +28,138 @@ class AudioRecorder(
         const val CHUNK_SIZE_BYTES = 640
     }
 
-    private var audioRecord: AudioRecord? = null
-    private var echoCanceler: AcousticEchoCanceler? = null
-    @Volatile private var echoSessionId = -1
+    @Volatile private var audioRecord: AudioRecord? = null
+    @Volatile private var echoCanceler: AcousticEchoCanceler? = null
     private var noiseSuppressor: NoiseSuppressor? = null
     private var automaticGainControl: AutomaticGainControl? = null
     private var recordingJob: Job? = null
-    private val isRecording = AtomicBoolean(false)
+    @Volatile private var generation = 0L
     val isMuted = AtomicBoolean(false)
 
     @SuppressLint("MissingPermission")
-    fun start(scope: CoroutineScope): Boolean {
-        if (isRecording.get()) return true
-
-        val minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
-        if (minBufferSize == AudioRecord.ERROR || minBufferSize == AudioRecord.ERROR_BAD_VALUE) {
-            Log.e(TAG, "Unable to get valid min buffer size")
-            return false
+    private fun openRecord(bufferSize: Int): AudioRecord? {
+        for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)) {
+            var candidate: AudioRecord? = null
+            try {
+                val record = AudioRecord(source, SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT, bufferSize)
+                candidate = record
+                check(record.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord not initialized" }
+                val session = record.audioSessionId
+                echoCanceler = runCatching { AcousticEchoCanceler.create(session) }.getOrNull()
+                noiseSuppressor = runCatching { NoiseSuppressor.create(session) }.getOrNull()
+                automaticGainControl = runCatching { AutomaticGainControl.create(session) }.getOrNull()
+                runCatching { echoCanceler?.enabled = true }
+                runCatching { noiseSuppressor?.enabled = true }
+                runCatching { automaticGainControl?.enabled = true }
+                record.startRecording()
+                check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not start" }
+                audioRecord = record
+                return record
+            } catch (e: Exception) {
+                Log.w(TAG, "Cannot open microphone source $source", e)
+                closeRecord(candidate)
+                if (e is SecurityException) return null
+            }
         }
-
-        val bufferSize = maxOf(minBufferSize * 4, 32000)
-
-        return try {
-            val record = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                SAMPLE_RATE,
-                CHANNEL_CONFIG,
-                AUDIO_FORMAT,
-                bufferSize
-            )
-
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
-                Log.e(TAG, "AudioRecord initialization failed")
-                record.release()
-                return false
-            }
-
-            val sessionId = record.audioSessionId
-            if (AcousticEchoCanceler.isAvailable()) {
-                try {
-                    echoCanceler = AcousticEchoCanceler.create(sessionId)?.apply {
-                        enabled = true
-                    }
-                    if (echoCanceler?.enabled == true) {
-                        echoSessionId = sessionId
-                        Log.i(TAG, "Hardware AcousticEchoCanceler enabled on session $sessionId")
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to enable AcousticEchoCanceler: ${e.message}")
-                }
-            }
-
-            if (NoiseSuppressor.isAvailable()) {
-                try {
-                    noiseSuppressor = NoiseSuppressor.create(sessionId)?.apply {
-                        enabled = true
-                    }
-                    Log.i(TAG, "Hardware NoiseSuppressor enabled on session $sessionId")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to enable NoiseSuppressor: ${e.message}")
-                }
-            }
-
-            if (AutomaticGainControl.isAvailable()) {
-                try {
-                    automaticGainControl = AutomaticGainControl.create(sessionId)?.apply {
-                        enabled = true
-                    }
-                    Log.i(TAG, "Hardware AutomaticGainControl enabled on session $sessionId")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to enable AutomaticGainControl: ${e.message}")
-                }
-            }
-
-            record.startRecording()
-            audioRecord = record
-            isRecording.set(true)
-
-            recordingJob = scope.launch(Dispatchers.IO) {
-                try {
-                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
-                } catch (_: Exception) {}
-                val buffer = ByteArray(CHUNK_SIZE_BYTES)
-                var currentRecord: AudioRecord? = record
-                while (isActive && isRecording.get()) {
-                    var consecutiveErrors = 0
-                    while (isActive && isRecording.get() && currentRecord != null) {
-                        try {
-                            val readBytes = currentRecord.read(buffer, 0, buffer.size)
-                            if (readBytes > 0) {
-                                consecutiveErrors = 0
-                                val freq = AudioUtils.analyzeFrequency(buffer, readBytes, SAMPLE_RATE)
-                                if (!isMuted.get()) {
-                                    val chunkCopy = buffer.copyOf(readBytes)
-                                    onAudioChunk(chunkCopy, freq.amplitude, freq)
-                                } else {
-                                    onAudioChunk(ByteArray(0), 0f, AudioFrequencyData())
-                                }
-                            } else if (readBytes < 0) {
-                                consecutiveErrors++
-                                Log.w(TAG, "AudioRecord read error code: $readBytes (error count: $consecutiveErrors)")
-                                delay(40)
-                                if (consecutiveErrors > 10 && isRecording.get()) {
-                                    Log.e(TAG, "Consecutive AudioRecord read errors exceeded limit. Attempting auto-recovery...")
-                                    break
-                                }
-                            }
-                        } catch (e: Exception) {
-                            Log.e(TAG, "Exception during AudioRecord read loop: ${e.message}", e)
-                            delay(50)
-                        }
-                    }
-
-                    // Auto-recovery if broken but still meant to be recording:
-                    if (isActive && isRecording.get()) {
-                        delay(400)
-                        echoSessionId = -1
-                        try {
-                            currentRecord?.release()
-                        } catch (_: Exception) {}
-                        try {
-                            val newRecord = AudioRecord(
-                                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                                SAMPLE_RATE,
-                                CHANNEL_CONFIG,
-                                AUDIO_FORMAT,
-                                bufferSize
-                            )
-                            if (newRecord.state == AudioRecord.STATE_INITIALIZED) {
-                                // An AudioEffect is bound to its original audio session.
-                                // Rebind AEC before allowing speaker interruption on the recovered recorder.
-                                try {
-                                    echoCanceler?.release()
-                                    echoCanceler = if (AcousticEchoCanceler.isAvailable()) {
-                                        AcousticEchoCanceler.create(newRecord.audioSessionId)?.apply { enabled = true }
-                                    } else null
-                                    if (echoCanceler?.enabled == true) echoSessionId = newRecord.audioSessionId
-                                } catch (e: Exception) {
-                                    echoSessionId = -1
-                                    Log.w(TAG, "AEC unavailable after recorder recovery: " + e.message)
-                                }
-                                newRecord.startRecording()
-                                currentRecord = newRecord
-                                audioRecord = newRecord
-                                Log.i(TAG, "AudioRecord successfully auto-recovered and restarted!")
-                            } else {
-                                newRecord.release()
-                                delay(1000)
-                            }
-                        } catch (reInitEx: Exception) {
-                            Log.e(TAG, "AudioRecord auto-recovery failed: ${reInitEx.message}")
-                            delay(1000)
-                        }
-                    }
-                }
-            }
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "Error starting AudioRecord: ${e.message}", e)
-            false
-        }
+        return null
     }
 
+    // Called only by the owner of the current generation, under the recorder lock.
+    private fun closeRecord(record: AudioRecord?) {
+        audioRecord = null
+        runCatching { record?.stop() }
+        runCatching { echoCanceler?.release() }
+        runCatching { noiseSuppressor?.release() }
+        runCatching { automaticGainControl?.release() }
+        echoCanceler = null
+        noiseSuppressor = null
+        automaticGainControl = null
+        runCatching { record?.release() }
+    }
+
+    @Synchronized
+    fun start(scope: CoroutineScope, onFailure: () -> Unit = {}): Boolean {
+        if (!scope.isActive) return false
+        if (recordingJob?.isActive == true) return true
+        val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
+        if (minimum <= 0) return false
+        val bufferSize = maxOf(minimum * 4, 32000)
+        val token = ++generation
+        closeRecord(audioRecord)
+        val first = openRecord(bufferSize) ?: return false
+        val job = scope.launch(Dispatchers.IO) {
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
+            var record = first
+            val buffer = ByteArray(CHUNK_SIZE_BYTES)
+            var health = CaptureHealth()
+            var restarts = 0
+            var stableFrames = 0
+            while (isActive && token == generation) {
+                val n = try { record.read(buffer, 0, buffer.size) } catch (_: Exception) { -1 }
+                if (!isActive || token != generation) break
+                if (health.needsRestart(n)) {
+                    stableFrames = 0
+                    synchronized(this@AudioRecorder) {
+                        if (generation != token) return@launch
+                        closeRecord(record)
+                    }
+                    var replacement: AudioRecord? = null
+                    while (replacement == null && restarts < 3) {
+                        delay(200L * ++restarts)
+                        replacement = synchronized(this@AudioRecorder) {
+                            if (!isActive || token != generation) return@launch
+                            openRecord(bufferSize)
+                        }
+                    }
+                    if (replacement == null) {
+                        if (token == generation && isActive) onFailure()
+                        return@launch
+                    }
+                    record = replacement
+                    health = CaptureHealth()
+                } else if (n <= 0) {
+                    delay(30)
+                } else {
+                    if (++stableFrames >= 50) restarts = 0
+                    try {
+                        if (isMuted.get()) onAudioChunk(ByteArray(0), 0f, AudioFrequencyData())
+                        else {
+                            val freq = AudioUtils.analyzeFrequency(buffer, n, SAMPLE_RATE)
+                            if (token == generation) onAudioChunk(buffer.copyOf(n), freq.amplitude, freq)
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Microphone consumer failed", e)
+                    }
+                }
+            }
+        }
+        recordingJob = job
+        job.invokeOnCompletion {
+            synchronized(this@AudioRecorder) {
+                if (token == generation) {
+                    closeRecord(audioRecord)
+                    recordingJob = null
+                }
+            }
+        }
+        return job.isActive
+    }
+
+    @Synchronized
     fun stop() {
-        echoSessionId = -1
-        isRecording.set(false)
+        generation++
         recordingJob?.cancel()
         recordingJob = null
-
-        try {
-            echoCanceler?.release()
-            noiseSuppressor?.release()
-            automaticGainControl?.release()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error releasing audio effects: ${e.message}")
-        } finally {
-            echoCanceler = null
-            noiseSuppressor = null
-            automaticGainControl = null
-        }
-
-        try {
-            audioRecord?.let {
-                if (it.state == AudioRecord.STATE_INITIALIZED) {
-                    it.stop()
-                }
-                it.release()
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error stopping AudioRecord: ${e.message}")
-        } finally {
-            audioRecord = null
-        }
+        closeRecord(audioRecord)
     }
 
     fun hasActiveEchoCancellation(): Boolean = try {
         val record = audioRecord
-        isRecording.get() && record != null && echoSessionId == record.audioSessionId &&
-            echoCanceler?.enabled == true
+        record != null && record.recordingState == AudioRecord.RECORDSTATE_RECORDING &&
+            echoCanceler?.enabled == true && record === audioRecord
     } catch (_: Exception) { false }
 
     fun setMuted(muted: Boolean) {

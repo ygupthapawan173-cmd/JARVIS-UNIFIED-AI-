@@ -107,5 +107,26 @@ object UiKit {
         }
 
 
+    fun pluginSwitch(ctx: Context, id: String, name: String, refresh: () -> Unit) =
+        androidx.appcompat.widget.SwitchCompat(ctx).apply {
+            val allowed = com.jarvis.assistant.pro.QuantProAccess.allowsPlugin(ctx, id)
+            isChecked = com.jarvis.assistant.pro.JvaPlugins.isEnabled(ctx, id)
+            isEnabled = allowed
+            text = when {
+                !allowed -> "Requires Jarvis Pro"
+                isChecked -> "Installed · ON"
+                else -> "Installed · OFF"
+            }
+            contentDescription = "$name · $text"
+            setTextColor(primary(ctx))
+            minHeight = dp(ctx, 48)
+            switchPadding = dp(ctx, 12)
+            setOnCheckedChangeListener { _, on ->
+                val error = com.jarvis.assistant.pro.JvaPlugins.setEnabled(ctx, id, on)
+                if (error != null) android.widget.Toast.makeText(ctx, error, android.widget.Toast.LENGTH_LONG).show()
+                refresh()
+            }
+        }
+
     fun gone(v: View) { v.visibility = View.GONE }
 }

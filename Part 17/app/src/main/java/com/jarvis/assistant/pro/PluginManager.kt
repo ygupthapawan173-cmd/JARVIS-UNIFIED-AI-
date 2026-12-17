@@ -136,6 +136,50 @@ object PluginManager {
     @Synchronized
     fun remove(context: Context, name: String): Boolean = File(dir(context), "$name.json").delete()
 
+    /** Update the registry and the owning .jva together. Roll back failed file writes. */
+    @Synchronized
+    internal fun installPackageTools(context: Context, previous: Set<String>, definitions: Map<String, String>, finish: () -> Unit) {
+        val folder = dir(context)
+        val names = previous + definitions.keys
+        require(names.all { NAME_RE.matches(it) }) { "Invalid tool name." }
+        val files = names.associateWith { File(folder, "$it.json") }
+        val originals = files.mapValues { (_, f) -> if (f.exists()) f.readText() else null }
+        require(definitions.keys.none { it !in previous && originals[it] != null }) {
+            "A standalone tool already uses this name."
+        }
+        fun write(file: File, data: String?) {
+            val atomic = android.util.AtomicFile(file)
+            if (data == null) {
+                atomic.delete()
+                check(!file.exists()) { "Tool removal failed." }
+                return
+            }
+            val stream = atomic.startWrite()
+            try {
+                stream.write(data.toByteArray(Charsets.UTF_8))
+                atomic.finishWrite(stream)
+            } catch (e: Exception) {
+                atomic.failWrite(stream)
+                throw e
+            }
+            check(file.readText() == data) { "Tool write verification failed." }
+        }
+        val touched = mutableListOf<String>()
+        try {
+            for ((name, file) in files) {
+                if (originals[name] == definitions[name]) continue
+                touched.add(name)
+                write(file, definitions[name])
+            }
+            finish()
+        } catch (e: Exception) {
+            for (name in touched.asReversed()) {
+                runCatching { write(files.getValue(name), originals[name]) }.onFailure { e.addSuppressed(it) }
+            }
+            throw e
+        }
+    }
+
     // New generated tools are installed as one reviewed batch. Never replace existing tools.
     @Synchronized
     internal fun installNewReviewedBatch(context: Context, definitions: List<String>, finish: () -> Unit) {
@@ -234,9 +278,15 @@ object PluginManager {
         return n
     }
 
+    // Keep list() complete for updates and ownership checks. Runtime callers use this filtered view.
+    internal fun active(context: Context): List<Plugin> = synchronized(JvaPlugins) {
+        val blocked = JvaPlugins.disabledTools(JvaPlugins.list(context)) { JvaPlugins.isEnabled(context, it) }
+        list(context).filter { it.name !in blocked && QuantProAccess.allowsTool(context, it.name) }
+    }
+
     fun declarations(context: Context): List<JSONObject> {
         return try {
-            list(context).filter { QuantProAccess.allowsTool(context, it.name) }.map { p ->
+            active(context).map { p ->
                 val props = LinkedHashMap<String, JSONObject>()
                 for (param in p.params) {
                     props[param.name] = FeatureTools.prop(param.type.uppercase(Locale.ROOT), param.description.ifBlank { param.name })
@@ -250,7 +300,7 @@ object PluginManager {
     }
 
     fun handles(context: Context, toolName: String): Boolean =
-        toolName.startsWith("plugin_") && list(context).any { "plugin_" + it.name == toolName }
+        toolName.startsWith("plugin_") && active(context).any { "plugin_" + it.name == toolName }
 
     private fun fill(template: String, args: JSONObject, forUrl: Boolean): String {
         return PLACEHOLDER.replace(template) { m ->
@@ -290,7 +340,7 @@ object PluginManager {
             FeatureTools.fail(result, QuantProAccess.REQUIRED_MESSAGE)
             return
         }
-        val plugin = list(context).firstOrNull { "plugin_" + it.name == toolName }
+        val plugin = active(context).firstOrNull { "plugin_" + it.name == toolName }
         if (plugin == null) {
             FeatureTools.fail(result, "Plugin not found.")
             return
@@ -317,6 +367,11 @@ object PluginManager {
         }
         withContext(Dispatchers.IO) {
             try {
+                // A switch or update may have changed while a confirmation dialog was open.
+                if (!handles(context, toolName)) {
+                    FeatureTools.fail(result, "Plugin is off or was removed.")
+                    return@withContext
+                }
                 val builder = Request.Builder().url(url).header("User-Agent", "JARVIS-Plugin")
                 for ((k, v) in plugin.headers) builder.header(k, fill(v, args, false))
                 val request = if (plugin.method == "GET") {

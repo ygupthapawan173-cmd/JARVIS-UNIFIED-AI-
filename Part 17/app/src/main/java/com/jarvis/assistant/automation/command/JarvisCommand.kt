@@ -27,5 +27,7 @@ sealed class JarvisCommand {
     object RecallBirthday : JarvisCommand()
     object RecallFavoriteSong : JarvisCommand()
     object RecallRoutine : JarvisCommand()
+    data class Scroll(val direction: String) : JarvisCommand()
+    object Back : JarvisCommand()
     object GoToBackground : JarvisCommand()
 }

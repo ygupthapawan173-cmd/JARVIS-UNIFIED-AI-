@@ -53,7 +53,7 @@ class PluginsActivity : AppCompatActivity() {
         col.removeAllViews()
         col.addView(UiKit.label(this,
             "Any plugin works: .jva, JARVIS tool JSON, OpenAPI JSON, ChatGPT ai-plugin.json, tool lists, .html games, .py scripts, .md/.txt instructions. " +
-                "It is converted to .jva and plugged in automatically.", 12f, muted = true))
+                "Switch plugins on or off here. Live voice refreshes when idle.", 12f, muted = true))
         col.addView(UiKit.button(this, "Plugin Store (one-tap install)") { startActivity(android.content.Intent(this, PluginStoreActivity::class.java)) })
         col.addView(UiKit.button(this, "Build app or skill with AI") { startActivity(android.content.Intent(this, PluginBuilderActivity::class.java)) })
         col.addView(UiKit.button(this, "Import plugin file(s)") { pick.launch("*/*") })
@@ -74,12 +74,17 @@ class PluginsActivity : AppCompatActivity() {
             if (p.hasHtml) parts.add("playable")
             if (p.hasPython) parts.add("PC script")
             card.addView(UiKit.label(this, parts.joinToString(" · "), 11f, muted = true))
+            val enabled = JvaPlugins.isEnabled(this, p.id)
+            card.addView(UiKit.pluginSwitch(this, p.id, p.name) { render() })
             val row = LinearLayout(this)
-            if (p.hasHtml) row.addView(UiKit.chip(this, "Play", true) {
+            if (enabled && p.hasHtml) row.addView(UiKit.chip(this, "Play", true) {
                 startActivity(android.content.Intent(this, JvaRunActivity::class.java).putExtra(JvaRunActivity.EXTRA_ID, p.id))
             })
-            if (p.hasPython) row.addView(UiKit.chip(this, "Run on PC", false) { runOnPc(p.id) })
-            row.addView(UiKit.chip(this, "Remove", false) { JvaPlugins.remove(this, p.id); render() })
+            if (enabled && p.hasPython) row.addView(UiKit.chip(this, "Run on PC", false) { runOnPc(p.id) })
+            row.addView(UiKit.chip(this, "Remove", false) {
+                if (!JvaPlugins.remove(this, p.id)) status.text = "Could not remove plugin."
+                render()
+            })
             val local = runCatching { JvaPlugins.rawText(this, p.id) }.getOrNull()
             if (local != null && JvaPlugins.validateLocalRevision(local) == null) {
                 card.addView(UiKit.button(this, "Improve / repair") {
@@ -107,7 +112,7 @@ class PluginsActivity : AppCompatActivity() {
                                 val err = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                     JvaPlugins.rollbackToolRevision(this@PluginsActivity, p.id)
                                 }
-                                status.text = err ?: "Previous tool revision restored. Start a new voice session."
+                                status.text = err ?: "Previous tool revision restored."
                                 render()
                             }
                         }.setNegativeButton("Cancel", null).show()
@@ -124,6 +129,7 @@ class PluginsActivity : AppCompatActivity() {
             .setMessage("It will start a script on the paired PC. Only continue if you trust this plugin.")
             .setPositiveButton("Allow") { _, _ ->
                 lifecycleScope.launch {
+                    if (!JvaPlugins.isEnabled(this@PluginsActivity, id) || JvaPlugins.rawText(this@PluginsActivity, id) == null) return@launch
                     val r = PhoneLink.call(this@PluginsActivity, "/plugins/run", JSONObject().put("id", id), 30L)
                     Toast.makeText(this@PluginsActivity, if (r.ok) "Started on the PC" else r.text, Toast.LENGTH_LONG).show()
                 }
