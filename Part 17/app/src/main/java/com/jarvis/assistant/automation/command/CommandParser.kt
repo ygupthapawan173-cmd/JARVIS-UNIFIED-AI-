@@ -70,40 +70,50 @@ object CommandParser {
 
         val prefix = "^(?:please\\s+|can you\\s+|could you\\s+|just\\s+)?"
 
+        // Limit mixed-script wake aliases to anchored controls, never confirmations or messages.
+        val deviceText = clean.replace(
+            Regex("""^(?:(?:hey|hi|hello|ok|హే)\s+)?(?:jarvis|friday|జార్విస్|జార్వీస్|ఫ్రైడే)[,\s]+"""), ""
+        )
+
         // Explicit Telugu / mixed-language app open commands before WhatsApp message parsing.
-        val appAliases = mapOf("వాట్సాప్ యాప్" to "whatsapp", "వాట్సాప్ యాప్ ని" to "whatsapp",
+        val appAliases = mapOf("youtube ని" to "youtube", "whatsapp ని" to "whatsapp",
+            "youtube ను" to "youtube", "whatsapp ను" to "whatsapp",
+            "వాట్సాప్ యాప్" to "whatsapp", "వాట్సాప్ యాప్ ని" to "whatsapp",
             "వాట్సాప్ ని" to "whatsapp", "వాట్సాప్ ను" to "whatsapp", "వాట్సాప్ని" to "whatsapp",
             "యూట్యూబ్ ని" to "youtube", "యూట్యూబ్ యాప్" to "youtube", "యూ ట్యూబ్" to "youtube", "you tube" to "youtube",
             "వాట్సాప్" to "whatsapp", "వాట్సప్" to "whatsapp", "వాట్స్ యాప్" to "whatsapp",
             "యూట్యూబ్" to "youtube", "యూట్యూబు" to "youtube", "ఇన్స్టాగ్రామ్" to "instagram", "ఇన్‌స్టాగ్రామ్" to "instagram",
-            "క్రోమ్" to "chrome", "ఫేస్‌బుక్" to "facebook", "whats app" to "whatsapp",
+            "క్రోమ్" to "chrome", "ఫేస్బుక్" to "facebook", "whats app" to "whatsapp",
             "whatsapp business" to "whatsapp business", "whatsapp" to "whatsapp", "youtube" to "youtube",
             "instagram" to "instagram", "chrome" to "chrome", "facebook" to "facebook")
-        val explicit = Regex("^(?:open|launch|ఓపెన్|తెరువు)\\s+(.+?)(?:\\s+(?:app|please|చేయి|చెయ్|చేయండి))?$")
-            .matchEntire(clean)?.groupValues?.get(1)
-            ?: Regex("^(.+?)\\s+(?:ఓపెన్|open|తెరువు|తెరచు)(?:\\s+(?:చేయి|చెయ్|చెయ్యి|చేయ్|చేయండి|chey|cheyyi|cheyi|please))?$")
-                .matchEntire(clean)?.groupValues?.get(1)
+        val explicit = Regex("$prefix(?:open|launch|ఓపెన్|తెరువు)\\s+(.+?)(?:\\s+(?:app|please|చేయి|చెయ్|చెయ్యి|చేయండి|చెయ్యండి))?$")
+            .matchEntire(deviceText)?.groupValues?.get(1)
+            ?: Regex("$prefix(.+?)\\s+(?:ఓపెన్|open|తెరువు|తెరచు)(?:\\s+(?:చేయి|చెయ్|చెయ్యి|చేయ్|చేయండి|చెయ్యండి|chey|cheyyi|cheyi|please))?$")
+                .matchEntire(deviceText)?.groupValues?.get(1)
         explicit?.trim()?.let { appAliases[it] }?.let { app ->
             return ParsedCommandResult(JarvisCommand.OpenApp(app), 0.99f, "EXPLICIT_APP_LAUNCH")
         }
 
         // Only complete, explicit device commands. Do not match quoted or negated requests.
         val ending = """(?:\s*(?:చేయి|చెయ్|చెయ్యి|చేయ్|చేయండి|చెయ్యండి|chey|cheyi|cheyyi|please))?"""
-        val torch = """(?:టార్చ్|టార్చి|ఫ్లాష్|ఫ్లాషు|ఫ్లాష్ లైట్|టార్చ్ లైట్|లైట్|torch|flash|flash light|flashlight|torch light|light)"""
-        val flashMatch = Regex("""$prefix$torch\s*(?:ని\s+)?(ఆన్|అన్|on|వెలిగించు|ఆఫ్|ఆఫు|off|ఆర్పు|ఆపేయ్)$ending""").matchEntire(clean)
+        val torch = """(?:టార్చ్|టార్చి|ఫ్లాష్|ఫ్లాషు|ఫ్లాష్ లైట్|ఫ్లాష్లైట్|టార్చ్ లైట్|టార్చ్లైట్|లైట్|torch|flash|flash light|flashlight|torch light|light)"""
+        val flashMatch = Regex("""$prefix$torch\s*(?:ని\s+)?(ఆన్|అన్|on|వెలిగించు|ఆఫ్|ఆఫు|off|ఆర్పు|ఆపేయ్)$ending""").matchEntire(deviceText)
         if (flashMatch != null) {
             val on = flashMatch.groupValues[1] in setOf("ఆన్", "అన్", "on", "వెలిగించు")
             return ParsedCommandResult(JarvisCommand.Flash(on), 0.99f, if (on) "FLASH_ON" else "FLASH_OFF")
         }
-        if (Regex("""$prefix(?:go back|back|press back|వెనక్కి వెళ్ళు|వెనక్కి వెళ్లు|వెనక్కి వెళ్ళి|బ్యాక్|బ్యాక్ కి వెళ్ళు|బ్యాక్ వెళ్ళు)$ending""").matches(clean)) {
+        if (Regex("""$prefix(?:go back|back|press back|వెనక్కి వెళ్ళు|వెనక్కి వెళ్లు|వెనక్కి వెళ్ళి|బ్యాక్|బ్యాక్ కి వెళ్ళు|బ్యాక్ వెళ్ళు)$ending""").matches(deviceText)) {
             return ParsedCommandResult(JarvisCommand.Back, 0.99f, "SCREEN_BACK")
         }
-        val scroll = Regex("""$prefix(?:(?:scroll|స్క్రోల్)\s+(down|up|డౌన్|అప్)|(?:కిందికి|కిందకు|క్రిందికి|పైకి|డౌన్|అప్)\s+(?:స్క్రోల్|scroll))$ending""")
-        if (scroll.matches(clean)) {
-            val up = Regex("""(?:^|\s)(?:up|అప్|పైకి)(?:\s|$)""").containsMatchIn(clean)
+        val direction = """(down|up|డౌన్|అప్|కిందికి|కిందకు|క్రిందికి|పైకి)"""
+        val scroll = Regex("""$prefix(?:(?:scroll|స్క్రోల్)\s+$direction|$direction\s+(?:స్క్రోల్|scroll))$ending""")
+            .matchEntire(deviceText)
+        if (scroll != null) {
+            val token = scroll.groupValues[1].ifEmpty { scroll.groupValues[2] }
+            val up = token in setOf("up", "అప్", "పైకి")
             return ParsedCommandResult(JarvisCommand.Scroll(if (up) "up" else "down"), 0.99f, "SCREEN_SCROLL")
         }
-        val control = Regex("""$prefix(వాల్యూమ్|వాల్యూం|సౌండ్|volume|బ్రైట్నెస్|బ్రైట్నెస్స్|బ్రైట్ నెస్|brightness)\s+(పెంచు|తగ్గించు|పెంచండి|తగ్గించండి|\d{1,3})(?:\s*(?:%|శాతం|పర్సెంట్))?(?:\s*(?:పెట్టు|పెట్టండి))?$ending""").matchEntire(clean)
+        val control = Regex("""$prefix(వాల్యూమ్|వాల్యూం|సౌండ్|volume|బ్రైట్నెస్|బ్రైట్నెస్స్|బ్రైట్ నెస్|brightness)\s+(పెంచు|తగ్గించు|పెంచండి|తగ్గించండి|\d{1,3})(?:\s*(?:%|శాతం|పర్సెంట్))?(?:\s*(?:పెట్టు|పెట్టండి))?$ending""").matchEntire(deviceText)
         if (control != null) {
             val brightness = control.groupValues[1].startsWith("బ్రై") || control.groupValues[1] == "brightness"
             val value = control.groupValues[2]
@@ -117,17 +127,17 @@ object CommandParser {
 
         // 3. Flashlight / Torch Commands (Strict Anchoring & Natural Variations across Indian languages)
         val flashWords = "(?:flash\\s*light|flash\\s*lite|flashlight|flash|torch|light|batti)"
-        if (clean.matches(Regex("$prefix(?:turn\\s+on|open|enable|switch\\s+on)\\s+(?:the\\s+)?$flashWords$")) ||
-            clean.matches(Regex("$prefix(?:turn|switch)\\s+(?:the\\s+)?$flashWords\\s+on$")) ||
-            clean.matches(Regex("$prefix$flashWords\\s+(?:on|chalu|jalao|chalu\\s+karo|chalu\\s+kar\\s+do|on\\s+karo|on\\s+chey|on\\s+pannu|jwalao|chalu\\s+kara|jara)$")) ||
-            clean.matches(Regex("$prefix(?:turn\\s+torch\\s+on|turn\\s+$flashWords\\s+on)$"))
+        if (deviceText.matches(Regex("$prefix(?:turn\\s+on|open|enable|switch\\s+on)\\s+(?:the\\s+)?$flashWords$")) ||
+            deviceText.matches(Regex("$prefix(?:turn|switch)\\s+(?:the\\s+)?$flashWords\\s+on$")) ||
+            deviceText.matches(Regex("$prefix$flashWords\\s+(?:on|chalu|jalao|chalu\\s+karo|chalu\\s+kar\\s+do|on\\s+karo|on\\s+chey|on\\s+pannu|jwalao|chalu\\s+kara|jara)$")) ||
+            deviceText.matches(Regex("$prefix(?:turn\\s+torch\\s+on|turn\\s+$flashWords\\s+on)$"))
         ) {
             return ParsedCommandResult(JarvisCommand.Flash(true), 0.98f, "FLASH_ON")
         }
-        if (clean.matches(Regex("$prefix(?:turn\\s+off|close|disable|switch\\s+off)\\s+(?:the\\s+)?$flashWords$")) ||
-            clean.matches(Regex("$prefix(?:turn|switch)\\s+(?:the\\s+)?$flashWords\\s+off$")) ||
-            clean.matches(Regex("$prefix$flashWords\\s+(?:off|band|bujhao|band\\s+karo|band\\s+kar\\s+do|off\\s+karo|off\\s+chey|off\\s+pannu|nibhao|band\\s+kara|buta)$")) ||
-            clean.matches(Regex("$prefix(?:turn\\s+torch\\s+off|turn\\s+$flashWords\\s+off)$"))
+        if (deviceText.matches(Regex("$prefix(?:turn\\s+off|close|disable|switch\\s+off)\\s+(?:the\\s+)?$flashWords$")) ||
+            deviceText.matches(Regex("$prefix(?:turn|switch)\\s+(?:the\\s+)?$flashWords\\s+off$")) ||
+            deviceText.matches(Regex("$prefix$flashWords\\s+(?:off|band|bujhao|band\\s+karo|band\\s+kar\\s+do|off\\s+karo|off\\s+chey|off\\s+pannu|nibhao|band\\s+kara|buta)$")) ||
+            deviceText.matches(Regex("$prefix(?:turn\\s+torch\\s+off|turn\\s+$flashWords\\s+off)$"))
         ) {
             return ParsedCommandResult(JarvisCommand.Flash(false), 0.98f, "FLASH_OFF")
         }

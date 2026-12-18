@@ -148,6 +148,33 @@ class VoiceRegressionTest {
         assertFalse(CommandParser.isExplicitDeviceControl(CommandParser.parse("don't turn on the flashlight")))
     }
 
+    @Test fun mixedWakeWordsRouteOnlyExplicitControls() {
+        fun route(text: String, tool: String) = CommandParser.directCommand(CommandParser.parse(text), tool)
+        assertEquals(JarvisCommand.Flash(true), route("Hey Friday, turn on the flashlight", "set_flashlight"))
+        assertEquals(JarvisCommand.Flash(false), route("హే Friday, switch the torch off", "set_flashlight"))
+        assertEquals(JarvisCommand.Flash(true), route("Hey Friday, టార్చ్ ఆన్ చేయి", "set_flashlight"))
+        assertEquals(JarvisCommand.Flash(false), route("హే Jarvis, ఫ్లాష్‌లైట్ ఆఫ్ చెయ్యి", "set_flashlight"))
+        assertEquals(JarvisCommand.OpenApp("youtube"), route("Hey జార్విస్, YouTube ని ఓపెన్ చెయ్యండి", "open_app"))
+        assertEquals(JarvisCommand.OpenApp("whatsapp"), route("Friday, please open WhatsApp", "open_app"))
+        assertEquals(JarvisCommand.OpenApp("facebook"), route("ఫేస్‌బుక్ ఓపెన్ చేయి", "open_app"))
+        assertEquals(JarvisCommand.Back, route("Hey Friday, వెనక్కి వెళ్లు", "press_key"))
+        assertNull(route("Friday night open WhatsApp", "open_app"))
+        assertNull(route("Hey Friday, టార్చ్ ఆన్ చేయకు", "set_flashlight"))
+        assertNull(route("Hey Friday, don't open YouTube", "open_app"))
+        assertNull(route("Hey Friday, scroll up", "press_key"))
+        assertFalse(CommandParser.parse("Friday, yes", isAwaitingConfirmation = true).command is JarvisCommand.ConfirmAction)
+    }
+
+    @Test fun scrollDirectionComesFromTheMatchedWordEvenWithAnAttachedSuffix() {
+        for (text in listOf("స్క్రోల్ పైకి చేయి", "scroll పైకి", "స్క్రోల్ అప్చేయి", "scroll upchey", "పైకి scroll")) {
+            assertEquals(text, JarvisCommand.Scroll("up"), CommandParser.parse(text).command)
+        }
+        for (text in listOf("scroll కిందికి", "స్క్రోల్ కిందకు చెయ్యి", "క్రిందికి స్క్రోల్", "scroll down")) {
+            assertEquals(text, JarvisCommand.Scroll("down"), CommandParser.parse(text).command)
+        }
+        assertFalse(CommandParser.isExplicitDeviceControl(CommandParser.parse("స్క్రోల్ పైకి చేయవద్దు")))
+    }
+
     @Test fun backAndScrollAreNavigationNotMedia() {
         fun parse(s: String) = CommandParser.parse(s).command
         assertEquals(JarvisCommand.Back, parse("go back"))
