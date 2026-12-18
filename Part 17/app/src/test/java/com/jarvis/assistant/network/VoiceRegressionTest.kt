@@ -26,6 +26,22 @@ class VoiceRegressionTest {
         assertEquals(JarvisCommand.Flash(true), CommandParser.parse(text.toString()).command)
     }
 
+    @Test fun punctuatedCumulativeTranscriptsDoNotDuplicateDeviceCommands() {
+        for (phrase in listOf("టార్చ్ ఆన్ చేయి", "Hey Friday, scroll up", "open WhatsApp")) {
+            val transcript = StringBuilder()
+            LiveStreamGuard.append(transcript, phrase)
+            LiveStreamGuard.append(transcript, "$phrase.")
+            assertEquals("$phrase.", transcript.toString())
+            assertTrue(CommandParser.isExplicitDeviceControl(CommandParser.parse(transcript.toString())))
+        }
+        val output = StringBuilder("This is the first sentence")
+        LiveStreamGuard.append(output, "This is the first sentence. Next one.", keepRepeatedPhrases = true)
+        assertEquals("This is the first sentence. Next one.", output.toString())
+        val distinct = StringBuilder("go")
+        LiveStreamGuard.append(distinct, "google")
+        assertEquals("go google", distinct.toString())
+    }
+
     @Test fun repeatedTeluguPhraseIsClippedToOneCopy() {
         val part = "ఇప్పుడు నేను మీకు చెప్పగలను."
         val reply = StringBuilder()
@@ -133,6 +149,31 @@ class VoiceRegressionTest {
         assertFalse(state.needsRestart(640))
         repeat(9) { assertFalse(state.needsRestart(0)) }
         assertTrue(state.needsRestart(-3))
+    }
+
+    @Test fun deadMicrophoneSkipsTransientWaitAndReplacementStartsFresh() {
+        val state = CaptureHealth()
+        repeat(8) { assertFalse(state.needsRestart(0)) }
+        assertTrue(state.needsRestart(-6, deadObject = true))
+        assertEquals(200L, state.nextRetryDelayMs())
+        repeat(9) { assertFalse(state.needsRestart(-3)) }
+        assertTrue(state.needsRestart(0))
+        assertEquals(400L, state.nextRetryDelayMs())
+        assertEquals(600L, state.nextRetryDelayMs())
+        assertNull(state.nextRetryDelayMs())
+    }
+
+    @Test fun onlySustainedAudioRestoresCaptureRetries() {
+        val state = CaptureHealth()
+        assertEquals(200L, state.nextRetryDelayMs())
+        repeat(50) { assertFalse(state.needsRestart(2)) }
+        assertEquals(400L, state.nextRetryDelayMs())
+        repeat(49) { assertFalse(state.needsRestart(640)) }
+        assertFalse(state.needsRestart(0))
+        assertFalse(state.needsRestart(640))
+        assertEquals(600L, state.nextRetryDelayMs())
+        repeat(49) { assertFalse(state.needsRestart(640)) }
+        assertEquals(200L, state.nextRetryDelayMs())
     }
 
     @Test fun mixedLanguageDeviceCommandsAreAnchored() {

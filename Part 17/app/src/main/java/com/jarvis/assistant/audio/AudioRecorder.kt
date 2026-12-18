@@ -36,10 +36,15 @@ class AudioRecorder(
     @Volatile private var generation = 0L
     val isMuted = AtomicBoolean(false)
 
+    private val sources = intArrayOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+        MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
+    private var sourceIndex = 0
+
     @SuppressLint("MissingPermission")
-    private fun openRecord(bufferSize: Int): AudioRecord? {
-        for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)) {
+    private fun openRecord(bufferSize: Int, startIndex: Int = 0): AudioRecord? {
+        for (offset in sources.indices) {
+            val index = (startIndex + offset) % sources.size
+            val source = sources[index]
             var candidate: AudioRecord? = null
             try {
                 val record = AudioRecord(source, SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT, bufferSize)
@@ -54,6 +59,7 @@ class AudioRecorder(
                 runCatching { automaticGainControl?.enabled = true }
                 record.startRecording()
                 check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not start" }
+                sourceIndex = index
                 audioRecord = record
                 return record
             } catch (e: Exception) {
@@ -92,24 +98,23 @@ class AudioRecorder(
             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
             var record = first
             val buffer = ByteArray(CHUNK_SIZE_BYTES)
-            var health = CaptureHealth()
-            var restarts = 0
-            var stableFrames = 0
+            val health = CaptureHealth(SAMPLE_RATE * 2)
             while (isActive && token == generation) {
                 val n = try { record.read(buffer, 0, buffer.size) } catch (_: Exception) { -1 }
                 if (!isActive || token != generation) break
-                if (health.needsRestart(n)) {
-                    stableFrames = 0
+                if (health.needsRestart(n, deadObject = n == AudioRecord.ERROR_DEAD_OBJECT)) {
                     synchronized(this@AudioRecorder) {
                         if (generation != token) return@launch
                         closeRecord(record)
                     }
                     var replacement: AudioRecord? = null
-                    while (replacement == null && restarts < 3) {
-                        delay(200L * ++restarts)
+                    while (replacement == null) {
+                        val waitMs = health.nextRetryDelayMs() ?: break
+                        delay(waitMs)
                         replacement = synchronized(this@AudioRecorder) {
                             if (!isActive || token != generation) return@launch
-                            openRecord(bufferSize)
+                            // A source may initialize successfully but never return PCM.
+                            openRecord(bufferSize, sourceIndex + 1)
                         }
                     }
                     if (replacement == null) {
@@ -117,11 +122,9 @@ class AudioRecorder(
                         return@launch
                     }
                     record = replacement
-                    health = CaptureHealth()
                 } else if (n <= 0) {
                     delay(30)
                 } else {
-                    if (++stableFrames >= 50) restarts = 0
                     try {
                         if (isMuted.get()) onAudioChunk(ByteArray(0), 0f, AudioFrequencyData())
                         else {

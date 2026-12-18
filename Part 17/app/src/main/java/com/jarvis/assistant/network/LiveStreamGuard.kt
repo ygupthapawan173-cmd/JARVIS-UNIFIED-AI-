@@ -15,8 +15,10 @@ internal object LiveStreamGuard {
         val text = part.trim()
         val before = buffer.toString()
         val fullPhrase = keepRepeatedPhrases && text.length >= 15 && word.findAll(text).take(4).count() == 4
+        // Final transcription can repeat the complete interim text with punctuation.
+        val boundary = text.getOrNull(before.length)
         if ((!fullPhrase || text != before) && before.isNotEmpty() && text.startsWith(before) &&
-            (text.length == before.length || text[before.length].isWhitespace())) {
+            (boundary == null || boundary.isWhitespace() || boundary in ".,!?;:।…")) {
             buffer.setLength(0)
             buffer.append(text)
             return
