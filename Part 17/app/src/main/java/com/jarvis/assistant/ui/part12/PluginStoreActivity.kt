@@ -138,7 +138,7 @@ class PluginStoreActivity : AppCompatActivity() {
             .setNegativeButton("Cancel", null).show()
     }
 
-    private fun get(url: String): String {
+    private suspend fun get(url: String): String {
         val uri = java.net.URI(url)
         require(uri.scheme == "https" && uri.userInfo == null &&
             uri.host in setOf("api.github.com", "raw.githubusercontent.com") &&
@@ -147,12 +147,8 @@ class PluginStoreActivity : AppCompatActivity() {
             .cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
             .header("User-Agent", "JARVIS-PluginStore")
             .header("Accept", "application/vnd.github+json").build()
-        return http.newCall(request).execute().use { response ->
-            check(response.isSuccessful) { "GitHub HTTP " + response.code }
-            val body = response.body ?: error("Empty GitHub response.")
-            check(!body.source().request(2_000_001L)) { "GitHub response too large." }
-            body.string()
-        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        return http.newCall(request).readStoreText()
     }
 
     private fun parseItem(name: String, text: String): Item {
