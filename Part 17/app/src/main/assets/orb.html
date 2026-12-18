@@ -365,8 +365,25 @@ function handleResize(){
   shadowEl.style.top=Math.round(h/2+pxPerUnit*1.2)+"px";
 }
 let last=performance.now();
+let frameId=null, active=true;
+function syncFrames(){
+  if(!active || document.hidden){
+    if(frameId!==null) cancelAnimationFrame(frameId);
+    frameId=null;
+  }else if(frameId===null){
+    last=performance.now();
+    frameId=requestAnimationFrame(animate);
+  }
+}
+function setActive(value){
+  active=!!value;
+  syncFrames();
+}
+document.addEventListener("visibilitychange",syncFrames);
 function animate(now){
-  requestAnimationFrame(animate);
+  frameId=null;
+  if(!active || document.hidden) return;
+  frameId=requestAnimationFrame(animate);
   const dt=Math.min((now-last)/1000,.05);last=now;
   updateOrb(dt);updateParticles(dt);renderer.render(scene,camera);
 }
@@ -382,6 +399,7 @@ window.addEventListener("orientationchange",()=>setTimeout(handleResize,200));
 if(window.ResizeObserver) new ResizeObserver(handleResize).observe(stage);
 
 window.JarvisOrb={
+  setActive:setActive,
   setState:setOrbState,
   setTheme:n=>applyTheme(n),
   setBackground:hex=>{
@@ -400,7 +418,7 @@ window.JarvisOrb={
 handleResize();
 applyTheme("light");
 setOrbState("idle");
-requestAnimationFrame(animate);
+syncFrames();
 })();
 </script>
 </body>

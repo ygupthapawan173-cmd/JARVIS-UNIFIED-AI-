@@ -1,0 +1,48 @@
+package com.jarvis.assistant.ui.home
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class HomeUiPolicyTest {
+    @Test fun hiddenOrPausedHomeSendsNoAudioFrames() {
+        val policy = HomeUiPolicy()
+        assertFalse(policy.acceptFrame(0))
+        policy.visibility(true, false)
+        assertTrue(policy.acceptFrame(0))
+        assertFalse(policy.acceptFrame(32))
+        assertTrue(policy.acceptFrame(33))
+        policy.visibility(true, true)
+        assertFalse(policy.acceptFrame(200))
+        policy.visibility(false, false)
+        assertFalse(policy.acceptFrame(300))
+        policy.visibility(true, false)
+        assertTrue(policy.acceptFrame(301))
+    }
+
+    @Test fun tabChangesPreserveThrottleAndResumeImmediately() {
+        val policy = HomeUiPolicy()
+        repeat(100) {
+            policy.visibility(true, false)
+            assertTrue(policy.acceptFrame(it.toLong()))
+            policy.visibility(true, false)
+            assertFalse(policy.acceptFrame(it.toLong()))
+            policy.visibility(true, true)
+            assertFalse(policy.acceptFrame(it.toLong()))
+        }
+    }
+
+    @Test fun weatherCoalescesStartupAndAllowsManualRefreshAndFailureRetry() {
+        val policy = HomeUiPolicy()
+        assertFalse(policy.shouldFetchWeather(0, false, false))
+        policy.visibility(true, false)
+        assertTrue(policy.shouldFetchWeather(0, false, false))
+        assertFalse(policy.shouldFetchWeather(1, true, true))
+        assertTrue(policy.shouldFetchWeather(2, false, false))
+        policy.weatherLoaded(10)
+        assertFalse(policy.shouldFetchWeather(300009, false, false))
+        assertTrue(policy.shouldFetchWeather(11, false, true))
+        assertTrue(policy.shouldFetchWeather(300010, false, false))
+        policy.visibility(false, false)
+        assertFalse(policy.shouldFetchWeather(400000, false, true))
+    }
+}

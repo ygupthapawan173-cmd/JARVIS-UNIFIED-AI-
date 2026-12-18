@@ -25,8 +25,8 @@ android {
         applicationId = "com.jarvis.assistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = 252
-        versionName = "8.0.99"
+        versionCode = 253
+        versionName = "8.0.100"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

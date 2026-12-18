@@ -52,13 +52,16 @@ class HomeFragment : Fragment() {
     private var pendingOrbState: String? = null
     private var pendingThemeKey: String? = null
     private var pendingCustomHex: String? = null
-    private var lastAudioPushTime = 0L
+    private var uiPolicy = HomeUiPolicy()
+    private var weatherJob: kotlinx.coroutines.Job? = null
+    private var locationChecked = false
     private var taskFallbackPanel: android.widget.LinearLayout? = null
     private var taskFallbackText: android.widget.TextView? = null
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
+        if (_binding == null) return@registerForActivityResult
         val fineGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
         val coarseGranted = permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (fineGranted || coarseGranted) {
@@ -141,13 +144,12 @@ class HomeFragment : Fragment() {
                     )
                 )
             } else {
-                fetchLiveWeather()
+                fetchLiveWeather(manual = true)
             }
         }
 
         updateHomeHeaderAndVoiceStatus()
         observeViewModel()
-        checkLocationAndFetchWeather()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -171,7 +173,9 @@ class HomeFragment : Fragment() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    if (view == null || view !== _binding?.orbWebView) return
                     isPageLoaded = true
+                    setOrbRendering(uiPolicy.visible)
 
                     // Sync Theme
                     val currentTheme = pendingThemeKey ?: preferences.appTheme
@@ -192,11 +196,13 @@ class HomeFragment : Fragment() {
             // Single tap detection triggers mic/conversation without interrupting 3D rotation drag
             val gestureDetector = GestureDetector(requireContext(), object : GestureDetector.SimpleOnGestureListener() {
                 override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                    if (_binding?.orbWebView !== this@apply || !uiPolicy.visible) return false
                     (activity as? MainActivity)?.handleMicOrOrbClick()
                     return true
                 }
 
                 override fun onLongPress(e: MotionEvent) {
+                    if (_binding?.orbWebView !== this@apply || !uiPolicy.visible) return
                     (activity as? MainActivity)?.handleHoldMicOrOrb()
                 }
             })
@@ -212,8 +218,9 @@ class HomeFragment : Fragment() {
 
     fun setOrbState(state: String) {
         pendingOrbState = state
-        if (!isPageLoaded) return
+        if (!isPageLoaded || !uiPolicy.visible) return
         activity?.runOnUiThread {
+            if (_binding == null || !uiPolicy.visible) return@runOnUiThread
             binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setState('$state');", null)
         }
     }
@@ -221,10 +228,11 @@ class HomeFragment : Fragment() {
     fun setOrbTheme(themeKey: String, customHex: String?) {
         pendingThemeKey = themeKey
         pendingCustomHex = customHex
-        if (!isPageLoaded) return
+        if (!isPageLoaded || !uiPolicy.visible) return
         activity?.runOnUiThread {
+            if (_binding == null || !uiPolicy.visible) return@runOnUiThread
             if (themeKey == "custom" && !customHex.isNullOrBlank()) {
-                binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setBackground('$customHex');", null)
+                binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setBackground(${org.json.JSONObject.quote(customHex)});", null)
             } else {
                 val mapped = when (themeKey) {
                     "dark" -> "dark"
@@ -238,11 +246,9 @@ class HomeFragment : Fragment() {
     }
 
     private fun pushExternalAudio(amp: Float, bass: Float, high: Float) {
-        if (!isPageLoaded) return
-        val now = System.currentTimeMillis()
-        if (now - lastAudioPushTime < 33L) return // ~30 calls per second throttle
-        lastAudioPushTime = now
+        if (!isPageLoaded || !uiPolicy.acceptFrame(android.os.SystemClock.elapsedRealtime())) return
         activity?.runOnUiThread {
+            if (_binding == null || !uiPolicy.visible) return@runOnUiThread
             binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setExternalAudio($amp, $bass, $high);", null)
         }
     }
@@ -274,45 +280,54 @@ class HomeFragment : Fragment() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
+    private fun setOrbRendering(active: Boolean) {
+        val orb = _binding?.orbWebView ?: return
+        if (isPageLoaded) {
+            orb.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setActive($active);", null)
+        }
+    }
+
+    private fun syncHome(resumed: Boolean) {
+        if (_binding == null) return
+        uiPolicy.visibility(resumed, isHidden)
+        val orb = binding.orbWebView
+        if (!uiPolicy.visible) {
+            setOrbRendering(false)
+            orb.onPause()
+            return
+        }
+        orb.onResume()
+        setOrbRendering(true)
         refreshEyesPill()
         com.jarvis.assistant.util.ThemeManager.applyDynamicBackground(binding.root)
-        binding.orbWebView.onResume()
-        binding.orbWebView.resumeTimers()
         renderTaskFallback(com.jarvis.assistant.automation.agent.AgentTaskEngine.taskState.value)
-
-        // Sync theme with settings
         setOrbTheme(preferences.appTheme, preferences.customThemeColor)
+        pendingOrbState?.let { setOrbState(it) }
         updateHomeHeaderAndVoiceStatus()
-
-        if (PermissionHelper.hasLocationPermission(requireContext())) {
+        if (!locationChecked) {
+            locationChecked = true
+            checkLocationAndFetchWeather()
+        } else if (PermissionHelper.hasLocationPermission(requireContext())) {
             fetchLiveWeather()
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        syncHome(true)
+    }
+
     override fun onPause() {
+        syncHome(false)
         super.onPause()
-        binding.orbWebView.onPause()
-        binding.orbWebView.pauseTimers()
     }
 
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
-        if (!hidden && _binding != null) {
-            binding.root.visibility = View.VISIBLE
-            binding.orbWebView.visibility = View.VISIBLE
-            binding.orbWebView.onResume()
-            binding.orbWebView.resumeTimers()
-            com.jarvis.assistant.util.ThemeManager.applyDynamicBackground(binding.root)
-            setOrbTheme(preferences.appTheme, preferences.customThemeColor)
-            updateHomeHeaderAndVoiceStatus()
-        } else if (hidden && _binding != null) {
-            binding.orbWebView.onPause()
-            binding.orbWebView.pauseTimers()
-            binding.orbWebView.visibility = View.GONE
-            binding.root.visibility = View.GONE
-        }
+        val current = _binding ?: return
+        current.root.visibility = if (hidden) View.GONE else View.VISIBLE
+        current.orbWebView.visibility = current.root.visibility
+        syncHome(isResumed)
     }
 
     private fun checkLocationAndFetchWeather() {
@@ -328,11 +343,13 @@ class HomeFragment : Fragment() {
         }
     }
 
-    private fun fetchLiveWeather() {
+    private fun fetchLiveWeather(manual: Boolean = false) {
+        if (!uiPolicy.shouldFetchWeather(android.os.SystemClock.elapsedRealtime(), weatherJob?.isActive == true, manual)) return
         binding.tvWeatherCondition.text = "Locating • Fetching weather..."
-        viewLifecycleOwner.lifecycleScope.launch {
+        weatherJob = viewLifecycleOwner.lifecycleScope.launch {
             val weather = LocationWeatherHelper.fetchWeather(requireContext())
             if (_binding != null && weather != null) {
+                uiPolicy.weatherLoaded(android.os.SystemClock.elapsedRealtime())
                 binding.tvTemperature.text = weather.temperature
                 binding.tvWeatherCondition.text = weather.condition
                 binding.tvWeatherDetails.text = weather.details
@@ -663,8 +680,23 @@ class HomeFragment : Fragment() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroyView() {
-        super.onDestroyView()
+        weatherJob?.cancel()
+        weatherJob = null
+        isPageLoaded = false
+        uiPolicy = HomeUiPolicy()
+        pendingOrbState = null
+        pendingThemeKey = null
+        pendingCustomHex = null
+        taskFallbackPanel = null
+        taskFallbackText = null
+        val orb = binding.orbWebView
         _binding = null
+        orb.setOnTouchListener(null)
+        orb.stopLoading()
+        orb.webViewClient = WebViewClient()
+        (orb.parent as? ViewGroup)?.removeView(orb)
+        orb.destroy()
+        super.onDestroyView()
     }
 }
 

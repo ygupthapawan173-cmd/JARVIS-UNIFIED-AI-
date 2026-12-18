@@ -70,11 +70,11 @@ class SettingsFragment : Fragment() {
 
         // Owner Voice Profile Status
         val hasVoiceProfile = preferences.hasOwnerVoiceProfile()
-        if (hasVoiceProfile) {
+        if (hasVoiceProfile && preferences.isOwnerVoiceEnabled) {
             binding.tvOwnerVoiceBadge.text = "ACTIVE"
             binding.tvOwnerVoiceBadge.setTextColor(Color.parseColor("#10B981"))
             binding.tvOwnerVoiceBadge.setBackgroundResource(R.drawable.bg_jarvis_status_badge_green)
-            binding.tvOwnerVoiceSubtitle.text = "Voice Profile Active • Only you can speak"
+            binding.tvOwnerVoiceSubtitle.text = "Owner voice verification is on"
 
             binding.tvProfileVoiceStatus.text = "VOICE ENROLLED"
             binding.tvProfileVoiceStatus.setTextColor(Color.parseColor("#10B981"))
@@ -82,12 +82,13 @@ class SettingsFragment : Fragment() {
             binding.ivProfileVoiceBadgeIcon.setImageResource(R.drawable.ic_verified_badge)
             binding.ivProfileVoiceBadgeIcon.imageTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#10B981"))
         } else {
-            binding.tvOwnerVoiceBadge.text = "SETUP"
+            binding.tvOwnerVoiceBadge.text = if (hasVoiceProfile) "OFF" else "SETUP"
             binding.tvOwnerVoiceBadge.setTextColor(ContextCompat.getColor(requireContext(), R.color.accent_sapphire))
             binding.tvOwnerVoiceBadge.setBackgroundResource(R.drawable.bg_jarvis_status_badge)
-            binding.tvOwnerVoiceSubtitle.text = "Not enrolled • Tap to record voice profile"
+            binding.tvOwnerVoiceSubtitle.text = if (hasVoiceProfile) "Profile saved • Tap to enable verification"
+                else "Not enrolled • Tap to record voice profile"
 
-            binding.tvProfileVoiceStatus.text = "ENROLL VOICE"
+            binding.tvProfileVoiceStatus.text = if (hasVoiceProfile) "VOICE OFF" else "ENROLL VOICE"
             binding.tvProfileVoiceStatus.setTextColor(ContextCompat.getColor(requireContext(), R.color.accent_sapphire))
             binding.chipProfileVoiceStatus.setBackgroundResource(R.drawable.bg_jarvis_status_badge)
             binding.ivProfileVoiceBadgeIcon.setImageResource(R.drawable.ic_settings_owner_voice)
