@@ -24,4 +24,26 @@ class GeminiRoutingPolicyTest {
         assertEquals(listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"),
             GeminiRest.modelQueue(listOf("gemini-2.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"), false, false))
     }
+
+    @Test fun switchingBetweenSlotsPreservesCooldownButDoesNotShareIt() {
+        val cache = GeminiRest.SlotCache<MutableMap<String, Long>>()
+        fun slot(id: String) = cache.get(id) { mutableMapOf() }
+        slot("first")["model"] = 75000L
+        assertTrue(slot("second").isEmpty())
+        assertEquals(75000L, slot("first")["model"])
+        slot("third")
+        assertEquals(75000L, slot("first")["model"])
+        assertTrue(slot("second").isEmpty())
+    }
+
+    @Test fun cooldownRespectsRetryHintsAndCapsMalformedOrExcessiveDelays() {
+        val body = """{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"83.125s"}]}}"""
+        assertEquals(83125L, GeminiRest.retryDelayMs(429, null, body))
+        assertEquals(120000L, GeminiRest.retryDelayMs(429, "120", body))
+        assertEquals(60000L, GeminiRest.retryDelayMs(429, "-1", "unreadable"))
+        assertEquals(86400000L, GeminiRest.retryDelayMs(503, "9999999", ""))
+        assertEquals(30000L, GeminiRest.retryDelayMs(502, null, ""))
+        assertEquals(30000L, GeminiRest.retryDelayMs(504, null, ""))
+        assertEquals(0L, GeminiRest.retryDelayMs(401, "90", body))
+    }
 }

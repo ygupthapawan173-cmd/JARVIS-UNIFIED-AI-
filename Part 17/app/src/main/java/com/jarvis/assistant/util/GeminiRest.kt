@@ -41,17 +41,29 @@ object GeminiRest {
         return if (available == null) order else order.filter { it in available }
     }
 
-    private class RoutingState(val fingerprint: String) {
+    private class RoutingState {
         @Volatile var available: List<String>? = null
         @Volatile var refreshedAt: Long = -1L
         val cooldown = ConcurrentHashMap<String, Long>()
     }
-    @Volatile private var state: RoutingState? = null
+    // Preserve discovery and backoff through A -> B -> A key changes without retaining secrets.
+    internal class SlotCache<T : Any> {
+        private val entries = LinkedHashMap<String, T>(2, 0.75f, true)
+
+        @Synchronized fun get(fingerprint: String, create: () -> T): T {
+            entries[fingerprint]?.let { return it }
+            val value = create()
+            if (entries.size >= 2) entries.remove(entries.keys.first())
+            entries[fingerprint] = value
+            return value
+        }
+    }
+    private val states = SlotCache<RoutingState>()
 
     @Synchronized private fun stateFor(apiKey: String): RoutingState {
         val hash = MessageDigest.getInstance("SHA-256").digest(apiKey.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 255) }
-        return state?.takeIf { it.fingerprint == hash } ?: RoutingState(hash).also { state = it }
+        return states.get(hash) { RoutingState() }
     }
 
     private fun isGrounded(body: JSONObject): Boolean {
@@ -121,6 +133,27 @@ object GeminiRest {
             Reply(null, "FAILED", notes.joinToString("; ").take(600), null)
         }
 
+    internal fun retryDelayMs(code: Int, header: String?, body: String): Long {
+        val minimum = when (code) {
+            429 -> 60_000L
+            502, 503, 504 -> 30_000L
+            else -> return 0L
+        }
+        val seconds = header?.trim()?.toLongOrNull()?.coerceIn(0L, 86_400L) ?: 0L
+        var delay = maxOf(minimum, seconds * 1000L)
+        val details = runCatching { JSONObject(body).optJSONObject("error")?.optJSONArray("details") }.getOrNull()
+            ?: return delay
+        for (i in 0 until details.length()) {
+            val item = details.optJSONObject(i) ?: continue
+            if (item.optString("@type") != "type.googleapis.com/google.rpc.RetryInfo") continue
+            val duration = item.optString("retryDelay")
+            if (!duration.endsWith('s')) continue
+            val value = duration.dropLast(1).toDoubleOrNull() ?: continue
+            if (value.isFinite() && value > 0) delay = maxOf(delay, kotlin.math.ceil(value * 1000).toLong())
+        }
+        return delay.coerceAtMost(86_400_000L)
+    }
+
     private fun callOnce(model: String, apiKey: String, payload: RequestBody, timeoutMs: Long): Outcome {
         val request = Request.Builder()
             .url(BASE + "models/" + model + ":generateContent")
@@ -148,12 +181,12 @@ object GeminiRest {
                     val msg = errorMessage(text)
                     Log.w(TAG, model + " HTTP " + response.code)
                     when (response.code) {
-                        429 -> {
-                            val seconds = response.header("Retry-After")?.toLongOrNull()?.coerceIn(60L, 86_400L) ?: 60L
-                            Outcome(RETRY, null, "HTTP 429: quota limited", seconds * 1000L)
+                        429, 502, 503, 504 -> {
+                            val reason = if (response.code == 429) "quota limited" else "provider unavailable"
+                            Outcome(RETRY, null, "HTTP " + response.code + ": " + reason,
+                                retryDelayMs(response.code, response.header("Retry-After"), text))
                         }
                         404, 410 -> Outcome(RETRY, null, "HTTP " + response.code + ": model unavailable", 300_000L)
-                        503 -> Outcome(RETRY, null, "HTTP 503: provider unavailable", 30_000L)
                         401, 403 -> Outcome(KEY_PROBLEM, null, "HTTP " + response.code + ": key or project denied")
                         400 -> if (msg.contains("API key", ignoreCase = true)) {
                             Outcome(KEY_PROBLEM, null, "HTTP 400: key rejected")

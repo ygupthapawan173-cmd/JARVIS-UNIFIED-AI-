@@ -12,7 +12,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -252,39 +251,25 @@ object WebSearchEngine {
                 val request = Request.Builder()
                     .url(url)
                     .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36")
-                    .header("Accept-Language", "en,bn;q=0.8")
+                    .header("Accept-Language", if (query.any { it in '\u0C00'..'\u0C7F' }) "te-IN,te;q=0.9,en;q=0.8" else "en-IN,en;q=0.9")
                     .build()
                 val html = ddgClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) "" else response.body?.string().orEmpty()
+                    if (!response.isSuccessful) return@withContext SearchResult(
+                        "", emptyList(), "Web results unavailable.", whyGeminiFailed + " | fallback HTTP " + response.code
+                    )
+                    val body = response.body ?: error("Empty search response")
+                    check(!body.source().request(2_000_001L)) { "Search response too large" }
+                    body.string()
                 }
-                val links = Regex("class=\"result__a\"[^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
-                    .findAll(html).toList()
-                // Pair each snippet with its own result block.
-                if (links.isEmpty()) {
-                    return@withContext SearchResult("", emptyList(), "No results found.", whyGeminiFailed)
-                }
-                val sources = ArrayList<Source>()
-                val sb = StringBuilder()
-                for ((i, m) in links.withIndex()) {
-                    if (sources.size >= 6) break
-                    val title = clean(m.groupValues[2])
-                    val link = decodeDdgLink(m.groupValues[1])
-                    if (title.isEmpty() || !validSourceUrl(link) || sources.any { it.uri == link }) continue
-                    val host = runCatching { java.net.URI(link).host }.getOrNull()?.lowercase() ?: continue
-                    if (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com")) continue
-                    val end = links.getOrNull(i + 1)?.range?.first ?: html.length
-                    val block = html.substring(m.range.last + 1, end)
-                    val snippet = Regex("class=\"result__snippet\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL)
-                        .find(block)?.groupValues?.get(1)?.let { clean(it) }.orEmpty()
-                    sources.add(Source(title, link))
-                    sb.append("\u2022 ").append(title)
-                    if (snippet.isNotEmpty()) sb.append(" - ").append(snippet)
-                    sb.append("\n\n")
+                val hits = FallbackResults.parse(html)
+                val sources = hits.map { Source(it.title, it.url) }
+                val answer = hits.joinToString("\n\n") {
+                    "• " + it.title + if (it.snippet.isBlank()) "" else " - " + it.snippet
                 }
                 if (sources.isEmpty()) {
                     SearchResult("", emptyList(), "No results found.", whyGeminiFailed)
                 } else {
-                    SearchResult(sb.toString().trim(), sources, null, whyGeminiFailed, fallback = true)
+                    SearchResult(answer, sources, null, whyGeminiFailed, fallback = true)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -293,24 +278,4 @@ object WebSearchEngine {
                 SearchResult("", emptyList(), "Could not reach the web.", whyGeminiFailed + " | fallback: " + e.javaClass.simpleName)
             }
         }
-
-    private fun decodeDdgLink(raw: String): String {
-        var link = raw.replace("&amp;", "&")
-        val marker = "uddg="
-        val idx = link.indexOf(marker)
-        if (idx >= 0) {
-            val end = link.indexOf('&', idx)
-            val enc = if (end > idx) link.substring(idx + marker.length, end) else link.substring(idx + marker.length)
-            link = try { URLDecoder.decode(enc, "UTF-8") } catch (e: Exception) { enc }
-        }
-        if (link.startsWith("//")) link = "https:" + link
-        return if (link.startsWith("http://") || link.startsWith("https://")) link else ""
-    }
-
-    private fun clean(html: String): String {
-        return html.replace(Regex("<[^>]+>"), "")
-            .replace("&amp;", "&").replace("&quot;", "\"").replace("&#x27;", "'").replace("&#39;", "'")
-            .replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
-            .replace(Regex("\\s+"), " ").trim()
-    }
 }
