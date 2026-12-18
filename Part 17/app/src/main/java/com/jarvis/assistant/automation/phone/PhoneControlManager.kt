@@ -22,7 +22,6 @@ import com.jarvis.assistant.util.ActivityLauncherHelper
 import kotlinx.coroutines.delay
 import java.net.URLEncoder
 import java.util.Locale
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 class PhoneControlManager(
@@ -295,52 +294,29 @@ class PhoneControlManager(
     // Volume Controls
     // -------------------------------------------------------------
 
-    fun setVolumePercent(percent: Int): String {
-        val clamped = percent.coerceIn(0, 100)
-        val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val targetVolume = ((clamped / 100.0) * maxVolume).roundToInt().coerceIn(0, maxVolume)
+    fun setVolumePercent(percent: Int): String =
+        changeMediaVolume { max, _ -> (percent.coerceIn(0, 100) * max / 100.0).roundToInt() }
 
-        return try {
-            audioManager.setStreamVolume(
-                AudioManager.STREAM_MUSIC,
-                targetVolume,
-                AudioManager.FLAG_SHOW_UI or AudioManager.FLAG_PLAY_SOUND
-            )
-            try {
-                if (clamped == 0) {
-                    audioManager.setStreamVolume(AudioManager.STREAM_NOTIFICATION, 0, 0)
-                }
-            } catch (_: Exception) {}
-
-            if (clamped == 0) {
-                "Media volume muted."
-            } else {
-                "Volume set to $clamped percent."
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to set volume: ${e.message}", e)
-            "Could not change volume."
-        }
+    fun adjustVolume(increase: Boolean): String = changeMediaVolume { max, current ->
+        val step = (max * 0.15).roundToInt().coerceAtLeast(1)
+        if (increase) current + step else current - step
     }
 
-    fun adjustVolume(increase: Boolean): String {
-        val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val currentVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        // Ensure a noticeable jump of at least 15% per step
-        val step = max(1, (maxVolume * 0.15).roundToInt())
-        val targetVolume = (if (increase) currentVolume + step else currentVolume - step).coerceIn(0, maxVolume)
-
+    private fun changeMediaVolume(target: (Int, Int) -> Int): String {
+        val stream = AudioManager.STREAM_MUSIC
         return try {
-            audioManager.setStreamVolume(
-                AudioManager.STREAM_MUSIC,
-                targetVolume,
-                AudioManager.FLAG_SHOW_UI or AudioManager.FLAG_PLAY_SOUND
+            MediaVolumeControl.apply(
+                maximum = audioManager.getStreamMaxVolume(stream),
+                read = { audioManager.getStreamVolume(stream) },
+                write = { level ->
+                    audioManager.setStreamVolume(stream, level,
+                        AudioManager.FLAG_SHOW_UI or AudioManager.FLAG_PLAY_SOUND)
+                },
+                target = target
             )
-            val percent = ((targetVolume / maxVolume.toFloat()) * 100).roundToInt()
-            if (increase) "Volume increased to $percent percent." else "Volume decreased to $percent percent."
         } catch (e: Exception) {
-            Log.e(TAG, "Error adjusting volume: ${e.message}", e)
-            "Failed to adjust volume."
+            Log.e(TAG, "Failed to change media volume", e)
+            "Could not change volume."
         }
     }
 

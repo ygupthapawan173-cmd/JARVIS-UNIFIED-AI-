@@ -216,6 +216,28 @@ class VoiceRegressionTest {
         assertFalse(CommandParser.isExplicitDeviceControl(CommandParser.parse("స్క్రోల్ పైకి చేయవద్దు")))
     }
 
+    @Test fun wakePrefixedLevelControlsUseTheSameToolAndLevel() {
+        fun route(text: String, tool: String) = CommandParser.directCommand(CommandParser.parse(text), tool)
+        assertEquals(JarvisCommand.Volume(0, true, 1), route("Hey Friday, volume up", "set_volume"))
+        assertEquals(JarvisCommand.Volume(35), route("హే ఫ్రైడే, set media volume to 35 percent", "set_volume"))
+        assertEquals(JarvisCommand.Brightness(60), route("హే Jarvis, set screen brightness to 60%", "set_brightness"))
+        assertEquals(JarvisCommand.Brightness(0, true, -20), route("Friday, brightness down", "set_brightness"))
+        assertEquals(JarvisCommand.Volume(45), route("వాల్యూమ్ ౪౫ శాతం పెట్టు", "set_volume"))
+        assertEquals(JarvisCommand.Brightness(30), route("బ్రైట్‌నెస్ ౩౦ శాతం పెట్టండి", "set_brightness"))
+        assertNull(route("Hey Friday, don't increase volume", "set_volume"))
+        assertNull(route("Friday, volume up", "set_brightness"))
+        assertNull(route("వాల్యూమ్ ౪౫ శాతం పెట్టకు", "set_volume"))
+    }
+
+    @Test fun onlyNavigationAndRelativeControlsAllowIdenticalStepsAcrossTurns() {
+        for (text in listOf("స్క్రోల్ పైకి చేయి", "go back", "వాల్యూమ్ తగ్గించు", "brightness up")) {
+            assertTrue(text, CommandParser.repeatableStep(CommandParser.parse(text)))
+        }
+        for (text in listOf("volume 30", "torch on", "open WhatsApp", "send", "call Alice", "yes")) {
+            assertFalse(text, CommandParser.repeatableStep(CommandParser.parse(text, isAwaitingConfirmation = true)))
+        }
+    }
+
     @Test fun backAndScrollAreNavigationNotMedia() {
         fun parse(s: String) = CommandParser.parse(s).command
         assertEquals(JarvisCommand.Back, parse("go back"))

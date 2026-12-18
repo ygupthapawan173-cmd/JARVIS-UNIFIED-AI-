@@ -2833,7 +2833,7 @@ class JarvisConversationService : Service() {
             announce("Okay, I stopped the current task.")
             return
         }
-        if (hasExecutedCommandInCurrentTurn || cleanSpeech == lastHandledCommandText) return
+        if (hasExecutedCommandInCurrentTurn) return
 
         if (preferences.isOwnerVoiceEnabled && preferences.hasOwnerVoiceProfile() && !isCurrentTurnOwnerVoiceVerified) {
             Log.w("JarvisService", "BLOCKED local command execution: Speaker is not verified owner! ('$cleanSpeech')")
@@ -2853,6 +2853,7 @@ class JarvisConversationService : Service() {
         )
 
         val cmd = parsed.command
+        if (cleanSpeech == lastHandledCommandText && !CommandParser.repeatableStep(parsed)) return
         if (deviceOnly && !CommandParser.isExplicitDeviceControl(parsed)) return
 
         // A generic pending confirmation (e.g. an unclear "play X" request) takes

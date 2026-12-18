@@ -113,7 +113,7 @@ object CommandParser {
             val up = token in setOf("up", "అప్", "పైకి")
             return ParsedCommandResult(JarvisCommand.Scroll(if (up) "up" else "down"), 0.99f, "SCREEN_SCROLL")
         }
-        val control = Regex("""$prefix(వాల్యూమ్|వాల్యూం|సౌండ్|volume|బ్రైట్నెస్|బ్రైట్నెస్స్|బ్రైట్ నెస్|brightness)\s+(పెంచు|తగ్గించు|పెంచండి|తగ్గించండి|\d{1,3})(?:\s*(?:%|శాతం|పర్సెంట్))?(?:\s*(?:పెట్టు|పెట్టండి))?$ending""").matchEntire(deviceText)
+        val control = Regex("""$prefix(వాల్యూమ్|వాల్యూం|సౌండ్|volume|బ్రైట్నెస్|బ్రైట్నెస్స్|బ్రైట్ నెస్|brightness)\s+(పెంచు|తగ్గించు|పెంచండి|తగ్గించండి|[0-9౦-౯]{1,3})(?:\s*(?:%|శాతం|పర్సెంట్))?(?:\s*(?:పెట్టు|పెట్టండి))?$ending""").matchEntire(deviceText)
         if (control != null) {
             val brightness = control.groupValues[1].startsWith("బ్రై") || control.groupValues[1] == "brightness"
             val value = control.groupValues[2]
@@ -156,105 +156,7 @@ object CommandParser {
             return ParsedCommandResult(JarvisCommand.ToggleFullscreen, 0.97f, "YOUTUBE_FULLSCREEN")
         }
 
-        // 4. Brightness Controls (Strict Anchoring)
-        val levelWords = "(\\d{1,3}|zero|mute|min|minimum|lowest|silence|nil|off|ten|twenty|twenty five|quarter|thirty|forty|fifty|half|sixty|seventy|seventy five|eighty|ninety|hundred|full|max|maximum|highest)"
-        val brightnessPattern = Regex("$prefix(?:set|make|turn|put|bring)?\\s*(?:the\\s+)?(?:screen\\s+)?brightness\\s*(?:to|at|is|=)?\\s*$levelWords\\s*%?$")
-            .find(clean)
-            ?: Regex("^(?:screen\\s+)?brightness\\s+(?:ko\\s+)?$levelWords\\s*(?:percent|%|karo)?$").find(clean)
-            ?: Regex("$prefix(?:make|set)\\s+(?:the\\s+)?(?:screen\\s+)?brightness\\s+$levelWords$").find(clean)
-
-        if (brightnessPattern != null) {
-            val token = brightnessPattern.groupValues[1]
-            val level = parseNumericLevel(token)
-            if (level != null) {
-                return ParsedCommandResult(JarvisCommand.Brightness(level), 0.96f, "BRIGHTNESS_SET")
-            }
-        }
-
-        if (clean == "increase brightness" || clean == "brightness up" ||
-            clean == "make it brighter" || clean == "make screen brighter" ||
-            clean == "turn up brightness" || clean == "raise brightness" ||
-            clean == "brighter" || clean == "more brightness" ||
-            clean == "bright up" || clean == "screen brighter" ||
-            clean == "brightness badhao" || clean == "light badhao" ||
-            clean == "brightness badha do" || clean == "light badha do") {
-            return ParsedCommandResult(JarvisCommand.Brightness(0, isRelative = true, delta = 20), 0.95f, "BRIGHTNESS_UP")
-        }
-        if (clean == "decrease brightness" || clean == "brightness down" ||
-            clean == "dim brightness" || clean == "lower brightness" ||
-            clean == "make it dimmer" || clean == "make screen dimmer" ||
-            clean == "turn down brightness" || clean == "reduce brightness" ||
-            clean == "dim the screen" || clean == "dimmer" ||
-            clean == "less brightness" || clean == "screen dimmer" ||
-            clean == "brightness kam" || clean == "light kam" ||
-            clean == "brightness kam karo" || clean == "light kam karo") {
-            return ParsedCommandResult(JarvisCommand.Brightness(0, isRelative = true, delta = -20), 0.95f, "BRIGHTNESS_DOWN")
-        }
-        if (clean == "maximum brightness" || clean == "full brightness" ||
-            clean == "brightness maximum" || clean == "brightness full" ||
-            clean == "max brightness" || clean == "brightness max" ||
-            clean == "brightest") {
-            return ParsedCommandResult(JarvisCommand.Brightness(100), 0.95f, "BRIGHTNESS_MAX")
-        }
-        if (clean == "minimum brightness" || clean == "lowest brightness" ||
-            clean == "brightness minimum" || clean == "brightness lowest" ||
-            clean == "min brightness" || clean == "brightness min" ||
-            clean == "brightness zero" || clean == "dimmest") {
-            return ParsedCommandResult(JarvisCommand.Brightness(0), 0.95f, "BRIGHTNESS_MIN")
-        }
-
-        // 5. Volume Controls (Strict Anchoring)
-        val volumePattern = Regex("$prefix(?:set|make|turn|put|bring)?\\s*(?:the\\s+)?(?:media\\s+|sound\\s+)?volume\\s*(?:to|at|is|=)?\\s*$levelWords\\s*%?$")
-            .find(clean)
-            ?: Regex("^(?:media\\s+|sound\\s+)?volume\\s+(?:ko\\s+)?$levelWords\\s*(?:percent|%|karo)?$").find(clean)
-            ?: Regex("$prefix(?:make|set)\\s+(?:the\\s+)?(?:media\\s+|sound\\s+)?volume\\s+$levelWords$").find(clean)
-
-        if (volumePattern != null) {
-            val token = volumePattern.groupValues[1]
-            val level = parseNumericLevel(token)
-            if (level != null) {
-                return ParsedCommandResult(JarvisCommand.Volume(level), 0.96f, "VOLUME_SET")
-            }
-        }
-
-        if (clean == "volume up" || clean == "increase volume" ||
-            clean == "louder" || clean == "turn up volume" ||
-            clean == "turn up the volume" || clean == "raise volume" ||
-            clean == "raise the volume" || clean == "more volume" ||
-            clean == "volume increase" || clean == "increase the volume" ||
-            clean == "make it louder" || clean == "up the volume" ||
-            clean == "sound up" || clean == "audio up" ||
-            clean == "volume badhao" || clean == "awaz badhao" ||
-            clean == "volume badha do" || clean == "awaz badha do" ||
-            clean == "crank up" || clean == "pump up the volume") {
-            return ParsedCommandResult(JarvisCommand.Volume(0, isRelative = true, delta = 1), 0.95f, "VOLUME_UP")
-        }
-        if (clean == "volume down" || clean == "decrease volume" ||
-            clean == "lower volume" || clean == "softer" ||
-            clean == "turn down volume" || clean == "turn down the volume" ||
-            clean == "reduce volume" || clean == "reduce the volume" ||
-            clean == "less volume" || clean == "volume decrease" ||
-            clean == "decrease the volume" || clean == "lower the volume" ||
-            clean == "make it softer" || clean == "quieter" ||
-            clean == "sound down" || clean == "audio down" ||
-            clean == "volume kam" || clean == "awaz kam" ||
-            clean == "volume kam karo" || clean == "awaz kam karo" ||
-            clean == "make it quieter" || clean == "down the volume") {
-            return ParsedCommandResult(JarvisCommand.Volume(0, isRelative = true, delta = -1), 0.95f, "VOLUME_DOWN")
-        }
-        if (clean == "mute" || clean == "mute volume" || clean == "silence media" ||
-            clean == "mute the volume" || clean == "mute it" ||
-            clean == "go silent" || clean == "silent mode" ||
-            clean == "sound band" || clean == "volume band" ||
-            clean == "volume zero" || clean == "awaz band") {
-            return ParsedCommandResult(JarvisCommand.Volume(0), 0.95f, "VOLUME_MUTE")
-        }
-        if (clean == "full volume" || clean == "max volume" ||
-            clean == "maximum volume" || clean == "volume max" ||
-            clean == "volume full" || clean == "awaz full" ||
-            clean == "loudest") {
-            return ParsedCommandResult(JarvisCommand.Volume(100), 0.95f, "VOLUME_MAX")
-        }
+        parseLevelControl(deviceText, prefix)?.let { return it }
 
         // 6. Media Playback Controls (Strict Anchoring)
         if (clean == "pause" || clean == "pause music" || clean == "pause video" || clean == "pause playback" ||
@@ -561,6 +463,119 @@ object CommandParser {
 
         return ParsedCommandResult(null, 0.0f)
     }
+
+    private fun parseLevelControl(clean: String, prefix: String): ParsedCommandResult? {
+        // 4. Brightness Controls (Strict Anchoring)
+        val levelWords = "(\\d{1,3}|zero|mute|min|minimum|lowest|silence|nil|off|ten|twenty|twenty five|quarter|thirty|forty|fifty|half|sixty|seventy|seventy five|eighty|ninety|hundred|full|max|maximum|highest)"
+        val brightnessPattern = Regex("$prefix(?:set|make|turn|put|bring)?\\s*(?:the\\s+)?(?:screen\\s+)?brightness\\s*(?:to|at|is|=)?\\s*$levelWords\\s*(?:%|percent)?$")
+            .find(clean)
+            ?: Regex("^(?:screen\\s+)?brightness\\s+(?:ko\\s+)?$levelWords\\s*(?:percent|%|karo)?$").find(clean)
+            ?: Regex("$prefix(?:make|set)\\s+(?:the\\s+)?(?:screen\\s+)?brightness\\s+$levelWords$").find(clean)
+
+        if (brightnessPattern != null) {
+            val token = brightnessPattern.groupValues[1]
+            val level = parseNumericLevel(token)
+            if (level != null) {
+                return ParsedCommandResult(JarvisCommand.Brightness(level), 0.96f, "BRIGHTNESS_SET")
+            }
+        }
+
+        if (clean == "increase brightness" || clean == "brightness up" ||
+            clean == "make it brighter" || clean == "make screen brighter" ||
+            clean == "turn up brightness" || clean == "raise brightness" ||
+            clean == "brighter" || clean == "more brightness" ||
+            clean == "bright up" || clean == "screen brighter" ||
+            clean == "brightness badhao" || clean == "light badhao" ||
+            clean == "brightness badha do" || clean == "light badha do") {
+            return ParsedCommandResult(JarvisCommand.Brightness(0, isRelative = true, delta = 20), 0.95f, "BRIGHTNESS_UP")
+        }
+        if (clean == "decrease brightness" || clean == "brightness down" ||
+            clean == "dim brightness" || clean == "lower brightness" ||
+            clean == "make it dimmer" || clean == "make screen dimmer" ||
+            clean == "turn down brightness" || clean == "reduce brightness" ||
+            clean == "dim the screen" || clean == "dimmer" ||
+            clean == "less brightness" || clean == "screen dimmer" ||
+            clean == "brightness kam" || clean == "light kam" ||
+            clean == "brightness kam karo" || clean == "light kam karo") {
+            return ParsedCommandResult(JarvisCommand.Brightness(0, isRelative = true, delta = -20), 0.95f, "BRIGHTNESS_DOWN")
+        }
+        if (clean == "maximum brightness" || clean == "full brightness" ||
+            clean == "brightness maximum" || clean == "brightness full" ||
+            clean == "max brightness" || clean == "brightness max" ||
+            clean == "brightest") {
+            return ParsedCommandResult(JarvisCommand.Brightness(100), 0.95f, "BRIGHTNESS_MAX")
+        }
+        if (clean == "minimum brightness" || clean == "lowest brightness" ||
+            clean == "brightness minimum" || clean == "brightness lowest" ||
+            clean == "min brightness" || clean == "brightness min" ||
+            clean == "brightness zero" || clean == "dimmest") {
+            return ParsedCommandResult(JarvisCommand.Brightness(0), 0.95f, "BRIGHTNESS_MIN")
+        }
+
+        // 5. Volume Controls (Strict Anchoring)
+        val volumePattern = Regex("$prefix(?:set|make|turn|put|bring)?\\s*(?:the\\s+)?(?:media\\s+|sound\\s+)?volume\\s*(?:to|at|is|=)?\\s*$levelWords\\s*(?:%|percent)?$")
+            .find(clean)
+            ?: Regex("^(?:media\\s+|sound\\s+)?volume\\s+(?:ko\\s+)?$levelWords\\s*(?:percent|%|karo)?$").find(clean)
+            ?: Regex("$prefix(?:make|set)\\s+(?:the\\s+)?(?:media\\s+|sound\\s+)?volume\\s+$levelWords$").find(clean)
+
+        if (volumePattern != null) {
+            val token = volumePattern.groupValues[1]
+            val level = parseNumericLevel(token)
+            if (level != null) {
+                return ParsedCommandResult(JarvisCommand.Volume(level), 0.96f, "VOLUME_SET")
+            }
+        }
+
+        if (clean == "volume up" || clean == "increase volume" ||
+            clean == "louder" || clean == "turn up volume" ||
+            clean == "turn up the volume" || clean == "raise volume" ||
+            clean == "raise the volume" || clean == "more volume" ||
+            clean == "volume increase" || clean == "increase the volume" ||
+            clean == "make it louder" || clean == "up the volume" ||
+            clean == "sound up" || clean == "audio up" ||
+            clean == "volume badhao" || clean == "awaz badhao" ||
+            clean == "volume badha do" || clean == "awaz badha do" ||
+            clean == "crank up" || clean == "pump up the volume") {
+            return ParsedCommandResult(JarvisCommand.Volume(0, isRelative = true, delta = 1), 0.95f, "VOLUME_UP")
+        }
+        if (clean == "volume down" || clean == "decrease volume" ||
+            clean == "lower volume" || clean == "softer" ||
+            clean == "turn down volume" || clean == "turn down the volume" ||
+            clean == "reduce volume" || clean == "reduce the volume" ||
+            clean == "less volume" || clean == "volume decrease" ||
+            clean == "decrease the volume" || clean == "lower the volume" ||
+            clean == "make it softer" || clean == "quieter" ||
+            clean == "sound down" || clean == "audio down" ||
+            clean == "volume kam" || clean == "awaz kam" ||
+            clean == "volume kam karo" || clean == "awaz kam karo" ||
+            clean == "make it quieter" || clean == "down the volume") {
+            return ParsedCommandResult(JarvisCommand.Volume(0, isRelative = true, delta = -1), 0.95f, "VOLUME_DOWN")
+        }
+        if (clean == "mute" || clean == "mute volume" || clean == "silence media" ||
+            clean == "mute the volume" || clean == "mute it" ||
+            clean == "go silent" || clean == "silent mode" ||
+            clean == "sound band" || clean == "volume band" ||
+            clean == "volume zero" || clean == "awaz band") {
+            return ParsedCommandResult(JarvisCommand.Volume(0), 0.95f, "VOLUME_MUTE")
+        }
+        if (clean == "full volume" || clean == "max volume" ||
+            clean == "maximum volume" || clean == "volume max" ||
+            clean == "volume full" || clean == "awaz full" ||
+            clean == "loudest") {
+            return ParsedCommandResult(JarvisCommand.Volume(100), 0.95f, "VOLUME_MAX")
+        }
+
+        return null
+    }
+
+    // A new utterance can deliberately request another step. Same-turn duplicates stay blocked.
+    internal fun repeatableStep(result: ParsedCommandResult): Boolean =
+        isExplicitDeviceControl(result) && when (val cmd = result.command) {
+            is JarvisCommand.Volume -> cmd.isRelative
+            is JarvisCommand.Brightness -> cmd.isRelative
+            is JarvisCommand.Scroll, JarvisCommand.Back -> true
+            else -> false
+        }
 
     internal fun isExplicitDeviceControl(result: ParsedCommandResult): Boolean =
         result.confidence >= CONFIDENCE_THRESHOLD && when (result.command) {
