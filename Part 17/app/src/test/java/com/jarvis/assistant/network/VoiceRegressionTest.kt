@@ -65,6 +65,38 @@ class VoiceRegressionTest {
         assertTrue(calls.accept("call-a"))
     }
 
+    @Test fun splitSamplesSurviveEmptyAndSingleByteChunks() {
+        val queue = PlaybackQueue()
+        val data = ByteArray(32) { it.toByte() }
+        for (i in 0..data.size) {
+            for (j in i..data.size) {
+                queue.beginTurn()
+                queue.offer(data.copyOfRange(0, i))
+                queue.offer(data.copyOfRange(i, j))
+                queue.offer(data.copyOfRange(j, data.size))
+                val out = java.io.ByteArrayOutputStream()
+                while (!queue.isEmpty()) {
+                    val bytes = requireNotNull(queue.poll()).pcm
+                    assertTrue(bytes.isNotEmpty() && bytes.size % 2 == 0)
+                    out.write(bytes)
+                }
+                assertArrayEquals(data, out.toByteArray())
+            }
+        }
+    }
+
+    @Test fun incompleteSamplesNeverCrossTurnsOrFlushes() {
+        val queue = PlaybackQueue()
+        queue.offer(byteArrayOf(1))
+        queue.beginTurn()
+        queue.offer(byteArrayOf(2))
+        queue.clear()
+        queue.offer(byteArrayOf(3))
+        assertTrue(queue.isEmpty())
+        queue.offer(byteArrayOf(4))
+        assertArrayEquals(byteArrayOf(3, 4), queue.poll()?.pcm)
+    }
+
     @Test fun flushCancelsInFlightAsWellAsQueuedSpeech() {
         val queue = PlaybackQueue()
         queue.offer(ByteArray(3200) { 8 })

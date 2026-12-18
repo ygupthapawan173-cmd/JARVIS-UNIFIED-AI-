@@ -7,9 +7,22 @@ internal class PlaybackQueue {
     private val blocks = ArrayDeque<Block>()
     private val recent = ArrayDeque<ByteArray>()
 
-    fun beginTurn() = recent.clear()
+    private var pendingByte: Byte? = null
 
-    fun offer(pcm: ByteArray) {
+    fun beginTurn() {
+        pendingByte = null
+        recent.clear()
+    }
+
+    fun offer(chunk: ByteArray) {
+        if (chunk.isEmpty()) return
+        // A PCM16 sample can straddle two network chunks. Keep aligned packets zero-copy.
+        val carry = pendingByte
+        val combined = if (carry == null) chunk else byteArrayOf(carry) + chunk
+        val odd = combined.size % 2 != 0
+        pendingByte = if (odd) combined.last() else null
+        if (combined.size < 2) return
+        val pcm = if (odd) combined.copyOf(combined.size - 1) else combined
         // Match only byte-exact speech packets. Silent padding and short frames keep their timing.
         if (pcm.size >= 1920 && pcm.indices.step(2).any { i ->
                 val sample = (pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 255)
@@ -28,6 +41,6 @@ internal class PlaybackQueue {
     fun clear() {
         epoch++
         blocks.clear()
-        recent.clear()
+        beginTurn()
     }
 }

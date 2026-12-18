@@ -172,10 +172,7 @@ class AudioPlayer(
     }
 
     fun enqueueAudio(pcmData: ByteArray) = synchronized(trackLock) {
-        if (isRunning.get() && pcmData.size >= 2) {
-            val aligned = if (pcmData.size % 2 == 0) pcmData else pcmData.copyOf(pcmData.size - 1)
-            audioQueue.offer(aligned)
-        }
+        if (isRunning.get()) audioQueue.offer(pcmData)
     }
 
     private fun resetTrackLocked() {
