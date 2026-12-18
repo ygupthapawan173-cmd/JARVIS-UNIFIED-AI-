@@ -239,15 +239,15 @@ class PluginStoreActivity : AppCompatActivity() {
             if (it.version.isNotBlank()) card.addView(UiKit.label(this, "Version " + it.version, 11f, muted = true))
             if (it.description.isNotBlank()) card.addView(UiKit.label(this, it.description, 12f, muted = true))
             val has = it.id in installed
-            val newer = has && it.version.isNotBlank() && installed[it.id]?.version != it.version
+            val newer = has && com.jarvis.assistant.pro.PluginReleasePolicy.newer(it.version, installed.getValue(it.id).version)
             val row = LinearLayout(this)
             val missing = installed[it.id]?.toolNames?.any { name -> name !in registeredTools } == true
             val label = when {
                 newer -> "Update to v" + it.version
-                missing -> "Repair tools"
                 else -> "Install"
             }
-            if (!has || newer || missing) row.addView(UiKit.chip(this, label, true) {
+            if (missing) card.addView(UiKit.repairToolsButton(this, it.id, it.name) { render() })
+            if (!has || newer) row.addView(UiKit.chip(this, label, true) {
                 val perms = JvaPlugins.permissionsOf(it.jva)
                 androidx.appcompat.app.AlertDialog.Builder(this).setTitle(it.name + " will:")
                     .setMessage("- " + perms.joinToString("\n- ") + "\n\nOnly install plugins you trust.")

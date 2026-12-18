@@ -63,6 +63,7 @@ class PluginsActivity : AppCompatActivity() {
         })
         col.addView(status)
         val items = JvaPlugins.list(this)
+        val registered = com.jarvis.assistant.pro.PluginManager.list(this).map { it.name }.toSet()
         if (items.isEmpty()) col.addView(UiKit.label(this, "No plugins yet.", 13f, muted = true))
         for (p in items) {
             val card = UiKit.card(this)
@@ -74,6 +75,9 @@ class PluginsActivity : AppCompatActivity() {
             if (p.hasHtml) parts.add("playable")
             if (p.hasPython) parts.add("PC script")
             card.addView(UiKit.label(this, parts.joinToString(" · "), 11f, muted = true))
+            if (p.toolNames.any { it !in registered } && com.jarvis.assistant.pro.QuantProAccess.allowsPlugin(this, p.id)) {
+                card.addView(UiKit.repairToolsButton(this, p.id, p.name) { render() })
+            }
             val enabled = JvaPlugins.isEnabled(this, p.id)
             card.addView(UiKit.pluginSwitch(this, p.id, p.name) { render() })
             val row = LinearLayout(this)

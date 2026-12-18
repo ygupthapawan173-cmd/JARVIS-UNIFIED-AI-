@@ -107,6 +107,19 @@ object UiKit {
         }
 
 
+    fun repairToolsButton(ctx: Context, id: String, name: String, refresh: () -> Unit) =
+        button(ctx, "Repair tools") {
+            androidx.appcompat.app.AlertDialog.Builder(ctx)
+                .setTitle("Repair $name?")
+                .setMessage("Restore missing voice tools from the installed copy. Your version and ON/OFF setting will stay the same.")
+                .setPositiveButton("Repair") { _, _ ->
+                    val error = com.jarvis.assistant.pro.JvaPlugins.repairTools(ctx, id)
+                    android.widget.Toast.makeText(ctx, error ?: "Voice tools restored.", android.widget.Toast.LENGTH_LONG).show()
+                    refresh()
+                }
+                .setNegativeButton("Cancel", null).show()
+        }
+
     fun pluginSwitch(ctx: Context, id: String, name: String, refresh: () -> Unit) =
         androidx.appcompat.widget.SwitchCompat(ctx).apply {
             val allowed = com.jarvis.assistant.pro.QuantProAccess.allowsPlugin(ctx, id)

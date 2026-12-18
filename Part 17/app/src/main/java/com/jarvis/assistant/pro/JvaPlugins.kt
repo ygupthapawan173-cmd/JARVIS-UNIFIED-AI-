@@ -48,7 +48,7 @@ object JvaPlugins {
         val installed = list(context).firstOrNull { it.id == id } ?: return "Plugin is not installed."
         if (enabled && installed.toolNames.isNotEmpty()) {
             val names = PluginManager.list(context).map { it.name }.toSet()
-            if (!names.containsAll(installed.toolNames)) return "Missing tools. Reinstall this plugin from the store."
+            if (!names.containsAll(installed.toolNames)) return "Missing tools. Use Repair tools in Plugins."
         }
         val prefs = switches(context)
         val previous = prefs.getBoolean(id, true)
@@ -59,6 +59,30 @@ object JvaPlugins {
         }
         changed()
         return null
+    }
+
+    @Synchronized
+    fun repairTools(context: Context, id: String): String? {
+        if (!ID_RE.matches(id) || RetiredPlugins.isRetired(id)) return "Invalid plugin."
+        if (!QuantProAccess.allowsPlugin(context, id)) return QuantProAccess.REQUIRED_MESSAGE
+        return try {
+            val local = rawText(context, id) ?: return "Plugin is not installed."
+            val others = list(context).filter { it.id != id }.flatMap { it.toolNames }.toSet()
+            val registered = PluginManager.list(context).map { it.name }.toSet()
+            val missing = PluginReleasePolicy.missingDefinitions(id, local, registered, others)
+            if (missing.isEmpty()) return null
+            for ((name, definition) in missing) {
+                val (tool, error) = PluginManager.parse(definition)
+                if (tool?.name != name) return error ?: "Invalid tool definition."
+            }
+            // Only replace files already owned by this package. Keep the .jva and switch untouched.
+            PluginManager.installPackageTools(context, missing.keys, missing) {
+                val verified = PluginManager.list(context).map { it.name }.toSet()
+                check(verified.containsAll(missing.keys)) { "Tool repair verification failed." }
+            }
+            changed()
+            null
+        } catch (e: Exception) { e.message ?: "Tool repair failed." }
     }
 
     internal fun disabledTools(items: List<Jva>, isActive: (String) -> Boolean): Set<String> =
