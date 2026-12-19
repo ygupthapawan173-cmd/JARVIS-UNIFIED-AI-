@@ -71,7 +71,7 @@ class RoutinesActivity : AppCompatActivity() {
             row.addView(sw)
             val detail = if (kind == "silent")
                 RoutineStore.fmt(r.start) + " - " + RoutineStore.fmt(r.end) + "  \u00B7  " + RoutineStore.daysText(r.days) + "  \u00B7  " + r.mode
-            else RoutineStore.fmt(r.start) + (if (r.everyMin > 0) " every " + (if (r.everyMin % 60 == 0) (r.everyMin / 60).toString() + "h" else r.everyMin.toString() + "min") + " until " + RoutineStore.fmt(r.end) else "") +
+            else RoutineStore.fmt(r.start) + (if (r.everyMin > 0) " every " + (if (r.everyMin % 60 == 0) (r.everyMin / 60).toString() + "h" else r.everyMin.toString() + "min") + " until " + RoutineStore.fmt(r.end) + (if (r.end < r.start) " next day" else "") else "") +
                 "  \u00B7  " + RoutineStore.daysText(r.days) + "\n" + r.message
             row.addView(UiKit.label(this, detail, 12f, muted = true))
             val actions = LinearLayout(this)
@@ -128,7 +128,7 @@ class RoutinesActivity : AppCompatActivity() {
                 val rRow = LinearLayout(this)
                 for ((m, t) in listOf(0 to "Once", 30 to "30 min", 60 to "1 h", 120 to "2 h", 180 to "3 h")) rRow.addView(UiKit.chip(this, t, r.everyMin == m) { r = r.copy(everyMin = m); redrawInside() })
                 box.addView(rRow)
-                if (r.everyMin > 0) box.addView(UiKit.button(this, "Until " + RoutineStore.fmt(r.end)) {
+                if (r.everyMin > 0) box.addView(UiKit.button(this, "Until " + RoutineStore.fmt(r.end) + (if (r.end < r.start) " next day" else "")) {
                     TimePickerDialog(this, { _, h, m -> r = r.copy(end = h * 60 + m); redrawInside() }, r.end / 60, r.end % 60, true).show()
                 })
             }

@@ -5,24 +5,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-/**
- * Part 14: time rules.
- *  kind "silent"  : between start and end the phone goes Silent / Vibrate / Do-not-disturb on the chosen days (school, office, sleep, class ...)
- *  kind "reminder": a notification at start; with every > 0 it repeats every N minutes until "until" (water, medicine, stretch ...)
- */
-data class Routine(
-    val id: String,
-    val kind: String,
-    val name: String,
-    val days: Set<Int>,          // java.util.Calendar.SUNDAY (1) .. SATURDAY (7)
-    val start: Int,              // minutes after midnight
-    val end: Int,                // silent: end minute; reminder: "until" minute (ignored when every == 0)
-    val mode: String,            // silent: "silent" | "vibrate" | "dnd"
-    val message: String,         // reminder text
-    val everyMin: Int,           // reminder repeat interval, 0 = once a day
-    val enabled: Boolean
-)
-
 object RoutineStore {
     private const val PREFS = "jarvis_routines"
     val ALL_DAYS = setOf(1, 2, 3, 4, 5, 6, 7)
@@ -54,15 +36,16 @@ object RoutineStore {
         p(c).edit().putString("list", a.toString()).apply()
     }
 
+    @Synchronized
     fun put(c: Context, r: Routine) {
         save(c, load(c).filter { it.id != r.id } + r)
-        RoutineScheduler.rescheduleAll(c)
+        RoutineScheduler.refresh(c, r.id)
     }
 
+    @Synchronized
     fun remove(c: Context, id: String) {
-        RoutineScheduler.cancel(c, id)
         save(c, load(c).filter { it.id != id })
-        RoutineScheduler.rescheduleAll(c)
+        RoutineScheduler.refresh(c, id)
     }
 
     fun newId(): String = UUID.randomUUID().toString().take(8)

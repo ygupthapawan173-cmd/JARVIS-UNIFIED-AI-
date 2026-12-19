@@ -38,22 +38,26 @@ object RoutineScheduler {
         for (part in listOf("start", "end", "remind")) am.cancel(pi(c, id, part))
     }
 
-    fun rescheduleAll(c: Context) {
+    fun rescheduleAll(c: Context) = refresh(c, null)
+
+    /** A single fired or edited rule must not cancel other alarms due in the same minute. */
+    internal fun refresh(c: Context, changedId: String?) = synchronized(RoutineStore) {
         val app = c.applicationContext
         val now = System.currentTimeMillis()
         val list = RoutineStore.load(app)
+        if (changedId != null) cancel(app, changedId)
         for (r in list) {
-            cancel(app, r.id)
+            if (changedId != null && changedId != r.id) continue
+            if (changedId == null) cancel(app, r.id)
             if (!r.enabled || r.days.isEmpty()) continue
             if (r.kind == "silent") {
                 nextDaily(r.days, r.start, now)?.let { setAlarm(app, it, pi(app, r.id, "start")) }
-                // the end is the next time r.end happens on/after the start day
                 nextDaily(allDaysAfter(r), r.end, now)?.let { setAlarm(app, it, pi(app, r.id, "end")) }
-                if (isInsideNow(r, now)) apply(app, r, true)      // app opened inside the window: apply now
             } else {
-                nextReminder(r, now)?.let { setAlarm(app, it, pi(app, r.id, "remind")) }
+                RoutineTiming.nextReminder(r, now)?.let { setAlarm(app, it, pi(app, r.id, "remind")) }
             }
         }
+        reconcileSilent(app, RoutineTiming.activeSilent(list, now))
     }
 
     /** Days on which the end of the window falls: the same days, plus the next day when the window crosses midnight. */
@@ -71,43 +75,27 @@ object RoutineScheduler {
         return null
     }
 
-    private fun nextReminder(r: Routine, after: Long): Long? {
-        for (add in 0..7) {
-            val day = Calendar.getInstance().apply { timeInMillis = after; add(Calendar.DAY_OF_YEAR, add) }
-            if (day.get(Calendar.DAY_OF_WEEK) !in r.days) continue
-            val times = if (r.everyMin <= 0) listOf(r.start) else generateSequence(r.start) { it + r.everyMin }.takeWhile { it <= maxOf(r.end, r.start) }.toList()
-            for (m in times) {
-                val c = (day.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, m / 60); set(Calendar.MINUTE, m % 60); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
-                if (c.timeInMillis > after) return c.timeInMillis
-            }
-        }
-        return null
-    }
-
-    private fun isInsideNow(r: Routine, now: Long): Boolean {
-        val cal = Calendar.getInstance().apply { timeInMillis = now }
-        val min = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-        val dow = cal.get(Calendar.DAY_OF_WEEK)
-        return if (r.end > r.start) dow in r.days && min >= r.start && min < r.end
-        else (dow in r.days && min >= r.start) || (((if (dow == 1) 7 else dow - 1) in r.days) && min < r.end)
-    }
-
     // ------------------------------------------------------------------ applying
     private fun state(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun hasPolicyAccess(c: Context): Boolean =
         (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).isNotificationPolicyAccessGranted
 
-    /** start=true: go silent (remember the old mode); start=false: restore the old mode. */
+    /** Restore the saved baseline when a window ends, changes mode, or is disabled/deleted. */
     @Suppress("DEPRECATION")
-    fun apply(c: Context, r: Routine, start: Boolean) {
+    private fun reconcileSilent(c: Context, r: Routine?) {
         val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val sp = state(c)
         try {
-            if (start) {
+            if (sp.contains("active") && (r == null || sp.getString("mode", null) != r.mode)) {
+                if (nm.isNotificationPolicyAccessGranted) nm.setInterruptionFilter(sp.getInt("filter", NotificationManager.INTERRUPTION_FILTER_ALL))
+                am.ringerMode = sp.getInt("ringer", AudioManager.RINGER_MODE_NORMAL)
+                sp.edit().remove("active").remove("ringer").remove("filter").remove("mode").apply()
+            }
+            if (r != null) {
                 if (!sp.contains("active")) {
-                    sp.edit().putString("active", r.id).putInt("ringer", am.ringerMode)
+                    sp.edit().putString("active", r.id).putString("mode", r.mode).putInt("ringer", am.ringerMode)
                         .putInt("filter", if (nm.isNotificationPolicyAccessGranted) nm.currentInterruptionFilter else NotificationManager.INTERRUPTION_FILTER_ALL).apply()
                 }
                 when (r.mode) {
@@ -115,10 +103,6 @@ object RoutineScheduler {
                     "dnd" -> if (nm.isNotificationPolicyAccessGranted) nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY) else am.ringerMode = AudioManager.RINGER_MODE_VIBRATE
                     else -> am.ringerMode = if (nm.isNotificationPolicyAccessGranted) AudioManager.RINGER_MODE_SILENT else AudioManager.RINGER_MODE_VIBRATE
                 }
-            } else if (sp.contains("active") && sp.getString("active", "") == r.id) {
-                if (nm.isNotificationPolicyAccessGranted) nm.setInterruptionFilter(sp.getInt("filter", NotificationManager.INTERRUPTION_FILTER_ALL))
-                am.ringerMode = sp.getInt("ringer", AudioManager.RINGER_MODE_NORMAL)
-                sp.edit().remove("active").remove("ringer").remove("filter").apply()
             }
         } catch (e: SecurityException) { /* no policy access: user must allow it in the Routines screen */ }
     }
@@ -127,15 +111,17 @@ object RoutineScheduler {
         val app = c.applicationContext
         val r = RoutineStore.load(app).firstOrNull { it.id == id } ?: return
         if (!r.enabled) return
-        when (part) {
-            "start" -> apply(app, r, true)
-            "end" -> apply(app, r, false)
-            "remind" -> {
+        if (part == "remind" && r.kind == "reminder") {
+            try {
                 ChatNotifier.show(app, r.name, r.message.ifBlank { r.name }, onlyInBackground = false)
-                if (r.id.startsWith("once_")) { RoutineStore.remove(app, r.id); return }     // one-time reminder from /remind
+            } finally {
+                if (r.id.startsWith("once_")) RoutineStore.remove(app, r.id)
+                else refresh(app, id)
             }
+        } else if ((part == "start" || part == "end") && r.kind == "silent") {
+            // Delayed alarms must respect the current window rather than replay a stale start.
+            refresh(app, id)
         }
-        rescheduleAll(app)
     }
 }
 
