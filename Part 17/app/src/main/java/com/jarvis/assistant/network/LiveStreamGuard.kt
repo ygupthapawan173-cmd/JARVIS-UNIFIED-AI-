@@ -9,6 +9,17 @@ internal object LiveStreamGuard {
         setup.put("outputAudioTranscription", JSONObject())
     }
 
+    /** Preserve every PCM byte, including a partial sample; align only at PlaybackQueue. */
+    fun decodePcmChunk(encoded: String): ByteArray? {
+        if (encoded.isBlank()) return null
+        val clean = if (encoded.any(Char::isWhitespace)) encoded.filterNot(Char::isWhitespace) else encoded
+        return try {
+            java.util.Base64.getDecoder().decode(clean).takeIf { it.isNotEmpty() }
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
     // Transcripts may arrive as deltas, or repeat an already received prefix.
     fun append(buffer: StringBuilder, part: String, keepRepeatedPhrases: Boolean = false) {
         if (part.isBlank()) return

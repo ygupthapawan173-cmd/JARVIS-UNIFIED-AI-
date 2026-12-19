@@ -873,14 +873,9 @@ class GeminiLiveWebSocket(
                             val inlineData = part.optJSONObject("inlineData")
                             if (inlineData != null) {
                                 val base64Data = inlineData.optString("data", "")
-                                if (base64Data.length > 8) {
-                                    val pcmBytes = Base64.decode(base64Data, Base64.DEFAULT)
-                                    if (pcmBytes.size >= 16) {
-                                        val validLen = pcmBytes.size and 1.inv()
-                                        val aligned = if (validLen == pcmBytes.size) pcmBytes else pcmBytes.copyOf(validLen)
-                                        listener.onAudioDataReceived(aligned)
-                                    }
-                                }
+                                // PlaybackQueue carries a partial PCM16 sample across packets.
+                                // Do not truncate odd-sized network chunks or discard short fragments.
+                                LiveStreamGuard.decodePcmChunk(base64Data)?.let(listener::onAudioDataReceived)
                             }
                         }
                     }

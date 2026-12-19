@@ -101,6 +101,30 @@ class VoiceRegressionTest {
         }
     }
 
+    @Test fun liveBase64FragmentsReachPlaybackWithoutLosingAnyPcmBytes() {
+        val queue = PlaybackQueue()
+        val data = ByteArray(32) { (it * 7).toByte() }
+        for (i in 0..data.size) {
+            for (j in i..data.size) {
+                queue.beginTurn()
+                for (part in listOf(data.copyOfRange(0, i), data.copyOfRange(i, j), data.copyOfRange(j, data.size))) {
+                    val encoded = java.util.Base64.getEncoder().encodeToString(part)
+                    LiveStreamGuard.decodePcmChunk(encoded)?.let(queue::offer)
+                }
+                val out = java.io.ByteArrayOutputStream()
+                while (!queue.isEmpty()) out.write(requireNotNull(queue.poll()).pcm)
+                assertArrayEquals(data, out.toByteArray())
+            }
+        }
+    }
+
+    @Test fun livePcmDecoderHandlesEmptyMalformedAndWrappedBase64() {
+        assertNull(LiveStreamGuard.decodePcmChunk(""))
+        assertNull(LiveStreamGuard.decodePcmChunk("!invalid!"))
+        assertArrayEquals(byteArrayOf(1), LiveStreamGuard.decodePcmChunk("AQ=="))
+        assertArrayEquals(byteArrayOf(1, 2, 3), LiveStreamGuard.decodePcmChunk("AQ\nID"))
+    }
+
     @Test fun incompleteSamplesNeverCrossTurnsOrFlushes() {
         val queue = PlaybackQueue()
         queue.offer(byteArrayOf(1))
