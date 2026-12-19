@@ -67,8 +67,9 @@ object AudioUtils {
                 if ((sample >= 0 && lastSample < 0) || (sample < 0 && lastSample >= 0)) {
                     zeroCrossings++
                 }
-                val diff = sample - lastSample
-                diffSumSquares += (diff * diff).toDouble()
+                // A full-scale PCM16 transition exceeds Int.MAX_VALUE when squared.
+                val diff = sample.toDouble() - lastSample.toDouble()
+                diffSumSquares += diff * diff
             }
 
             lowPassFilterState += alpha * (sample - lowPassFilterState)
@@ -87,7 +88,8 @@ object AudioUtils {
 
         // Estimate dominant vocal pitch via Zero Crossing Rate
         val zcr = zeroCrossings.toFloat() / (sampleCount - 1).coerceAtLeast(1)
-        val pitchHz = (zcr * (sampleRate / 2.0f)).coerceIn(80f, 3500f)
+        // A constant or DC-offset signal has no detected pitch, not an 80 Hz voice.
+        val pitchHz = if (zeroCrossings == 0) 0f else (zcr * (sampleRate / 2.0f)).coerceIn(80f, 3500f)
 
         // Bass energy (from low-pass filtered audio)
         val bassRms = sqrt(lowPassSumSquares / sampleCount)

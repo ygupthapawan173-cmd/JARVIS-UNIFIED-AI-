@@ -9,6 +9,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class VoiceRegressionTest {
+    @Test fun fullScalePcmTransitionsDoNotOverflowFrequencyAnalysis() {
+        val pcm = ByteArray(640)
+        for (i in 0 until pcm.size / 2) {
+            val sample = if (i % 2 == 0) Short.MIN_VALUE.toInt() else Short.MAX_VALUE.toInt()
+            pcm[2 * i] = sample.toByte()
+            pcm[2 * i + 1] = (sample shr 8).toByte()
+        }
+        val frequency = com.jarvis.assistant.audio.AudioUtils.analyzeFrequency(pcm, pcm.size)
+        assertEquals(1f, frequency.amplitude, 0.0001f)
+        assertEquals(1f, frequency.high, 0.0001f)
+        assertTrue(frequency.bass.isFinite())
+        assertTrue(frequency.mid.isFinite())
+        assertTrue(frequency.pitchHz.isFinite())
+    }
+
+    @Test fun constantPcmDoesNotInventAVocalPitch() {
+        val pcm = ByteArray(640) { if (it % 2 == 0) 0.toByte() else 16.toByte() }
+        val frequency = com.jarvis.assistant.audio.AudioUtils.analyzeFrequency(pcm, pcm.size)
+        assertTrue(frequency.amplitude > 0.1f)
+        assertEquals(0f, frequency.pitchHz, 0.0001f)
+        assertEquals(0f, frequency.high, 0.0001f)
+    }
+
     @Test fun requestsBothTranscriptsWithoutChangingAudioMode() {
         val setup = JSONObject().put("mode", "AUDIO")
         LiveStreamGuard.requestTranscripts(setup)
