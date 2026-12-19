@@ -297,6 +297,8 @@ class HomeFragment : Fragment() {
             return
         }
         orb.onResume()
+        val power = requireContext().getSystemService(android.os.PowerManager::class.java)
+        uiPolicy.powerSaving(power?.isPowerSaveMode == true)
         setOrbRendering(true)
         refreshEyesPill()
         com.jarvis.assistant.util.ThemeManager.applyDynamicBackground(binding.root)

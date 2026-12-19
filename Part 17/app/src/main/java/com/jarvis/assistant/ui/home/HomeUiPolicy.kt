@@ -6,6 +6,9 @@ internal class HomeUiPolicy {
         private set
     private var lastFrame: Long? = null
     private var weatherAt: Long? = null
+    private var powerSaving = false
+
+    fun powerSaving(enabled: Boolean) { powerSaving = enabled }
 
     fun visibility(resumed: Boolean, hidden: Boolean) {
         visible = resumed && !hidden
@@ -15,7 +18,8 @@ internal class HomeUiPolicy {
     fun acceptFrame(now: Long): Boolean {
         if (!visible) return false
         val previous = lastFrame
-        if (previous != null && now - previous < 33L) return false
+        val interval = if (powerSaving) 66L else 33L
+        if (previous != null && now - previous < interval) return false
         lastFrame = now
         return true
     }

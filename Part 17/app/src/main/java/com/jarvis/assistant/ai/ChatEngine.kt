@@ -11,6 +11,12 @@ import java.util.Locale
 /** What the "+" button can attach: a picture (bytes) or a text/code file (its text). */
 class ChatAttachment(val name: String, val imageBytes: ByteArray?, val mime: String, val fileText: String?, val pdfBytes: ByteArray? = null)
 
+internal object ChatInputPolicy {
+    fun prompt(text: String, pdf: Boolean): String = text.ifBlank {
+        if (pdf) "Summarize this PDF and list its key points." else "Describe this picture."
+    }
+}
+
 /** Typed chat: full ChatGPT-style answers (markdown, code blocks) from whichever provider is active. */
 object ChatEngine {
 
@@ -93,16 +99,17 @@ ${SystemKnowledge.build(context)}
             body.append("\n\n[Attached file: ").append(attachment.name).append("]\n").append(attachment.fileText.take(60_000))
         }
         val image = attachment?.imageBytes?.let { AiClient.toBase64(it) }
-        messages.add(AiMessage("user", body.toString().ifBlank { "Describe this picture." }, image, attachment?.mime ?: "image/jpeg"))
+        val prompt = ChatInputPolicy.prompt(body.toString(), attachment?.pdfBytes != null)
+        messages.add(AiMessage("user", prompt, image, attachment?.mime ?: "image/jpeg"))
 
         if (attachment?.pdfBytes != null) {
             val last = messages.removeAt(messages.size - 1)
-            messages.add(AiMessage("user", last.text.ifBlank { "Summarize this PDF and list its key points." }, docBase64 = AiClient.toBase64(attachment.pdfBytes)))
+            messages.add(AiMessage("user", last.text, docBase64 = AiClient.toBase64(attachment.pdfBytes)))
         }
         val system = systemPrompt(app) + memoryBlock(text)
         val r = when {
             mode == "deep" && attachment == null -> deepThink(app, system, messages)
-            mode == "research" -> DeepResearch.run(app, system, text)
+            mode == "research" && attachment == null -> DeepResearch.run(app, system, text)
             else -> AiClient.chat(app, system, messages, strong = attachment != null ||
                 text.length > 180 || Regex("(?i)research|analy[sz]e|compare|reason|explain|code|math|calculate|పరిశోధన|విశ్లేషణ|పోల్చు|లెక్క|వివరించు").containsMatchIn(text))
         }

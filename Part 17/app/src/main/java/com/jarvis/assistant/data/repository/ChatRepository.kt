@@ -6,6 +6,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal object ChatRecoveryPolicy {
+    fun recover(saved: List<ChatTurn>): List<ChatTurn> = saved.takeLast(100).map {
+        if (it.jarvisResponse == com.jarvis.assistant.ai.ChatEngine.THINKING)
+            it.copy(jarvisResponse = "\u26A0 No answer (the app was closed). Send it again.") else it
+    }
+}
+
 class ChatRepository(private val preferences: AppPreferences) {
 
     private val _turns = MutableStateFlow<List<ChatTurn>>(emptyList())
@@ -13,9 +20,10 @@ class ChatRepository(private val preferences: AppPreferences) {
 
     init {
         // A reply that was still pending when the app was closed can never arrive: mark it.
-        _turns.value = preferences.loadChatHistory().map {
-            if (it.jarvisResponse == com.jarvis.assistant.ai.ChatEngine.THINKING) it.copy(jarvisResponse = "\u26A0 No answer (the app was closed). Send it again.") else it
-        }
+        val saved = preferences.loadChatHistory()
+        val recovered = ChatRecoveryPolicy.recover(saved)
+        _turns.value = recovered
+        if (recovered != saved) preferences.saveChatHistory(recovered)
     }
 
     /** Typed chat: shows the user message at once with a "thinking" reply; [complete] fills it in later. */
@@ -26,6 +34,7 @@ class ChatRepository(private val preferences: AppPreferences) {
         list.add(turn)
         if (list.size > 100) list.removeAt(0)
         _turns.value = list
+        preferences.saveChatHistory(list)
         return turn.id
     }
 

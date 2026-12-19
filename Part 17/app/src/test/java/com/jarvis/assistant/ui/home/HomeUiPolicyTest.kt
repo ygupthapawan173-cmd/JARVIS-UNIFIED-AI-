@@ -31,6 +31,21 @@ class HomeUiPolicyTest {
         }
     }
 
+    @Test fun powerSaverReducesAudioBridgeUpdatesWithoutDisablingFeedback() {
+        val policy = HomeUiPolicy()
+        policy.visibility(true, false)
+        policy.powerSaving(true)
+        assertTrue(policy.acceptFrame(0))
+        assertFalse(policy.acceptFrame(33))
+        assertFalse(policy.acceptFrame(65))
+        assertTrue(policy.acceptFrame(66))
+        policy.powerSaving(false)
+        assertFalse(policy.acceptFrame(98))
+        assertTrue(policy.acceptFrame(99))
+        policy.visibility(true, true)
+        assertFalse(policy.acceptFrame(200))
+    }
+
     @Test fun weatherCoalescesStartupAndAllowsManualRefreshAndFailureRetry() {
         val policy = HomeUiPolicy()
         assertFalse(policy.shouldFetchWeather(0, false, false))
