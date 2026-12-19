@@ -20,6 +20,12 @@ internal object LiveStreamGuard {
         }
     }
 
+    /** Use the same provider backoff as REST; a 503 must not reconnect in a tight loop. */
+    fun retryCooldownMs(httpCode: Int, quota: Boolean, retryAfter: String?, body: String?): Long? =
+        com.jarvis.assistant.util.GeminiRest.retryDelayMs(
+            if (quota) 429 else httpCode, retryAfter, body.orEmpty()
+        ).takeIf { it > 0L }
+
     // Transcripts may arrive as deltas, or repeat an already received prefix.
     fun append(buffer: StringBuilder, part: String, keepRepeatedPhrases: Boolean = false) {
         if (part.isBlank()) return

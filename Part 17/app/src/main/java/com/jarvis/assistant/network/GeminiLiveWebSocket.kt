@@ -196,11 +196,14 @@ class GeminiLiveWebSocket(
                         return
                     }
 
-                    if (isQuotaError) {
-                        Log.w(TAG, "Quota / rate limit hit (HTTP $code: $errorMsg). Retrying in cooldown...")
+                    // Respect provider-recommended cooldowns for quota and temporary HTTP outages.
+                    val cooldown = LiveStreamGuard.retryCooldownMs(
+                        code, isQuotaError, response?.header("Retry-After"), responseBody
+                    )
+                    if (cooldown != null) {
+                        Log.w(TAG, "Gemini temporarily unavailable (HTTP $code); retrying after cooldown")
                         listener.onConnectionStateChanged("COOLDOWN • RETRYING")
-                        val retrySeconds = response?.header("Retry-After")?.toLongOrNull()?.coerceIn(60L, 3600L) ?: 60L
-                        scheduleReconnect(retrySeconds * 1000L)
+                        scheduleReconnect(cooldown)
                         return
                     }
 

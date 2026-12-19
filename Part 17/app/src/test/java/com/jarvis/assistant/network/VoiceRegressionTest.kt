@@ -125,6 +125,19 @@ class VoiceRegressionTest {
         assertArrayEquals(byteArrayOf(1, 2, 3), LiveStreamGuard.decodePcmChunk("AQ\nID"))
     }
 
+    @Test fun liveTemporaryHttpFailuresRespectProviderBackoff() {
+        val hint = """{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"95s"}]}}"""
+        assertEquals(95000L, LiveStreamGuard.retryCooldownMs(429, true, null, hint))
+        assertEquals(120000L, LiveStreamGuard.retryCooldownMs(503, false, "120", hint))
+        assertEquals(30000L, LiveStreamGuard.retryCooldownMs(503, false, null, null))
+        assertEquals(30000L, LiveStreamGuard.retryCooldownMs(502, false, null, null))
+        assertEquals(30000L, LiveStreamGuard.retryCooldownMs(504, false, null, null))
+        assertEquals(60000L, LiveStreamGuard.retryCooldownMs(0, true, null, null))
+        assertNull(LiveStreamGuard.retryCooldownMs(401, false, "120", hint))
+        assertNull(LiveStreamGuard.retryCooldownMs(404, false, null, null))
+        assertNull(LiveStreamGuard.retryCooldownMs(0, false, null, null))
+    }
+
     @Test fun incompleteSamplesNeverCrossTurnsOrFlushes() {
         val queue = PlaybackQueue()
         queue.offer(byteArrayOf(1))
