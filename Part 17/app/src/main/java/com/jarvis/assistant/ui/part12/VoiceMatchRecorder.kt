@@ -45,7 +45,18 @@ class VoiceMatchRecorder {
         var silenceMs = 0
         var peak = 0.0
         val begin = System.currentTimeMillis()
-        rec.startRecording()
+        val recording = try {
+            VoiceMatchStartup.begin(
+                { rec.startRecording() },
+                { rec.recordingState == AudioRecord.RECORDSTATE_RECORDING },
+                { closeRecord(rec) }
+            )
+        } catch (_: SecurityException) {
+            return@withContext Result(null, "Allow the microphone first.")
+        } catch (_: IllegalStateException) {
+            return@withContext Result(null, "The microphone is busy. Close other voice apps and try again.")
+        }
+        if (!recording) return@withContext Result(null, "The microphone did not start. Try again.")
         try {
             while (true) {
                 var got = 0
@@ -76,9 +87,14 @@ class VoiceMatchRecorder {
                     if ((enough && silenceMs >= 800) || silenceMs >= 1600 || now - startedAt > 12_000) break
                 }
             }
-        } finally { try { rec.stop() } catch (e: Exception) { }; rec.release() }
+        } finally { closeRecord(rec) }
         if (voicedSec < 0.5) return@withContext Result(null, "That was too short. Say the whole phrase.")
         if (peak < 900) return@withContext Result(null, "That was too quiet. Speak a little louder.")
         Result(out.toByteArray(), null)
+    }
+
+    private fun closeRecord(record: AudioRecord) {
+        runCatching { record.stop() }
+        runCatching { record.release() }
     }
 }
