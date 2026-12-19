@@ -31,16 +31,15 @@ internal object SecureApkUpdater {
     private fun request(url: String) = Request.Builder().url(url)
         .header("Accept", "application/json").header("User-Agent", "JARVIS-UNIFIED-AI").build()
 
-    private fun json(url: String): JSONObject? {
-        client.newCall(request(url)).execute().use { response ->
-            if (response.code == 404) return null
+    private suspend fun json(url: String): JSONObject? =
+        client.newCall(request(url)).readUpdate { response ->
+            if (response.code == 404) return@readUpdate null
             require(response.isSuccessful) { "Release check failed: HTTP ${response.code}" }
             val body = requireNotNull(response.body) { "Empty release response" }
             val input = body.source()
             require(!input.request(2_000_001L)) { "Release metadata is too large" }
-            return JSONObject(input.readUtf8())
+            JSONObject(input.readUtf8())
         }
-    }
 
     @Suppress("DEPRECATION")
     private fun flags() = if (Build.VERSION.SDK_INT >= 28)
@@ -63,7 +62,7 @@ internal object SecureApkUpdater {
     private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     @Suppress("DEPRECATION")
-    suspend fun downloadLatest(context: Context, expectedTag: String? = null, expectedCommit: String? = null): File? = withContext(Dispatchers.IO) {
+    suspend fun downloadLatest(context: Context, expectedTag: String? = null, expectedCommit: String? = null, progress: (Int) -> Unit = {}): File? = withContext(Dispatchers.IO) {
         mutex.withLock {
             val pm = context.packageManager
             val current = identity(pm.getPackageInfo(context.packageName, flags()))
@@ -87,39 +86,23 @@ internal object SecureApkUpdater {
                 ?: candidates.firstOrNull { it.getString("abi") == "universal" }
                 ?: error("No compatible APK")
             val directory = File(context.cacheDir, "signed_updates").apply { mkdirs() }
-            val apk = File.createTempFile("jarvis-", ".apk", directory)
-            try {
-                val expectedSize = asset.getLong("size")
-                val digest = MessageDigest.getInstance("SHA-256")
-                var size = 0L
+            UpdateTransfer.obtain(directory, asset, fetch = { partial ->
+                val expected = asset.getLong("size")
                 val download = Request.Builder().url(asset.getString("url"))
                     .header("User-Agent", "JARVIS-UNIFIED-AI").build()
-                client.newCall(download).execute().use { response ->
+                client.newCall(download).readUpdate { response ->
                     require(response.isSuccessful) { "APK download failed: HTTP ${response.code}" }
                     val body = requireNotNull(response.body) { "Empty APK download" }
-                    body.byteStream().use { input ->
-                        apk.outputStream().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                size += count
-                                require(size <= expectedSize) { "APK is larger than expected" }
-                                digest.update(buffer, 0, count)
-                                output.write(buffer, 0, count)
-                            }
-                        }
+                    require(body.contentLength() == -1L || body.contentLength() == expected) {
+                        "APK size does not match release metadata."
                     }
+                    body.byteStream().use { UpdateTransfer.copy(it, partial, expected, progress) }
                 }
-                UpdateManifest.verifyPayload(asset, size, hex(digest.digest()))
+            }, verifyIdentity = { apk ->
                 val archive = pm.getPackageArchiveInfo(apk.absolutePath, flags())
                     ?: error("Downloaded file is not a valid APK")
                 UpdateManifest.verifyIdentity(manifest, current, identity(archive), Build.VERSION.SDK_INT)
-                apk
-            } catch (e: Exception) {
-                apk.delete()
-                throw e
-            }
+            })
         }
     }
 

@@ -42,6 +42,22 @@ class UpdateManifestTest {
         assertThrows(IllegalArgumentException::class.java) { UpdateManifest.verifyPayload(asset, 99, "a".repeat(64)) }
         assertThrows(IllegalArgumentException::class.java) { UpdateManifest.verifyPayload(asset, 100, "b".repeat(64)) }
     }
+    @Test fun threeDigitVersionsAndInvalidNumericTags() {
+        assertTrue(UpdateManifest.newer("v8.0.101", "8.0.99"))
+        assertFalse(UpdateManifest.newer("v8.0.99", "8.0.100"))
+        assertFalse(UpdateManifest.newer("v8.0." + "9".repeat(100), "8.0.100"))
+    }
+
+    @Test fun manifestSignerMustMatchAndroidIdentityWhenPresent() {
+        val installed = UpdateManifest.ApkIdentity("com.jarvis.assistant", "2.5.5", 2005005, 24, setOf("actual"))
+        val next = installed.copy(versionName = "2.5.6-rc.2", versionCode = 2005007)
+        val release = manifest().put("signerSha256", "actual")
+        UpdateManifest.verifyIdentity(release, installed, next, 36)
+        assertThrows(IllegalArgumentException::class.java) {
+            UpdateManifest.verifyIdentity(release.put("signerSha256", "wrong"), installed, next, 36)
+        }
+    }
+
     private fun manifest() = JSONObject().put("schemaVersion", 1).put("versionName", "2.5.6-rc.2")
         .put("versionCode", 2005007).put("packageId", "com.jarvis.assistant").put("channel", "beta").put("minSdk", 24)
         .put("title", "Updates").put("features", JSONArray().put(JSONObject().put("id", "popup").put("title", "New popup")))

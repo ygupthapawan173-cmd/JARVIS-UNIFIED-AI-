@@ -43,6 +43,9 @@ internal object UpdateManifest {
             downloaded.versionCode == release.getLong("versionCode") && downloaded.versionName == release.getString("versionName") &&
             downloaded.versionCode > installed.versionCode) { "The APK identity or version is incorrect." }
         require(downloaded.signers.isNotEmpty() && downloaded.signers == installed.signers) { "This APK uses a different signing key. Keep the installed app and contact the developer." }
+        if (release.has("signerSha256")) {
+            require(release.getString("signerSha256") in downloaded.signers) { "Release signing certificate mismatch." }
+        }
         require(downloaded.minSdk <= sdk) { "This update requires a newer Android version." }
     }
 
@@ -50,7 +53,8 @@ internal object UpdateManifest {
         fun parts(v: String) = v.removePrefix("v").split('-', limit = 2)
         val a = parts(left); val b = parts(right)
         if (!versionPattern.matches(left.removePrefix("v")) || !versionPattern.matches(right.removePrefix("v"))) return false
-        val an = a[0].split('.').map { it.toLong() }; val bn = b[0].split('.').map { it.toLong() }
+        val an = a[0].split('.').map { it.toLongOrNull() ?: return false }
+        val bn = b[0].split('.').map { it.toLongOrNull() ?: return false }
         for (i in 0..2) if (an[i] != bn[i]) return an[i] > bn[i]
         if (a.size == 1 || b.size == 1) return a.size == 1 && b.size > 1
         // A hand-typed "RC3" means "rc.3"; compared as-is it sorts below "rc.2" and isn't offered.
