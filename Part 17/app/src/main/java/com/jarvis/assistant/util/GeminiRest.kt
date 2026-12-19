@@ -36,9 +36,14 @@ object GeminiRest {
     private val STRONG_MODELS = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")
     private val SEARCH_MODELS = listOf("gemini-2.5-flash-lite")
 
-    internal fun modelQueue(available: List<String>?, strong: Boolean, search: Boolean): List<String> {
+    /** Honor an explicitly selected, eligible model without expanding the existing allowlist. */
+    internal fun modelQueue(available: List<String>?, strong: Boolean, search: Boolean, preferredModel: String? = null): List<String> {
         val order = if (search) SEARCH_MODELS else if (strong) STRONG_MODELS else FAST_MODELS
-        return if (available == null) order else order.filter { it in available }
+        val eligible = if (available == null) order else order.filter { it in available }
+        val preferred = preferredModel?.trim()?.removePrefix("models/")
+        return if (preferred != null && preferred in eligible) {
+            listOf(preferred) + eligible.filterNot { it == preferred }
+        } else eligible
     }
 
     private class RoutingState {
@@ -81,7 +86,7 @@ object GeminiRest {
         .followSslRedirects(false)
         .build()
 
-    suspend fun generate(apiKeyRaw: String, body: JSONObject, budgetMs: Long, strong: Boolean): Reply =
+    suspend fun generate(apiKeyRaw: String, body: JSONObject, budgetMs: Long, strong: Boolean, preferredModel: String? = null): Reply =
         withContext(Dispatchers.IO) {
             val apiKey = apiKeyRaw.trim()
             if (apiKey.isEmpty()) {
@@ -105,7 +110,7 @@ object GeminiRest {
                     }
                 }
             }
-            val models = modelQueue(routing.available, strong, search)
+            val models = modelQueue(routing.available, strong, search, preferredModel)
             if (models.isEmpty()) notes.add("No eligible discovered model for this task")
             for (model in models) {
                 coroutineContext.ensureActive()

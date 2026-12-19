@@ -48,7 +48,7 @@ object AiClient {
         }
         try {
             when (provider) {
-                AiProvider.GEMINI -> gemini(key, system, messages, strong)
+                AiProvider.GEMINI -> gemini(key, system, messages, strong, AiSettings.model(context, provider))
                 AiProvider.ANTHROPIC -> anthropic(context, key, system, messages)
                 else -> openAiCompatible(context, provider, key, system, messages)
             }
@@ -58,7 +58,7 @@ object AiClient {
     }
 
     // ------------------------------------------------------------------ Gemini
-    private suspend fun gemini(key: String, system: String, messages: List<AiMessage>, strong: Boolean): AiResult {
+    private suspend fun gemini(key: String, system: String, messages: List<AiMessage>, strong: Boolean, preferredModel: String): AiResult {
         val contents = JSONArray()
         for (m in messages) {
             val parts = JSONArray()
@@ -79,7 +79,7 @@ object AiClient {
         if (system.isNotBlank()) {
             body.put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
         }
-        val reply = GeminiRest.generate(key, body, 60_000L, strong)
+        val reply = GeminiRest.generate(key, body, 60_000L, strong, preferredModel)
         val json = reply.json
         if (json == null) return AiResult(null, reply.detail ?: reply.error ?: "Gemini failed")
         val text = GeminiRest.extractText(json)

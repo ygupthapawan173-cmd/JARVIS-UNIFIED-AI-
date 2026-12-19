@@ -25,6 +25,25 @@ class GeminiRoutingPolicyTest {
             GeminiRest.modelQueue(listOf("gemini-2.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"), false, false))
     }
 
+    @Test fun explicitlySelectedEligibleModelGetsPriorityWithoutDuplicates() {
+        assertEquals(listOf("gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash-lite"),
+            GeminiRest.modelQueue(null, false, false, "gemini-3.1-flash-lite"))
+        assertEquals(listOf("gemini-2.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"),
+            GeminiRest.modelQueue(null, true, false, " models/gemini-2.5-flash-lite "))
+        assertEquals(listOf("gemini-3.1-flash-lite", "gemini-3.5-flash-lite"),
+            GeminiRest.modelQueue(listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite"), true, false, "gemini-3.1-flash-lite"))
+    }
+
+    @Test fun preferenceCannotBypassDiscoveryGroundingOrExistingAllowlist() {
+        val automatic = GeminiRest.modelQueue(null, false, false)
+        assertEquals(automatic, GeminiRest.modelQueue(null, false, false, "gemini-flash-latest"))
+        assertEquals(automatic, GeminiRest.modelQueue(null, false, false, "gemini-3.1-pro"))
+        assertEquals(automatic, GeminiRest.modelQueue(null, false, false, ""))
+        assertEquals(listOf("gemini-3.5-flash-lite"), GeminiRest.modelQueue(listOf("gemini-3.5-flash-lite"), false, false, "gemini-3.8-flash"))
+        assertEquals(listOf("gemini-2.5-flash-lite"), GeminiRest.modelQueue(null, true, true, "gemini-3.8-flash"))
+        assertTrue(GeminiRest.modelQueue(emptyList(), false, false, "gemini-3.8-flash").isEmpty())
+    }
+
     @Test fun switchingBetweenSlotsPreservesCooldownButDoesNotShareIt() {
         val cache = GeminiRest.SlotCache<MutableMap<String, Long>>()
         fun slot(id: String) = cache.get(id) { mutableMapOf() }
