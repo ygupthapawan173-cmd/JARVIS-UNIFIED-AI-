@@ -46,6 +46,20 @@ class HomeUiPolicyTest {
         assertFalse(policy.acceptFrame(200))
     }
 
+    @Test fun powerModeSamplingIsBoundedAndOnlyWhileVisible() {
+        val policy = HomeUiPolicy()
+        assertFalse(policy.shouldRefreshPowerSaving(0))
+        policy.visibility(true, false)
+        assertTrue(policy.shouldRefreshPowerSaving(0))
+        policy.powerSaving(true, 0)
+        assertFalse(policy.shouldRefreshPowerSaving(1999))
+        assertTrue(policy.shouldRefreshPowerSaving(2000))
+        policy.powerSaving(false, 2000)
+        assertFalse(policy.shouldRefreshPowerSaving(3999))
+        policy.visibility(false, false)
+        assertFalse(policy.shouldRefreshPowerSaving(5000))
+    }
+
     @Test fun weatherCoalescesStartupAndAllowsManualRefreshAndFailureRetry() {
         val policy = HomeUiPolicy()
         assertFalse(policy.shouldFetchWeather(0, false, false))

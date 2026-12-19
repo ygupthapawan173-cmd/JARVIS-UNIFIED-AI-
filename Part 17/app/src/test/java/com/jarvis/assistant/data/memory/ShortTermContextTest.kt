@@ -38,6 +38,19 @@ class ShortTermContextTest {
         assertFalse(summary.any { Character.isSurrogate(it) })
     }
 
+    @Test fun longSessionsRetainRecentEvictedTurnsInsteadOfFreezing() {
+        val context = ShortTermContext(emptyList(), maxTurns = 1, maxSummaryChars = 48)
+        (1..50).forEach { context.add(turn(it)) }
+        val summary = context.summary()
+        assertTrue(summary.contains("user 49"))
+        assertFalse(summary.contains("user 1 ->"))
+        assertTrue(summary.length <= 48)
+        val disabled = ShortTermContext(emptyList(), maxTurns = 1, maxSummaryChars = 0)
+        disabled.add(turn(1))
+        disabled.add(turn(2))
+        assertEquals("", disabled.summary())
+    }
+
     @Test fun concurrentTurnsStayBoundedAndUnique() {
         val context = ShortTermContext(emptyList())
         val pool = java.util.concurrent.Executors.newFixedThreadPool(4)

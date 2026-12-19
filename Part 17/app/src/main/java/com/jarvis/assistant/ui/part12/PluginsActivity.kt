@@ -89,11 +89,7 @@ class PluginsActivity : AppCompatActivity() {
             card.addView(UiKit.label(this, parts.joinToString(" · "), 11f, muted = true))
             val report = health.getValue(p.id)
             val version = p.version.take(50).ifBlank { "not declared" }
-            val activation = when {
-                !report.allowed -> "Unavailable"
-                report.enabled -> "Enabled"
-                else -> "Disabled"
-            }
+            val activation = report.activationLabel
             card.addView(UiKit.label(this, "Version: $version · $activation · " +
                 "Tools: ${report.registeredCount}/${report.toolCount} registered", 11f, muted = true))
             if (report.missingCount > 0 && report.allowed) {

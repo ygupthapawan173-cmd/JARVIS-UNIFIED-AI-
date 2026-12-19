@@ -8,7 +8,15 @@ internal class HomeUiPolicy {
     private var weatherAt: Long? = null
     private var powerSaving = false
 
-    fun powerSaving(enabled: Boolean) { powerSaving = enabled }
+    private var powerSampledAt: Long? = null
+
+    fun powerSaving(enabled: Boolean, sampledAt: Long? = null) {
+        powerSaving = enabled
+        powerSampledAt = sampledAt
+    }
+
+    fun shouldRefreshPowerSaving(now: Long): Boolean =
+        visible && (powerSampledAt?.let { now - it >= 2_000L } ?: true)
 
     fun visibility(resumed: Boolean, hidden: Boolean) {
         visible = resumed && !hidden

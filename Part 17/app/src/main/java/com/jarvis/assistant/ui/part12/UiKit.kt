@@ -123,7 +123,7 @@ object UiKit {
     fun pluginSwitch(ctx: Context, id: String, name: String, refresh: () -> Unit) =
         androidx.appcompat.widget.SwitchCompat(ctx).apply {
             val allowed = com.jarvis.assistant.pro.QuantProAccess.allowsPlugin(ctx, id)
-            isChecked = com.jarvis.assistant.pro.JvaPlugins.isEnabled(ctx, id)
+            isChecked = allowed && com.jarvis.assistant.pro.JvaPlugins.isEnabled(ctx, id)
             isEnabled = allowed
             text = when {
                 !allowed -> "Requires Jarvis Pro"

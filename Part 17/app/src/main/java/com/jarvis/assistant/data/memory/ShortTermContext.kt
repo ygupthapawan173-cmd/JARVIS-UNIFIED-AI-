@@ -9,33 +9,44 @@ internal class ShortTermContext(initial: List<ChatTurn>, private val maxTurns: I
     init { require(maxTurns > 0 && maxSummaryChars >= 0) }
     private val mutableHistory = MutableStateFlow(initial.takeLast(maxTurns))
     val history = mutableHistory.asStateFlow()
-    private val prunedSummary = StringBuilder()
+    private val prunedSummary = ArrayDeque<String>()
+    private var summaryChars = 0
 
     @Synchronized fun add(turn: ChatTurn) {
         val next = mutableHistory.value.toMutableList()
         next.add(turn)
-        if (next.size > maxTurns) {
-            val pruned = next.removeAt(0)
-            appendBounded(pruned.userTranscript)
-            appendBounded(" -> ")
-            appendBounded(pruned.jarvisResponse)
-            appendBounded("; ")
-        }
+        if (next.size > maxTurns) appendPruned(next.removeAt(0))
         mutableHistory.value = next
     }
 
     @Synchronized fun clear() {
         prunedSummary.clear()
+        summaryChars = 0
         mutableHistory.value = emptyList()
     }
 
-    @Synchronized fun summary(): String = prunedSummary.toString().trim()
+    @Synchronized fun summary(): String = prunedSummary.joinToString("").trim()
 
-    private fun appendBounded(text: String) {
-        var end = minOf(text.length, maxSummaryChars - prunedSummary.length)
-        // Do not leave half of a UTF-16 surrogate pair in a truncated summary.
-        if (end in 1 until text.length && Character.isHighSurrogate(text[end - 1]) &&
-            Character.isLowSurrogate(text[end])) end--
-        if (end > 0) prunedSummary.append(text, 0, end)
+    private fun appendPruned(turn: ChatTurn) {
+        if (maxSummaryChars == 0) return
+        val entry = StringBuilder()
+        fun appendBounded(text: String) {
+            var end = minOf(text.length, maxSummaryChars - entry.length)
+            // Do not leave half of a UTF-16 surrogate pair in a truncated summary.
+            if (end in 1 until text.length && Character.isHighSurrogate(text[end - 1]) &&
+                Character.isLowSurrogate(text[end])) end--
+            if (end > 0) entry.append(text, 0, end)
+        }
+        appendBounded(turn.userTranscript)
+        appendBounded(" -> ")
+        appendBounded(turn.jarvisResponse)
+        appendBounded("; ")
+        if (entry.isEmpty()) return
+        // Keep recent evicted turns rather than freezing at the first full summary.
+        while (prunedSummary.isNotEmpty() && summaryChars > maxSummaryChars - entry.length) {
+            summaryChars -= prunedSummary.removeFirst().length
+        }
+        prunedSummary.addLast(entry.toString())
+        summaryChars += entry.length
     }
 }

@@ -246,7 +246,13 @@ class HomeFragment : Fragment() {
     }
 
     private fun pushExternalAudio(amp: Float, bass: Float, high: Float) {
-        if (!isPageLoaded || !uiPolicy.acceptFrame(android.os.SystemClock.elapsedRealtime())) return
+        if (!isPageLoaded || !uiPolicy.visible) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (uiPolicy.shouldRefreshPowerSaving(now)) {
+            val power = context?.getSystemService(android.os.PowerManager::class.java)
+            uiPolicy.powerSaving(power?.isPowerSaveMode == true, now)
+        }
+        if (!uiPolicy.acceptFrame(now)) return
         activity?.runOnUiThread {
             if (_binding == null || !uiPolicy.visible) return@runOnUiThread
             binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setExternalAudio($amp, $bass, $high);", null)
@@ -298,7 +304,7 @@ class HomeFragment : Fragment() {
         }
         orb.onResume()
         val power = requireContext().getSystemService(android.os.PowerManager::class.java)
-        uiPolicy.powerSaving(power?.isPowerSaveMode == true)
+        uiPolicy.powerSaving(power?.isPowerSaveMode == true, android.os.SystemClock.elapsedRealtime())
         setOrbRendering(true)
         refreshEyesPill()
         com.jarvis.assistant.util.ThemeManager.applyDynamicBackground(binding.root)

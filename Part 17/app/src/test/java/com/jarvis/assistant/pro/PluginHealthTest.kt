@@ -19,6 +19,13 @@ class PluginHealthTest {
         assertEquals(0, restricted.missingCount)
     }
 
+    @Test fun activationLabelShowsMissingRegistrationsAndRestrictions() {
+        assertEquals("Enabled · registration incomplete", PluginHealth.inspect(listOf("a", "b"), setOf("a"), true, true).activationLabel)
+        assertEquals("Enabled", PluginHealth.inspect(listOf("a"), setOf("a"), true, true).activationLabel)
+        assertEquals("Disabled", PluginHealth.inspect(listOf("a"), emptySet(), false, true).activationLabel)
+        assertEquals("Unavailable", PluginHealth.inspect(listOf("a"), setOf("a"), true, false).activationLabel)
+    }
+
     @Test fun importReadsCompleteUtf8WithinByteLimit() {
         val data = "తెలుగు".toByteArray(Charsets.UTF_8)
         assertEquals("తెలుగు", PluginImportLimits.readUtf8(data.inputStream(), data.size))
