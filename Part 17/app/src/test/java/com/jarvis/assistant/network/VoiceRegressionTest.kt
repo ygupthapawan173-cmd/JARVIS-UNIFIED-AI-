@@ -289,6 +289,21 @@ class VoiceRegressionTest {
         assertNull(route("వాల్యూమ్ ౪౫ శాతం పెట్టకు", "set_volume"))
     }
 
+    @Test fun naturalTeluguObjectMarkersAndLevelCommandsStayAnchored() {
+        fun route(text: String, tool: String) = CommandParser.directCommand(CommandParser.parse(text), tool)
+        assertEquals(JarvisCommand.OpenApp("youtube"), route("యూట్యూబ్ యాప్ ని ఓపెన్ చేయి", "open_app"))
+        assertEquals(JarvisCommand.OpenApp("instagram"), route("Instagram ని ఓపెన్ చేయండి", "open_app"))
+        assertEquals(JarvisCommand.OpenApp("chrome"), route("ఓపెన్ క్రోమ్ చెయ్యి", "open_app"))
+        assertEquals(JarvisCommand.OpenApp("youtube"), route("open YouTube chey", "open_app"))
+        assertEquals(JarvisCommand.Volume(40), route("వాల్యూమ్ ని 40కి పెట్టు", "set_volume"))
+        assertEquals(JarvisCommand.Brightness(60), route("బ్రైట్‌నెస్ ని ౬౦ శాతానికి సెట్ చేయి", "set_brightness"))
+        assertEquals(JarvisCommand.Volume(0, true, 1), route("వాల్యూమ్ ని పెంచు", "set_volume"))
+        assertNull(route("Instagram ని ఓపెన్ చేయకు", "open_app"))
+        assertNull(route("నా వీడియోలో Instagram ని ఓపెన్ చేయి అని చెప్పు", "open_app"))
+        assertNull(route("వాల్యూమ్ ని 40కి పెట్టకు", "set_volume"))
+        assertNull(route("వాల్యూమ్ ని 40కి పెట్టు", "set_brightness"))
+    }
+
     @Test fun onlyNavigationAndRelativeControlsAllowIdenticalStepsAcrossTurns() {
         for (text in listOf("స్క్రోల్ పైకి చేయి", "go back", "వాల్యూమ్ తగ్గించు", "brightness up")) {
             assertTrue(text, CommandParser.repeatableStep(CommandParser.parse(text)))

@@ -86,11 +86,16 @@ object CommandParser {
             "క్రోమ్" to "chrome", "ఫేస్బుక్" to "facebook", "whats app" to "whatsapp",
             "whatsapp business" to "whatsapp business", "whatsapp" to "whatsapp", "youtube" to "youtube",
             "instagram" to "instagram", "chrome" to "chrome", "facebook" to "facebook")
-        val explicit = Regex("$prefix(?:open|launch|ఓపెన్|తెరువు)\\s+(.+?)(?:\\s+(?:app|please|చేయి|చెయ్|చెయ్యి|చేయండి|చెయ్యండి))?$")
+        val explicit = Regex("$prefix(?:open|launch|ఓపెన్|తెరువు)\\s+(.+?)(?:\\s+(?:app|please|చేయి|చెయ్|చెయ్యి|చేయ్|చేయండి|చెయ్యండి|chey|cheyi|cheyyi))?$")
             .matchEntire(deviceText)?.groupValues?.get(1)
             ?: Regex("$prefix(.+?)\\s+(?:ఓపెన్|open|తెరువు|తెరచు)(?:\\s+(?:చేయి|చెయ్|చెయ్యి|చేయ్|చేయండి|చెయ్యండి|chey|cheyyi|cheyi|please))?$")
                 .matchEntire(deviceText)?.groupValues?.get(1)
-        explicit?.trim()?.let { appAliases[it] }?.let { app ->
+        // Strip object markers only from a complete, explicitly requested, allowlisted app name.
+        explicit?.trim()?.let { requested ->
+            appAliases[requested] ?: appAliases[requested.replace(
+                Regex("""(?:\s+(?:యాప్|app))?(?:\s+(?:ని|ను))?$"""), ""
+            ).trim()]
+        }?.let { app ->
             return ParsedCommandResult(JarvisCommand.OpenApp(app), 0.99f, "EXPLICIT_APP_LAUNCH")
         }
 
@@ -113,7 +118,7 @@ object CommandParser {
             val up = token in setOf("up", "అప్", "పైకి")
             return ParsedCommandResult(JarvisCommand.Scroll(if (up) "up" else "down"), 0.99f, "SCREEN_SCROLL")
         }
-        val control = Regex("""$prefix(వాల్యూమ్|వాల్యూం|సౌండ్|volume|బ్రైట్నెస్|బ్రైట్నెస్స్|బ్రైట్ నెస్|brightness)\s+(పెంచు|తగ్గించు|పెంచండి|తగ్గించండి|[0-9౦-౯]{1,3})(?:\s*(?:%|శాతం|పర్సెంట్))?(?:\s*(?:పెట్టు|పెట్టండి))?$ending""").matchEntire(deviceText)
+        val control = Regex("""$prefix(వాల్యూమ్|వాల్యూం|సౌండ్|volume|బ్రైట్నెస్|బ్రైట్నెస్స్|బ్రైట్ నెస్|brightness)\s+(?:(?:ని|ను)\s+)?(పెంచు|తగ్గించు|పెంచండి|తగ్గించండి|[0-9౦-౯]{1,3})(?:\s*(?:%|శాతానికి|శాతం|పర్సెంట్(?:కి|కు)?|కి|కు))?(?:\s*(?:పెట్టు|పెట్టండి|సెట్))?$ending""").matchEntire(deviceText)
         if (control != null) {
             val brightness = control.groupValues[1].startsWith("బ్రై") || control.groupValues[1] == "brightness"
             val value = control.groupValues[2]
