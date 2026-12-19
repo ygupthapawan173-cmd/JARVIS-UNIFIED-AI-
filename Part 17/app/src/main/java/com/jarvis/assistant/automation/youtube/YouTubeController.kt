@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.view.KeyEvent
 import com.jarvis.assistant.JarvisApp
+import com.jarvis.assistant.data.memory.FavoriteSongPolicy
 import com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService
 import com.jarvis.assistant.util.ActivityLauncherHelper
 
@@ -49,13 +50,10 @@ object YouTubeController {
      * MEDIA_PLAY_FROM_SEARCH intent, so videos ALWAYS play directly.
      */
     fun searchAndPlay(context: Context, query: String, explicitApiKey: String? = null): PlayResult {
-        var cleanQ = cleanQuery(query)
-        if (cleanQ.isBlank() || cleanQ.equals("video", ignoreCase = true) || cleanQ.equals("song", ignoreCase = true) ||
-            cleanQ.equals("a video", ignoreCase = true) || cleanQ.equals("a song", ignoreCase = true) ||
-            cleanQ.equals("music", ignoreCase = true) || cleanQ.equals("songs", ignoreCase = true)) {
-            val fav = try { JarvisApp.instance.memoryManager.resolveSongQuery("my favorite song") } catch (_: Exception) { "Arijit Singh top hits" }
-            cleanQ = fav.ifBlank { "Trending music" }
-        }
+        val favorite = try { JarvisApp.instance.preferences.favoriteSong } catch (_: Exception) { "" }
+        val requested = if (FavoriteSongPolicy.isFavoriteRequest(query)) query else cleanQuery(query)
+        val cleanQ = FavoriteSongPolicy.resolvePlayback(requested, favorite)
+            ?: return PlayResult(false, null, FavoriteSongPolicy.UNKNOWN_MESSAGE)
 
         val apiKey = explicitApiKey ?: try {
             JarvisApp.instance.youTubePreferences.youtubeApiKey

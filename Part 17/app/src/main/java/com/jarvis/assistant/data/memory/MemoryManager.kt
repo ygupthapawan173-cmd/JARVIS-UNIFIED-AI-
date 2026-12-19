@@ -136,8 +136,8 @@ class MemoryManager(
     }
 
     fun getFavoriteSongResponse(): String {
-        val song = resolveSongQuery("my favorite song")
-        val reply = "Sir, your favorite song is $song."
+        val song = FavoriteSongPolicy.knownFavorite(preferences.favoriteSong)
+        val reply = if (song == null) FavoriteSongPolicy.UNKNOWN_MESSAGE else "Sir, your favorite song is $song."
         chatRepository.addTurn("What is my favorite song?", reply)
         return reply
     }
@@ -169,56 +169,23 @@ class MemoryManager(
             .replace(Regex("(?i)^(play|chalao|bajao)\\s+"), "")
             .trim()
 
-        if (clean.isBlank() || clean.equals("my favorite song", ignoreCase = true) || clean.equals("favorite song", ignoreCase = true)) return
+        if (!FavoriteSongPolicy.shouldRecordRequest(clean) || !FavoriteSongPolicy.shouldRecordRequest(rawQuery)) return
 
-        val currentFav = preferences.recordSongPlay(clean)
-        Log.i(TAG, "Updated song preference statistics")
+        preferences.recordSongPlay(clean)
+        Log.i(TAG, "Updated song request statistics")
 
         scope.launch(Dispatchers.IO) {
             repository.saveMemory(
-                rawText = "User played and likes the song $clean",
+                rawText = "User requested the song $clean",
                 category = MemoryEntity.CATEGORY_PREFERENCES,
                 key = "song_$clean",
                 value = clean
             )
-            if (currentFav.equals(clean, ignoreCase = true)) {
-                repository.deleteMemoriesByKeyword("favorite_song")
-                repository.saveMemory(
-                    rawText = "User's favorite song is $clean",
-                    category = MemoryEntity.CATEGORY_PREFERENCES,
-                    key = "favorite_song",
-                    value = clean
-                )
-            }
         }
     }
 
-    fun resolveSongQuery(rawQuery: String): String {
-        val clean = rawQuery.lowercase(Locale.ROOT).trim()
-        val isFavoriteQuery = clean == "my favorite song" || clean == "my favourite song" ||
-                clean == "favorite song" || clean == "favourite song" ||
-                clean == "my song" || clean == "my favorite" || clean == "my favourite" ||
-                clean == "something i like" || clean == "a song i like" ||
-                clean == "mera favorite gana" || clean == "mera favourite gana" ||
-                clean == "mera favorite song" || clean == "mera favourite song" ||
-                clean == "mera pasandida gana" || clean == "pasandida gana"
-
-        if (!isFavoriteQuery) {
-            return rawQuery
-        }
-
-        val prefFav = preferences.favoriteSong
-        if (prefFav.isNotBlank()) {
-            return prefFav
-        }
-
-        val mostPlayed = preferences.getSongPlayCounts().maxByOrNull { it.value }?.key
-        if (!mostPlayed.isNullOrBlank()) {
-            return mostPlayed
-        }
-
-        return "Tadipaar"
-    }
+    fun resolveSongQuery(rawQuery: String): String =
+        FavoriteSongPolicy.resolvePlayback(rawQuery, preferences.favoriteSong) ?: rawQuery.trim()
 
     /**
      * Expanded Semantic Learning Engine: Extracts personal facts, preferences, routines,
@@ -334,20 +301,17 @@ class MemoryManager(
                 }
             }
 
-            // 7. FAVORITE APP LEARNING
-            val appMatch = Regex("(?i).*\\b(?:my\\s+favou?rite\\s+app\\s+is|i\\s+use\\s+)([a-zA-Z0-9\\s]+?)(?:\\s+the\\s+most|\\s+app)?(?:[.,!]|\$)?$").find(clean)
-            if (appMatch != null) {
-                val app = appMatch.groupValues[1].trim()
-                if (app.isNotBlank() && app.length > 2 && !listOf("this", "phone", "internet", "device").contains(app.lowercase(Locale.ROOT))) {
-                    preferences.favoriteApp = app
-                    repository.saveMemory(
-                        rawText = "User's favorite app is $app",
-                        category = MemoryEntity.CATEGORY_PREFERENCES,
-                        key = "favorite_app",
-                        value = app
-                    )
-                    Log.i(TAG, "Learned favorite app")
-                }
+            // 7. FAVORITE APP LEARNING — only explicit declarations.
+            val favoriteApp = FavoriteSongPolicy.declaredFavoriteApp(clean)
+            if (favoriteApp != null) {
+                preferences.favoriteApp = favoriteApp
+                repository.saveMemory(
+                    rawText = "User's favorite app is $favoriteApp",
+                    category = MemoryEntity.CATEGORY_PREFERENCES,
+                    key = "favorite_app",
+                    value = favoriteApp
+                )
+                Log.i(TAG, "Learned favorite app")
             }
 
             // 8. PERSONAL RELATIONSHIPS / CONTACTS
@@ -394,12 +358,12 @@ class MemoryManager(
      */
     suspend fun getSystemPromptContext(): String {
         val all = repository.getAllMemories()
-        val favSong = resolveSongQuery("my favorite song")
+        val favSong = FavoriteSongPolicy.knownFavorite(preferences.favoriteSong) ?: "Not specified yet"
         val sb = StringBuilder("\n[USER PERSONAL PROFILE & MEMORY CORE - PERMANENT STORAGE]:\n")
-        sb.append("- User's Preferred Name: ${preferences.userName.ifBlank { "Sir" }}\n")
+        sb.append("- User's Preferred Name: ${preferences.userName.ifBlank { "Not specified yet" }}\n")
         sb.append("- User's Birthday: ${preferences.userBirthday.ifBlank { "Not specified yet" }}\n")
         sb.append("- User's Known Favorite Song: $favSong\n")
-        sb.append("- User's Favorite App: ${preferences.favoriteApp.ifBlank { "YouTube" }}\n")
+        sb.append("- User's Favorite App: ${preferences.favoriteApp.ifBlank { "Not specified yet" }}\n")
         if (preferences.userLocation.isNotBlank()) {
             sb.append("- User's Location: ${preferences.userLocation}\n")
         }

@@ -710,7 +710,7 @@ class JarvisConversationService : Service() {
         val app = application as? JarvisApp ?: return ""
         return withContext(Dispatchers.IO) {
             val memoryContext = app.memoryManager.getSystemPromptContext()
-            val favSong = app.memoryManager.resolveSongQuery("my favorite song")
+            val favSong = preferences.favoriteSong
             com.jarvis.assistant.util.PromptGenerator.generateSystemPrompt(
                 personality = preferences.personality,
                 userName = preferences.userName,
@@ -2139,7 +2139,7 @@ class JarvisConversationService : Service() {
                         audioPlayer?.flush()
                         val apiKey = app.youTubePreferences.youtubeApiKey
                         val effectiveQuery = if (query.isBlank() || query.equals("video", ignoreCase = true) || query.equals("song", ignoreCase = true) || query.equals("a song", ignoreCase = true) || query.equals("songs", ignoreCase = true)) {
-                            "my favorite song"
+                            "song"
                         } else {
                             query
                         }
@@ -2163,7 +2163,7 @@ class JarvisConversationService : Service() {
                             audioPlayer?.flush()
                             val apiKey = app.youTubePreferences.youtubeApiKey
                             val effectiveQuery = if (query.isBlank() || query.equals("video", ignoreCase = true) || query.equals("play video", ignoreCase = true) || query.equals("song", ignoreCase = true) || query.equals("play song", ignoreCase = true) || query.equals("a song", ignoreCase = true) || query.equals("songs", ignoreCase = true)) {
-                                "my favorite song"
+                                "song"
                             } else {
                                 query.replace(Regex("(?i)^play\\s+"), "")
                             }

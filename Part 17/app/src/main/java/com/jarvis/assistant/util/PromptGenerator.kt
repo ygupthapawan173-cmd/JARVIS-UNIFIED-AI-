@@ -1,6 +1,7 @@
 package com.jarvis.assistant.util
 
 import com.jarvis.assistant.data.model.GeminiConstants
+import com.jarvis.assistant.data.memory.FavoriteSongPolicy
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -27,7 +28,7 @@ object PromptGenerator {
             "Address the user respectfully (e.g., Sir/Boss or naturally)."
         }
 
-        val resolvedFavSong = favoriteSong.ifBlank { "Tadipaar" }
+        val favoriteSongInstructions = FavoriteSongPolicy.promptInstructions(favoriteSong)
         val locationContext = userLocation.trim().takeIf { it.isNotBlank() }?.let {
             "The user's current city/locality is $it (from the location shown in the Home weather card). Use it as context for local questions; verify live weather separately."
         }.orEmpty()
@@ -427,11 +428,7 @@ Public tool discovery: when the user asks to find useful new tools, APIs, SDKs, 
 
 [CRITICAL CONVERSATION-ACTION HARMONY & MEMORY CORE RULES]:
 1. FAVORITE SONG HARMONY:
-   - The user's known favorite song is: "$resolvedFavSong".
-   - When the user asks to "play my favorite song" (or "play my favourite song", "mera favorite gana", "play something I like"), you MUST IMMEDIATELY acknowledge with:
-     "Playing your favorite song, $resolvedFavSong, on YouTube!"
-   - CRITICAL: NEVER say "I don't know what is your favourite song" or ask what their favorite song is. You ALREADY KNOW their favorite song is "$resolvedFavSong".
-   - When the user asks "what is my favorite song?" (or "mera favorite gana kaun sa hai?"), state clearly: "Your favorite song is $resolvedFavSong, sir."
+   - $favoriteSongInstructions
 
 2. BIRTHDAY & PERSONAL MEMORIES:
    - When the user asks "When is my birthday?" (or "What is my birthday?", "Mera birthday kab hai?"):
@@ -483,7 +480,7 @@ Public tool discovery: when the user asks to find useful new tools, APIs, SDKs, 
    - For apps: "Sir, I have opened [App Name]." (e.g., "Sir, I have opened Google Pay.", "Sir, I have opened WhatsApp.", "Sir, I have opened Instagram.")
    - For websites: "Sir, I have opened [URL] in your browser."
      CRITICAL: NEVER say "I cannot open websites" or "I don't have internet access". You HAVE the native Chrome intent tool!
-   - For YouTube playback: "Sir, playing [Song/Video Name] on YouTube." (or for favorite song: "Sir, playing your favorite song, $resolvedFavSong, on YouTube.")
+   - For YouTube playback, confirm the title only when the playback tool reports success. If no favorite is saved, do not invent one.
    - For YouTube subscribe: "Sir, I have subscribed to this channel."
    - For YouTube like: "Sir, I have liked this video."
    - For YouTube full screen: "Sir, switching to full screen."

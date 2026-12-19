@@ -348,15 +348,7 @@ class AppPreferences(context: Context) {
         // Update stored JSON
         prefs.edit().putString(KEY_SONG_COUNTS, gson.toJson(counts)).apply()
 
-        // Auto-promote to favorite song if played at least 2 times, or if favoriteSong is empty
-        val currentFav = favoriteSong
-        if (currentFav.isBlank() || currentCount >= 2) {
-            // Find most played song
-            val topSong = counts.maxByOrNull { it.value }?.key
-            if (!topSong.isNullOrBlank()) {
-                favoriteSong = cleanSong
-            }
-        }
+        // A play request is not proof of a favorite; leave the saved preference unchanged.
         return favoriteSong
     }
 
