@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.jarvis.assistant.pro.JvaPlugins
+import com.jarvis.assistant.pro.PluginHealth
+import com.jarvis.assistant.pro.PluginImportLimits
 import com.jarvis.assistant.pro.PhoneLink
 import com.jarvis.assistant.util.ThemeManager
 import kotlinx.coroutines.launch
@@ -25,7 +27,12 @@ class PluginsActivity : AppCompatActivity() {
         val errors = ArrayList<String>()
         for (u in uris) {
             val name = (u.lastPathSegment.orEmpty()).substringAfterLast('/')
-            val text = try { contentResolver.openInputStream(u)?.use { it.readBytes().take(2_000_000).toByteArray().toString(Charsets.UTF_8) } } catch (e: Exception) { null }
+            val text = try {
+                contentResolver.openInputStream(u)?.use { PluginImportLimits.readUtf8(it) }
+            } catch (e: IllegalArgumentException) {
+                errors.add("$name: " + (e.message ?: "invalid file"))
+                continue
+            } catch (_: Exception) { null }
             if (text == null) { errors.add("$name: cannot read"); continue }
             val conv = com.jarvis.assistant.pro.PluginImporter.convert(name, text)
             if (conv.jva == null) { errors.add("$name: " + conv.message); continue }
@@ -52,8 +59,7 @@ class PluginsActivity : AppCompatActivity() {
     private fun render() {
         col.removeAllViews()
         col.addView(UiKit.label(this,
-            "Any plugin works: .jva, JARVIS tool JSON, OpenAPI JSON, ChatGPT ai-plugin.json, tool lists, .html games, .py scripts, .md/.txt instructions. " +
-                "Switch plugins on or off here. Live voice refreshes when idle.", 12f, muted = true))
+            "Manage installed plugins and inspect their tool registrations. Live voice refreshes when idle.", 12f, muted = true))
         col.addView(UiKit.button(this, "Plugin Store (one-tap install)") { startActivity(android.content.Intent(this, PluginStoreActivity::class.java)) })
         col.addView(UiKit.button(this, "Build app or skill with AI") { startActivity(android.content.Intent(this, PluginBuilderActivity::class.java)) })
         col.addView(UiKit.button(this, "Import plugin file(s)") { pick.launch("*/*") })
@@ -64,7 +70,13 @@ class PluginsActivity : AppCompatActivity() {
         col.addView(status)
         val items = JvaPlugins.list(this)
         val registered = com.jarvis.assistant.pro.PluginManager.list(this).map { it.name }.toSet()
+        val health = items.associate { p ->
+            val allowed = com.jarvis.assistant.pro.QuantProAccess.allowsPlugin(this, p.id)
+            p.id to PluginHealth.inspect(p.toolNames, registered, JvaPlugins.isEnabled(this, p.id), allowed)
+        }
         if (items.isEmpty()) col.addView(UiKit.label(this, "No plugins yet.", 13f, muted = true))
+        else col.addView(UiKit.label(this, "Installed: ${items.size} · Enabled: ${health.values.count { it.enabled }} · " +
+            "Missing registrations: ${health.values.count { it.missingCount > 0 }}", 12f, muted = true))
         for (p in items) {
             val card = UiKit.card(this)
             card.addView(UiKit.label(this, p.name + "  ·  " + p.category, 16f, bold = true))
@@ -75,10 +87,19 @@ class PluginsActivity : AppCompatActivity() {
             if (p.hasHtml) parts.add("playable")
             if (p.hasPython) parts.add("PC script")
             card.addView(UiKit.label(this, parts.joinToString(" · "), 11f, muted = true))
-            if (p.toolNames.any { it !in registered } && com.jarvis.assistant.pro.QuantProAccess.allowsPlugin(this, p.id)) {
+            val report = health.getValue(p.id)
+            val version = p.version.take(50).ifBlank { "not declared" }
+            val activation = when {
+                !report.allowed -> "Unavailable"
+                report.enabled -> "Enabled"
+                else -> "Disabled"
+            }
+            card.addView(UiKit.label(this, "Version: $version · $activation · " +
+                "Tools: ${report.registeredCount}/${report.toolCount} registered", 11f, muted = true))
+            if (report.missingCount > 0 && report.allowed) {
                 card.addView(UiKit.repairToolsButton(this, p.id, p.name) { render() })
             }
-            val enabled = JvaPlugins.isEnabled(this, p.id)
+            val enabled = report.enabled
             card.addView(UiKit.pluginSwitch(this, p.id, p.name) { render() })
             val row = LinearLayout(this)
             if (enabled && p.hasHtml) row.addView(UiKit.chip(this, "Play", true) {
