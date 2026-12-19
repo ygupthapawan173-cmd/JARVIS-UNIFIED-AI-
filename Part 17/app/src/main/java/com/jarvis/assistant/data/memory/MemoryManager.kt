@@ -90,11 +90,24 @@ class MemoryManager(
             return "Please tell me what you would like me to forget, Sir."
         }
 
-        val deletedCount = repository.deleteMemoriesByKeyword(clean)
-        val response = if (deletedCount > 0) {
-            "Sir, I have erased $clean from my persistent memory."
+        val field = MemoryForgetPolicy.field(clean)
+        val hadProfileValue = when (field) {
+            MemoryForgetPolicy.Field.SONG -> preferences.favoriteSong.isNotBlank()
+            MemoryForgetPolicy.Field.APP -> preferences.favoriteApp.isNotBlank()
+            null -> false
+        }
+        val keywords = field?.keywords ?: listOf(clean)
+        var deletedCount = 0
+        for (keyword in keywords) deletedCount += repository.deleteMemoriesByKeyword(keyword)
+        when (field) {
+            MemoryForgetPolicy.Field.SONG -> preferences.favoriteSong = ""
+            MemoryForgetPolicy.Field.APP -> preferences.favoriteApp = ""
+            null -> Unit
+        }
+        val response = if (deletedCount > 0 || hadProfileValue) {
+            "Sir, I removed $clean from saved memory. Previous conversation messages are still in chat history."
         } else {
-            "I couldn't find any memory matching '$clean'."
+            "I couldn't find any saved memory matching '$clean'."
         }
         chatRepository.addTurn(clean, response)
         return response

@@ -30,6 +30,20 @@ class ResearchAndChatPolicyTest {
         assertEquals("Extract the dates", ChatInputPolicy.prompt("Extract the dates", true))
     }
 
+    @Test fun cancellationsOnlyReplaceTheMatchingPendingTurn() {
+        val pending = ChatTurn(id = "p", userTranscript = "first", jarvisResponse = ChatEngine.THINKING)
+        val other = ChatTurn(id = "q", userTranscript = "second", jarvisResponse = ChatEngine.THINKING)
+        val complete = ChatTurn(id = "done", userTranscript = "third", jarvisResponse = "answer")
+        val all = listOf(pending, other, complete)
+        val next = ChatRecoveryPolicy.failPending(all, "p", "cancelled")
+        assertEquals("cancelled", next[0].jarvisResponse)
+        assertEquals(other, next[1])
+        assertEquals(complete, next[2])
+        assertEquals(next, ChatRecoveryPolicy.failPending(next, "p", "late failure"))
+        assertEquals(all, ChatRecoveryPolicy.failPending(all, "done", "late failure"))
+        assertEquals(emptyList<ChatTurn>(), ChatRecoveryPolicy.failPending(emptyList(), "p", "late failure"))
+    }
+
     @Test fun pendingHistoryRecoversWithoutChangingCompletedTurns() {
         val pending = ChatTurn(id = "pending", userTranscript = "hello", jarvisResponse = ChatEngine.THINKING, timestamp = 1)
         val completed = ChatTurn(id = "done", userTranscript = "hi", jarvisResponse = "answer", timestamp = 2)

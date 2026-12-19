@@ -33,7 +33,7 @@ interface MemoryDao {
     @Query("DELETE FROM memories WHERE id = :id")
     suspend fun deleteMemoryById(id: Long)
 
-    @Query("DELETE FROM memories WHERE rawText LIKE '%' || :keyword || '%' OR `key` LIKE '%' || :keyword || '%' OR `value` LIKE '%' || :keyword || '%'")
+    @Query("DELETE FROM memories WHERE length(trim(:keyword)) > 0 AND (instr(lower(rawText), lower(:keyword)) > 0 OR instr(lower(`key`), lower(:keyword)) > 0 OR instr(lower(`value`), lower(:keyword)) > 0)")
     suspend fun deleteMemoriesByKeyword(keyword: String): Int
 
     @Query("DELETE FROM memories")

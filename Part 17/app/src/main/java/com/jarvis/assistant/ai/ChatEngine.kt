@@ -4,6 +4,7 @@ import android.content.Context
 import com.jarvis.assistant.JarvisApp
 import com.jarvis.assistant.data.CustomPersonas
 import com.jarvis.assistant.data.model.GeminiConstants
+import kotlinx.coroutines.CancellationException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -37,7 +38,8 @@ object ChatEngine {
     private suspend fun memoryBlock(query: String): String = try {
         val all = JarvisApp.instance.memoryManager.getSystemPromptContext()
         if (all.isBlank()) "" else "\n\n[WHAT YOU REMEMBER ABOUT THE USER - use it naturally, never recite it]\n" + all.take(2500)
-    } catch (e: Exception) { "" }
+    } catch (e: CancellationException) { throw e }
+    catch (e: Exception) { "" }
 
     /** Multi-step reasoning: plan -> answer -> self-check. Costs three model calls. */
     private suspend fun deepThink(app: Context, system: String, messages: List<AiMessage>): AiResult {
@@ -86,35 +88,42 @@ ${SystemKnowledge.build(context)}
         }.trim()
         val id = repo.addPending(shown)
 
-        val history = repo.turns.value
-            .filter { it.id != id && it.jarvisResponse != THINKING && !it.jarvisResponse.startsWith("(") && !it.jarvisResponse.startsWith("\u26A0") }
-            .takeLast(10)
-        val messages = ArrayList<AiMessage>()
-        for (t in history) {
-            messages.add(AiMessage("user", t.userTranscript))
-            messages.add(AiMessage("assistant", t.jarvisResponse))
-        }
-        val body = StringBuilder(text)
-        if (attachment?.fileText != null) {
-            body.append("\n\n[Attached file: ").append(attachment.name).append("]\n").append(attachment.fileText.take(60_000))
-        }
-        val image = attachment?.imageBytes?.let { AiClient.toBase64(it) }
-        val prompt = ChatInputPolicy.prompt(body.toString(), attachment?.pdfBytes != null)
-        messages.add(AiMessage("user", prompt, image, attachment?.mime ?: "image/jpeg"))
+        try {
+            val history = repo.turns.value
+                .filter { it.id != id && it.jarvisResponse != THINKING && !it.jarvisResponse.startsWith("(") && !it.jarvisResponse.startsWith("\u26A0") }
+                .takeLast(10)
+            val messages = ArrayList<AiMessage>()
+            for (t in history) {
+                messages.add(AiMessage("user", t.userTranscript))
+                messages.add(AiMessage("assistant", t.jarvisResponse))
+            }
+            val body = StringBuilder(text)
+            if (attachment?.fileText != null) {
+                body.append("\n\n[Attached file: ").append(attachment.name).append("]\n").append(attachment.fileText.take(60_000))
+            }
+            val image = attachment?.imageBytes?.let { AiClient.toBase64(it) }
+            val prompt = ChatInputPolicy.prompt(body.toString(), attachment?.pdfBytes != null)
+            messages.add(AiMessage("user", prompt, image, attachment?.mime ?: "image/jpeg"))
 
-        if (attachment?.pdfBytes != null) {
-            val last = messages.removeAt(messages.size - 1)
-            messages.add(AiMessage("user", last.text, docBase64 = AiClient.toBase64(attachment.pdfBytes)))
+            if (attachment?.pdfBytes != null) {
+                val last = messages.removeAt(messages.size - 1)
+                messages.add(AiMessage("user", last.text, docBase64 = AiClient.toBase64(attachment.pdfBytes)))
+            }
+            val system = systemPrompt(app) + memoryBlock(text)
+            val r = when {
+                mode == "deep" && attachment == null -> deepThink(app, system, messages)
+                mode == "research" && attachment == null -> DeepResearch.run(app, system, text)
+                else -> AiClient.chat(app, system, messages, strong = attachment != null ||
+                    text.length > 180 || Regex("(?i)research|analy[sz]e|compare|reason|explain|code|math|calculate|పరిశోధన|విశ్లేషణ|పోల్చు|లెక్క|వివరించు").containsMatchIn(text))
+            }
+            val answer = r.text ?: ("\u26A0 " + (r.error ?: "No answer"))
+            repo.complete(id, answer)
+            if (r.ok) ChatNotifier.show(app, "Jarvis", answer)
+        } catch (e: CancellationException) {
+            repo.failPending(id, "\u26A0 Request cancelled. Send it again if needed.")
+            throw e
+        } catch (e: Exception) {
+            repo.failPending(id, "\u26A0 Request failed. Please retry.")
         }
-        val system = systemPrompt(app) + memoryBlock(text)
-        val r = when {
-            mode == "deep" && attachment == null -> deepThink(app, system, messages)
-            mode == "research" && attachment == null -> DeepResearch.run(app, system, text)
-            else -> AiClient.chat(app, system, messages, strong = attachment != null ||
-                text.length > 180 || Regex("(?i)research|analy[sz]e|compare|reason|explain|code|math|calculate|పరిశోధన|విశ్లేషణ|పోల్చు|లెక్క|వివరించు").containsMatchIn(text))
-        }
-        val answer = r.text ?: ("\u26A0 " + (r.error ?: "No answer"))
-        repo.complete(id, answer)
-        if (r.ok) ChatNotifier.show(app, "Jarvis", answer)
     }
 }

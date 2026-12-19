@@ -3,6 +3,7 @@ package com.jarvis.assistant.ai
 import android.content.Context
 import android.util.Base64
 import com.jarvis.assistant.util.GeminiRest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -52,6 +53,8 @@ object AiClient {
                 AiProvider.ANTHROPIC -> anthropic(context, key, system, messages)
                 else -> openAiCompatible(context, provider, key, system, messages)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AiResult(null, e.javaClass.simpleName + ": " + (e.message ?: "").take(160))
         }

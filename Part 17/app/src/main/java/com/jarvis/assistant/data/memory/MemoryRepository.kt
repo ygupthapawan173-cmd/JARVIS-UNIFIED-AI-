@@ -49,6 +49,7 @@ class MemoryRepository(private val memoryDao: MemoryDao) {
     }
 
     suspend fun deleteMemoriesByKeyword(keyword: String): Int {
+        if (keyword.isBlank()) return 0
         return memoryDao.deleteMemoriesByKeyword(keyword)
     }
 

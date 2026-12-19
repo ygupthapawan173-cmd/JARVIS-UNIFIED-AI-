@@ -11,6 +11,11 @@ internal object ChatRecoveryPolicy {
         if (it.jarvisResponse == com.jarvis.assistant.ai.ChatEngine.THINKING)
             it.copy(jarvisResponse = "\u26A0 No answer (the app was closed). Send it again.") else it
     }
+
+    fun failPending(saved: List<ChatTurn>, id: String, message: String): List<ChatTurn> = saved.map {
+        if (it.id == id && it.jarvisResponse == com.jarvis.assistant.ai.ChatEngine.THINKING)
+            it.copy(jarvisResponse = message) else it
+    }
 }
 
 class ChatRepository(private val preferences: AppPreferences) {
@@ -43,6 +48,16 @@ class ChatRepository(private val preferences: AppPreferences) {
         val list = _turns.value.map { if (it.id == id) it.copy(jarvisResponse = text.trim()) else it }
         _turns.value = list
         preferences.saveChatHistory(list)
+    }
+
+    @Synchronized
+    fun failPending(id: String, message: String) {
+        val previous = _turns.value
+        val next = ChatRecoveryPolicy.failPending(previous, id, message)
+        if (next != previous) {
+            _turns.value = next
+            preferences.saveChatHistory(next)
+        }
     }
 
     @Synchronized
