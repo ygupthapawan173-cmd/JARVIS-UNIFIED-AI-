@@ -284,21 +284,18 @@ class MemoryManager(
                 }
             }
 
-            // 6. FAVORITE SONG LEARNING
-            val favSongMatch = Regex("(?i).*\\b(?:my\\s+favou?rite\\s+song\\s+is|i\\s+love\\s+the\\s+song|mera\\s+favou?rite\\s+gana\\s+hai|mera\\s+pasandida\\s+gana)\\s+([a-zA-Z0-9\\s]+?)(?:[.,!]|\$|\\s+by|\\s+hai)").find(clean)
-            if (favSongMatch != null) {
-                val song = favSongMatch.groupValues[1].trim()
-                if (song.isNotBlank() && song.length > 2) {
-                    preferences.favoriteSong = song
-                    repository.deleteMemoriesByKeyword("favorite_song")
-                    repository.saveMemory(
-                        rawText = "User's favorite song is $song",
-                        category = MemoryEntity.CATEGORY_PREFERENCES,
-                        key = "favorite_song",
-                        value = song
-                    )
-                    Log.i(TAG, "Learned favorite song")
-                }
+            // 6. FAVORITE SONG LEARNING — only explicit declarations, including Telugu.
+            val favoriteSong = FavoriteSongPolicy.declaredFavoriteSong(clean)
+            if (favoriteSong != null) {
+                preferences.favoriteSong = favoriteSong
+                repository.deleteMemoriesByKeyword("favorite_song")
+                repository.saveMemory(
+                    rawText = "User's favorite song is $favoriteSong",
+                    category = MemoryEntity.CATEGORY_PREFERENCES,
+                    key = "favorite_song",
+                    value = favoriteSong
+                )
+                Log.i(TAG, "Learned favorite song")
             }
 
             // 7. FAVORITE APP LEARNING — only explicit declarations.
@@ -336,7 +333,8 @@ class MemoryManager(
             if (prefMatch != null) {
                 val topic = prefMatch.groupValues[1].trim()
                 val prefValue = prefMatch.groupValues[2].trim()
-                if (topic.isNotBlank() && prefValue.isNotBlank() && topic.length < 25 && prefValue.length < 40) {
+                if (topic.isNotBlank() && prefValue.isNotBlank() && topic.length < 25 && prefValue.length < 40 &&
+                    topic.lowercase(Locale.ROOT) !in setOf("song", "app")) {
                     repository.saveMemory(
                         rawText = "User's favorite $topic is $prefValue",
                         category = MemoryEntity.CATEGORY_PREFERENCES,

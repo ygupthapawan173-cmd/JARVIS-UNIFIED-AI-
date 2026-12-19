@@ -33,6 +33,19 @@ internal object FavoriteSongPolicy {
 
     fun shouldRecordRequest(raw: String): Boolean = !isFavoriteRequest(raw) && !isGenericRequest(raw)
 
+    /** Learn only an explicit, affirmative favorite-song declaration, not playback requests. */
+    fun declaredFavoriteSong(raw: String): String? {
+        val text = raw.trim()
+        if (text.endsWith("?")) return null
+        val match = Regex("(?i)^(?:my\\s+favou?rite\\s+song\\s+is\\s+|mera\\s+favou?rite\\s+gana\\s+hai\\s+|mera\\s+pasandida\\s+gana\\s+(?:hai\\s+)?|నా\\s+(?:ఇష్టమైన\\s+పాట|ఫేవరెట్\\s+సాంగ్)\\s+)(.+)$").matchEntire(text) ?: return null
+        val title = match.groupValues[1].trim().trimEnd('.', '!', ' ')
+        val lower = normalized(title)
+        if (title.isBlank() || title.length > 200 || lower == "not" || lower.startsWith("not ") ||
+            lower == "none" || lower == "unknown" || lower == "no song" || lower == "hai" ||
+            lower == "తెలియదు" || lower == "లేదు" || lower.endsWith(" కాదు") || lower.endsWith(" లేదు")) return null
+        return title
+    }
+
     /** A plain usage statement is not an explicit favorite declaration. */
     fun declaredFavoriteApp(raw: String): String? {
         val text = raw.trim()
