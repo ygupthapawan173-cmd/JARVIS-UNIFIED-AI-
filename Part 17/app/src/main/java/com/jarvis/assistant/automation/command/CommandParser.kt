@@ -43,8 +43,8 @@ object CommandParser {
         val clean = input.trim()
             .replace(Regex("[\\u200B-\\u200D]"), "")
             .replace(Regex("\\s+"), " ")
-            .replace(Regex("^(?:హే\\s+)?(?:జార్విస్|జార్వీస్|ఫ్రైడే)[,\\s]+"), "")
-            .replace(Regex("(?i)^(hey jarvis|hi jarvis|hello jarvis|ok jarvis|jarvis|service)[,\\s]*"), "")
+            .replace(Regex("^(?:హే\\s+)?(?:జార్విస్|జార్వీస్)[,\\s]+"), "")
+            .replace(Regex("(?i)^(hey jarvis|hi jarvis|hello jarvis|ok jarvis|jarvis)(?:[,\\s]+|$)"), "")
             .replace(Regex("[.,!?:;\"'\\s]+$"), "")
             .trim()
             .lowercase(Locale.ROOT)
@@ -70,9 +70,9 @@ object CommandParser {
 
         val prefix = "^(?:please\\s+|can you\\s+|could you\\s+|just\\s+)?"
 
-        // Limit mixed-script wake aliases to anchored controls, never confirmations or messages.
+        // Limit mixed-script Jarvis prefixes to anchored controls, never confirmations or messages.
         val deviceText = clean.replace(
-            Regex("""^(?:(?:hey|hi|hello|ok|హే)\s+)?(?:jarvis|friday|జార్విస్|జార్వీస్|ఫ్రైడే)[,\s]+"""), ""
+            Regex("""^(?:(?:hey|hi|hello|ok|హే)\s+)?(?:jarvis|జార్విస్|జార్వీస్)[,\s]+"""), ""
         )
 
         // Explicit Telugu / mixed-language app open commands before WhatsApp message parsing.

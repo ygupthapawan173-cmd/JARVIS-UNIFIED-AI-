@@ -27,7 +27,7 @@ class VoiceRegressionTest {
     }
 
     @Test fun punctuatedCumulativeTranscriptsDoNotDuplicateDeviceCommands() {
-        for (phrase in listOf("టార్చ్ ఆన్ చేయి", "Hey Friday, scroll up", "open WhatsApp")) {
+        for (phrase in listOf("టార్చ్ ఆన్ చేయి", "Hey Jarvis, scroll up", "open WhatsApp")) {
             val transcript = StringBuilder()
             LiveStreamGuard.append(transcript, phrase)
             LiveStreamGuard.append(transcript, "$phrase.")
@@ -191,19 +191,19 @@ class VoiceRegressionTest {
 
     @Test fun mixedWakeWordsRouteOnlyExplicitControls() {
         fun route(text: String, tool: String) = CommandParser.directCommand(CommandParser.parse(text), tool)
-        assertEquals(JarvisCommand.Flash(true), route("Hey Friday, turn on the flashlight", "set_flashlight"))
-        assertEquals(JarvisCommand.Flash(false), route("హే Friday, switch the torch off", "set_flashlight"))
-        assertEquals(JarvisCommand.Flash(true), route("Hey Friday, టార్చ్ ఆన్ చేయి", "set_flashlight"))
+        assertEquals(JarvisCommand.Flash(true), route("Hey Jarvis, turn on the flashlight", "set_flashlight"))
+        assertEquals(JarvisCommand.Flash(false), route("హే Jarvis, switch the torch off", "set_flashlight"))
+        assertEquals(JarvisCommand.Flash(true), route("Hey Jarvis, టార్చ్ ఆన్ చేయి", "set_flashlight"))
         assertEquals(JarvisCommand.Flash(false), route("హే Jarvis, ఫ్లాష్‌లైట్ ఆఫ్ చెయ్యి", "set_flashlight"))
         assertEquals(JarvisCommand.OpenApp("youtube"), route("Hey జార్విస్, YouTube ని ఓపెన్ చెయ్యండి", "open_app"))
-        assertEquals(JarvisCommand.OpenApp("whatsapp"), route("Friday, please open WhatsApp", "open_app"))
+        assertEquals(JarvisCommand.OpenApp("whatsapp"), route("Jarvis, please open WhatsApp", "open_app"))
         assertEquals(JarvisCommand.OpenApp("facebook"), route("ఫేస్‌బుక్ ఓపెన్ చేయి", "open_app"))
-        assertEquals(JarvisCommand.Back, route("Hey Friday, వెనక్కి వెళ్లు", "press_key"))
-        assertNull(route("Friday night open WhatsApp", "open_app"))
-        assertNull(route("Hey Friday, టార్చ్ ఆన్ చేయకు", "set_flashlight"))
-        assertNull(route("Hey Friday, don't open YouTube", "open_app"))
-        assertNull(route("Hey Friday, scroll up", "press_key"))
-        assertFalse(CommandParser.parse("Friday, yes", isAwaitingConfirmation = true).command is JarvisCommand.ConfirmAction)
+        assertEquals(JarvisCommand.Back, route("Hey Jarvis, వెనక్కి వెళ్లు", "press_key"))
+        assertNull(route("tomorrow night open WhatsApp", "open_app"))
+        assertNull(route("Hey Jarvis, టార్చ్ ఆన్ చేయకు", "set_flashlight"))
+        assertNull(route("Hey Jarvis, don't open YouTube", "open_app"))
+        assertNull(route("Hey Jarvis, scroll up", "press_key"))
+        assertFalse(CommandParser.parse("Jarvisville, yes", isAwaitingConfirmation = true).command is JarvisCommand.ConfirmAction)
     }
 
     @Test fun scrollDirectionComesFromTheMatchedWordEvenWithAnAttachedSuffix() {
@@ -218,14 +218,14 @@ class VoiceRegressionTest {
 
     @Test fun wakePrefixedLevelControlsUseTheSameToolAndLevel() {
         fun route(text: String, tool: String) = CommandParser.directCommand(CommandParser.parse(text), tool)
-        assertEquals(JarvisCommand.Volume(0, true, 1), route("Hey Friday, volume up", "set_volume"))
-        assertEquals(JarvisCommand.Volume(35), route("హే ఫ్రైడే, set media volume to 35 percent", "set_volume"))
+        assertEquals(JarvisCommand.Volume(0, true, 1), route("Hey Jarvis, volume up", "set_volume"))
+        assertEquals(JarvisCommand.Volume(35), route("హే జార్విస్, set media volume to 35 percent", "set_volume"))
         assertEquals(JarvisCommand.Brightness(60), route("హే Jarvis, set screen brightness to 60%", "set_brightness"))
-        assertEquals(JarvisCommand.Brightness(0, true, -20), route("Friday, brightness down", "set_brightness"))
+        assertEquals(JarvisCommand.Brightness(0, true, -20), route("Jarvis, brightness down", "set_brightness"))
         assertEquals(JarvisCommand.Volume(45), route("వాల్యూమ్ ౪౫ శాతం పెట్టు", "set_volume"))
         assertEquals(JarvisCommand.Brightness(30), route("బ్రైట్‌నెస్ ౩౦ శాతం పెట్టండి", "set_brightness"))
-        assertNull(route("Hey Friday, don't increase volume", "set_volume"))
-        assertNull(route("Friday, volume up", "set_brightness"))
+        assertNull(route("Hey Jarvis, don't increase volume", "set_volume"))
+        assertNull(route("Jarvis, volume up", "set_brightness"))
         assertNull(route("వాల్యూమ్ ౪౫ శాతం పెట్టకు", "set_volume"))
     }
 
@@ -236,6 +236,19 @@ class VoiceRegressionTest {
         for (text in listOf("volume 30", "torch on", "open WhatsApp", "send", "call Alice", "yes")) {
             assertFalse(text, CommandParser.repeatableStep(CommandParser.parse(text, isAwaitingConfirmation = true)))
         }
+    }
+
+    @Test fun jarvisPrefixRequiresACompleteNameAndKeepsExplicitControls() {
+        for (phrase in listOf("Hey Jarvis, volume up", "Jarvis volume up", "హే జార్విస్, volume up", "హే Jarvis, volume up")) {
+            assertEquals(phrase, JarvisCommand.Volume(0, true, 1),
+                CommandParser.directCommand(CommandParser.parse(phrase), "set_volume"))
+        }
+        for (phrase in listOf("service volume up", "jarvisvolume up", "Hey, volume up", "జార్విస్వాల్యూమ్ పెంచు")) {
+            assertFalse(phrase, CommandParser.isExplicitDeviceControl(CommandParser.parse(phrase)))
+        }
+        assertNull(CommandParser.parse("Hey Jarvis").command)
+        assertEquals(JarvisCommand.ConfirmAction(true),
+            CommandParser.parse("Hey Jarvis, yes", isAwaitingConfirmation = true).command)
     }
 
     @Test fun backAndScrollAreNavigationNotMedia() {
