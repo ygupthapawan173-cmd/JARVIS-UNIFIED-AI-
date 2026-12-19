@@ -5,9 +5,7 @@ import com.jarvis.assistant.data.model.ChatTurn
 import com.jarvis.assistant.data.preferences.AppPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -23,51 +21,25 @@ class MemoryManager(
     }
 
     // --- Short-Term Memory (Preloaded with persistent history) ---
-    private val _shortTermHistory = MutableStateFlow<List<ChatTurn>>(emptyList())
-    val shortTermHistory: StateFlow<List<ChatTurn>> = _shortTermHistory.asStateFlow()
-    private val shortTermSummary = StringBuilder()
-
-    init {
-        // Preload recent persistent chat turns so memory is continuous across app restarts
-        scope.launch(Dispatchers.IO) {
-            val savedTurns = chatRepository.turns.value
-            _shortTermHistory.value = savedTurns.takeLast(MAX_SHORT_TERM_TURNS)
-            Log.i(TAG, "Preloaded ${_shortTermHistory.value.size} persistent turns into active memory.")
-        }
-    }
+    // ChatRepository already loaded its persistent history during construction.
+    // Seed synchronously so a delayed preload cannot overwrite a new turn or undo a clear.
+    private val shortTermContext = ShortTermContext(chatRepository.turns.value, MAX_SHORT_TERM_TURNS)
+    val shortTermHistory: StateFlow<List<ChatTurn>> = shortTermContext.history
 
     fun addShortTermTurn(userText: String, jarvisText: String) {
         val cleanUser = userText.trim()
         val cleanJarvis = jarvisText.trim()
         if (cleanUser.isEmpty() && cleanJarvis.isEmpty()) return
 
-        val current = _shortTermHistory.value.toMutableList()
-        val turn = ChatTurn(
-            userTranscript = cleanUser,
-            jarvisResponse = cleanJarvis
-        )
-        current.add(turn)
-
-        if (current.size > MAX_SHORT_TERM_TURNS) {
-            val pruned = current.removeAt(0)
-            if (shortTermSummary.length < 800) {
-                shortTermSummary.append("${pruned.userTranscript} -> ${pruned.jarvisResponse}; ")
-            }
-        }
-        _shortTermHistory.value = current
+        shortTermContext.add(ChatTurn(userTranscript = cleanUser, jarvisResponse = cleanJarvis))
 
         // Trigger automatic semantic extraction on user input
         learnPreferencesFromConversation(cleanUser)
     }
 
-    fun clearShortTermMemory() {
-        _shortTermHistory.value = emptyList()
-        shortTermSummary.clear()
-    }
+    fun clearShortTermMemory() = shortTermContext.clear()
 
-    fun getShortTermContextSummary(): String {
-        return shortTermSummary.toString().trim()
-    }
+    fun getShortTermContextSummary(): String = shortTermContext.summary()
 
     // --- Long-Term Memory (Persistent in SQLite Room Database) ---
 
@@ -103,7 +75,7 @@ class MemoryManager(
             key = key,
             value = clean
         )
-        Log.i(TAG, "Saved long-term memory in category '$category': $clean")
+        Log.i(TAG, "Saved long-term memory in category '$category'")
         val response = "Sir, I have permanently committed that to memory: $clean."
         chatRepository.addTurn(clean, response)
         return response
@@ -200,7 +172,7 @@ class MemoryManager(
         if (clean.isBlank() || clean.equals("my favorite song", ignoreCase = true) || clean.equals("favorite song", ignoreCase = true)) return
 
         val currentFav = preferences.recordSongPlay(clean)
-        Log.i(TAG, "Tracked song play: '$clean'. Current top favorite: '$currentFav'")
+        Log.i(TAG, "Updated song preference statistics")
 
         scope.launch(Dispatchers.IO) {
             repository.saveMemory(
@@ -271,7 +243,7 @@ class MemoryManager(
                         key = fact.take(30),
                         value = fact
                     )
-                    Log.i(TAG, "Learned explicit fact: $fact")
+                    Log.i(TAG, "Learned explicit fact")
                 }
             }
 
@@ -287,7 +259,7 @@ class MemoryManager(
                         key = "user_name",
                         value = name
                     )
-                    Log.i(TAG, "Learned user name: $name")
+                    Log.i(TAG, "Learned user name")
                 }
             }
 
@@ -310,7 +282,7 @@ class MemoryManager(
                         key = "user_birthday",
                         value = bday
                     )
-                    Log.i(TAG, "Learned user's birthday: $bday")
+                    Log.i(TAG, "Learned user birthday")
                 }
             }
 
@@ -326,7 +298,7 @@ class MemoryManager(
                         key = "user_location",
                         value = loc
                     )
-                    Log.i(TAG, "Learned user location: $loc")
+                    Log.i(TAG, "Learned user location")
                 }
             }
 
@@ -341,7 +313,7 @@ class MemoryManager(
                         key = "user_profession",
                         value = job
                     )
-                    Log.i(TAG, "Learned user profession: $job")
+                    Log.i(TAG, "Learned user profession")
                 }
             }
 
@@ -358,7 +330,7 @@ class MemoryManager(
                         key = "favorite_song",
                         value = song
                     )
-                    Log.i(TAG, "Learned user's favorite song: $song")
+                    Log.i(TAG, "Learned favorite song")
                 }
             }
 
@@ -374,7 +346,7 @@ class MemoryManager(
                         key = "favorite_app",
                         value = app
                     )
-                    Log.i(TAG, "Learned user's favorite app: $app")
+                    Log.i(TAG, "Learned favorite app")
                 }
             }
 
@@ -391,7 +363,7 @@ class MemoryManager(
                         key = "relation_$name",
                         value = relation
                     )
-                    Log.i(TAG, "Learned personal relationship: $name is $relation")
+                    Log.i(TAG, "Learned personal relationship")
                 }
             }
 
@@ -407,7 +379,7 @@ class MemoryManager(
                         key = "pref_${topic.take(20)}",
                         value = prefValue
                     )
-                    Log.i(TAG, "Learned general preference: $topic -> $prefValue")
+                    Log.i(TAG, "Learned general preference")
                 }
             }
         }

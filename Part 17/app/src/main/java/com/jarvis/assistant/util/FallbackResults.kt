@@ -68,8 +68,28 @@ internal object FallbackResults {
         target.takeIf { valid(decoded) && !internalHost(decoded.host.lowercase()) }
     }.getOrNull()
 
-    private fun clean(html: String) = html.replace(tags, "")
-        .replace("&quot;", "\"").replace("&#x27;", "'").replace("&#39;", "'")
-        .replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&amp;", "&")
-        .replace(spaces, " ").trim()
+    // Decode a single HTML entity layer; never turn escaped text into a second entity.
+    private val entity = Regex("""&(?:#[xX]([0-9a-fA-F]{1,6})|#([0-9]{1,7})|(quot|lt|gt|nbsp|amp));""")
+    private fun clean(html: String): String {
+        val decoded = entity.replace(html.replace(tags, "")) { match ->
+            when (match.groupValues[3]) {
+                "quot" -> "\""
+                "lt" -> "<"
+                "gt" -> ">"
+                "nbsp" -> " "
+                "amp" -> "&"
+                else -> {
+                    val code = if (match.groupValues[1].isNotEmpty()) match.groupValues[1].toIntOrNull(16)
+                        else match.groupValues[2].toIntOrNull()
+                    when {
+                        code == null || !Character.isValidCodePoint(code) ||
+                            code in 0xD800..0xDFFF || Character.isISOControl(code) -> match.value
+                        code == 0xA0 -> " "
+                        else -> String(Character.toChars(code))
+                    }
+                }
+            }
+        }
+        return decoded.replace(spaces, " ").trim()
+    }
 }

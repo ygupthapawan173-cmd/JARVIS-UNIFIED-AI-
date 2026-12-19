@@ -17,6 +17,16 @@ class FallbackResultsTest {
         assertEquals(FallbackResults.Hit("News", "https://example.net/news", "Second"), hits.last())
     }
 
+    @Test fun decodesNumericTeluguReferencesOnceAndKeepsInvalidReferencesLiteral() {
+        val html = """
+            <a class="result__a" href="https://example.org/">&#x0C24;&#x0C46;&#x0C32;&#x0C41;&#x0C17;&#x0C41; &#128512;</a>
+            <div class="result__snippet">&#39; &amp;#65; &#38;amp; &#xD800; &#x110000; &#0;</div>
+        """
+        val hit = FallbackResults.parse(html).single()
+        assertEquals("తెలుగు 😀", hit.title)
+        assertEquals("' &#65; &amp; &#xD800; &#x110000; &#0;", hit.snippet)
+    }
+
     @Test fun duplicateAndInvalidUrlsDoNotStealSnippets() {
         val html = """
             <a class="result__a" href="https://example.org/?uddg=test">Good</a>
