@@ -21,6 +21,7 @@ import org.json.JSONObject
 /** Plan, generate and review offline apps and skills. Native APK changes need an external build system. */
 class PluginBuilderActivity : AppCompatActivity() {
     companion object {
+        const val EXTRA_UPGRADE = "open_upgrade"
         const val EXTRA_REVISION_ID = "revision_id"
         const val EXTRA_VOICE_OPERATION = "native_voice_operation"
         const val EXTRA_VOICE_PATH = "native_voice_path"
@@ -31,7 +32,17 @@ class PluginBuilderActivity : AppCompatActivity() {
     }
     private lateinit var status: TextView
     private var category = "apps"
+    private val progress by lazy {
+        android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            visibility = android.view.View.GONE
+        }
+    }
     private var busy = false
+        set(value) {
+            field = value
+            progress.visibility = if (value) android.view.View.VISIBLE else android.view.View.GONE
+        }
     private var previous: String? = null
     private var revisionId: String? = null
     private var generatedToolDraft: java.io.File? = null
@@ -55,13 +66,50 @@ class PluginBuilderActivity : AppCompatActivity() {
         }
     }
 
+    private var voiceTarget: android.widget.EditText? = null
+    private val dictate = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { response ->
+        val words = response.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (response.resultCode == RESULT_OK && !words.isNullOrBlank()) {
+            voiceTarget?.let { input ->
+                if (input.text.isNotBlank()) input.append(" ")
+                input.append(words)
+            }
+        }
+    }
+
+    private fun voiceButton(input: android.widget.EditText): TextView {
+        voiceTarget = input
+        return UiKit.label(this, "Voice input", 14f, bold = true).apply {
+            gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+            minHeight = UiKit.dp(context, 48)
+            setOnClickListener {
+                val speech = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                try { dictate.launch(speech) }
+                catch (_: android.content.ActivityNotFoundException) {
+                    android.widget.Toast.makeText(context, "Use your keyboard microphone.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeManager.applyTheme(this)
         super.onCreate(savedInstanceState)
         revisionId = intent.getStringExtra(EXTRA_REVISION_ID)
         previous = revisionId?.let { runCatching { JvaPlugins.rawText(this, it) }.getOrNull() }
-        val col = UiKit.page(this, if (revisionId == null) "App & Skill Builder" else "Improve / repair local plugin")
-        status = UiKit.label(this, "", 12f, muted = true)
+        val upgrade = BuilderRoute.isUpgrade(revisionId, intent.getStringExtra(EXTRA_PLUGIN_REQUEST),
+            intent.getBooleanExtra(EXTRA_UPGRADE, false), intent.hasExtra(EXTRA_VOICE_OPERATION),
+            intent.hasExtra(EXTRA_FEATURE_IDS))
+        val col = PluginUi.page(this, when {
+            upgrade -> "Upgrade JARVIS"
+            revisionId != null -> "Improve plugin"
+            else -> "Create plugin"
+        })
+        status = PluginUi.feedback(this)
+
         generatedToolDraft = JvaPlugins.latestGeneratedToolDraft(this, revisionId)
         if (revisionId != null && (previous == null ||
                 (JvaPlugins.validateLocalRevision(previous!!) != null && JvaPlugins.validateExistingToolPackage(previous!!) != null))) {
@@ -72,10 +120,9 @@ class PluginBuilderActivity : AppCompatActivity() {
         val pluginRequest = intent.getStringExtra(EXTRA_PLUGIN_REQUEST).orEmpty().take(6000)
         category = existing?.optString("category") ?: intent.getStringExtra(EXTRA_PLUGIN_CATEGORY)
             ?.takeIf { it in setOf("tools", "apps", "games", "coding", "skills") } ?: "apps"
-        col.addView(UiKit.label(this, "Create offline apps, skills and documented HTTPS tool plugin files. Tool drafts are saved locally; installation and execution remain separate.", 12f, muted = true))
-        val coding = UiKit.card(this)
-        coding.addView(UiKit.label(this, "Coding API slots", 16f, bold = true))
-        coding.addView(UiKit.label(this, "Kilo Auto Free first, NVIDIA developer endpoint second. Use free developer accounts only. Do not send confidential code or personal data. Keys are stored encrypted.", 12f, muted = true))
+        val coding = PluginUi.column(this)
+        coding.addView(UiKit.label(this, "Keys are encrypted. Keep private data out of requests.", 13f, muted = true))
+
         val kilo = UiKit.input(this, "Kilo API key (blank to keep saved)", secret = true)
         val nvidia = UiKit.input(this, "NVIDIA API key (blank to keep saved)", secret = true)
         kilo.isSaveEnabled = false
@@ -83,13 +130,13 @@ class PluginBuilderActivity : AppCompatActivity() {
         val keyStatus = UiKit.label(this, CodingEngine.summary(this), 12f, muted = true)
         coding.addView(kilo)
         coding.addView(nvidia)
-        coding.addView(UiKit.button(this, "Save coding keys") {
+        coding.addView(PluginUi.button(this, "Save coding keys") {
             val err = CodingEngine.save(this, kilo.text.toString(), nvidia.text.toString())
             kilo.text.clear()
             nvidia.text.clear()
             keyStatus.text = err ?: CodingEngine.summary(this)
         })
-        coding.addView(UiKit.button(this, "Test coding providers") {
+        coding.addView(PluginUi.button(this, "Test coding providers") {
             if (busy) return@button
             busy = true
             keyStatus.text = "Testing configured coding providers…"
@@ -98,7 +145,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         })
-        coding.addView(UiKit.button(this, "Clear coding keys") {
+        coding.addView(PluginUi.button(this, "Clear coding keys") {
             androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Clear both coding API keys?")
                 .setPositiveButton("Clear") { _, _ ->
                     keyStatus.text = CodingEngine.clear(this@PluginBuilderActivity)
@@ -106,27 +153,34 @@ class PluginBuilderActivity : AppCompatActivity() {
                 }.setNegativeButton("Cancel", null).show()
         })
         coding.addView(keyStatus)
-        col.addView(coding)
-        if (revisionId == null && pluginRequest.isBlank()) addNativeCandidateCard(col, savedInstanceState == null)
-        val card = UiKit.card(this)
+        if (upgrade) {
+            addNativeCandidateCard(col, savedInstanceState == null, coding)
+            return
+        }
+        val card = PluginUi.column(this)
+        val extras = PluginUi.column(this)
+
         val name = UiKit.input(this, "Plugin name", existing?.optString("name").orEmpty())
         val desc = UiKit.input(this, if (revisionId == null) "Describe the plugin" else "Describe the bug or improvement", pluginRequest).apply { setSingleLine(false); minLines = 4 }
         card.addView(name); card.addView(desc)
+        card.addView(voiceButton(desc))
         if (revisionId == null) {
-            val row = LinearLayout(this)
-            card.addView(row)
-            for (c in listOf("apps", "games", "skills")) row.addView(UiKit.chip(this, c, c == category) {
-                category = c
-                status.text = "Selected: $c"
-            })
-            val second = LinearLayout(this)
-            card.addView(second)
-            for (c in listOf("coding", "tools")) second.addView(UiKit.chip(this, c, c == category) {
-                category = c
-                status.text = "Selected: $c"
-            })
+            val types = listOf("apps", "skills", "coding", "tools", "games")
+            val picker = UiKit.label(this, "Type · " + category + "  ▾", 14f).apply {
+                minHeight = UiKit.dp(context, 48)
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            picker.setOnClickListener {
+                androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Plugin type")
+                    .setItems(types.toTypedArray()) { _, i ->
+                        category = types[i]
+                        picker.text = "Type · " + category + "  ▾"
+                    }.show()
+            }
+            card.addView(picker)
         }
-        card.addView(UiKit.button(this, "Plan with AI") {
+
+        extras.addView(PluginUi.button(this, "Plan with AI") {
             if (busy || desc.text.isBlank()) return@button
             busy = true
             status.text = "Planning…"
@@ -139,7 +193,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 } finally { busy = false }
             }
         })
-        card.addView(UiKit.button(this, "Discover useful tools") {
+        extras.addView(PluginUi.button(this, "Discover useful tools") {
             if (busy || desc.text.isBlank()) return@button
             val request = desc.text.toString().trim().take(6000)
             busy = true
@@ -155,20 +209,22 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         })
-        card.addView(UiKit.button(this, "Generate & review") { build(name.text.toString().trim(), desc.text.toString().trim()) })
+        card.addView(PluginUi.button(this, if (revisionId == null) "Create with AI" else "Review changes", true) {
+            build(name.text.toString().trim(), desc.text.toString().trim())
+        })
         if (previous?.let { JvaPlugins.validateExistingToolPackage(it) == null &&
                 JSONObject(it).optString("html").isNotBlank() } == true) {
-            card.addView(UiKit.label(this, "Hybrid plugin: use Generate & review for tool definitions, or edit the offline HTML separately. The selected source is sent to your configured coding provider; do not include secrets.", 12f, muted = true))
-            card.addView(UiKit.button(this, "Improve / repair offline HTML") {
+            extras.addView(UiKit.label(this, "Hybrid plugin: use the main action for tool definitions, or edit the offline HTML separately. The selected source is sent to your configured coding provider; do not include secrets.", 12f, muted = true))
+            extras.addView(PluginUi.button(this, "Improve / repair offline HTML") {
                 if (!busy) buildHybridHtmlDraft(desc.text.toString().trim())
             })
         }
-        card.addView(UiKit.button(this, "Export generated tool plugin") {
+        extras.addView(PluginUi.button(this, "Export generated tool plugin") {
             val file = generatedToolDraft
             if (file == null || !file.isFile) status.text = "Generate a tool plugin first."
             else exportToolDraft.launch(file.name)
         })
-        card.addView(UiKit.button(this, "Review saved tool plugin") {
+        extras.addView(PluginUi.button(this, "Review saved tool plugin") {
             if (busy) return@button
             val file = generatedToolDraft
             if (file == null || !file.isFile) {
@@ -187,10 +243,10 @@ class PluginBuilderActivity : AppCompatActivity() {
                 }
             }
         })
-        card.addView(UiKit.button(this, "Save as instructions only") {
+        extras.addView(PluginUi.button(this, "Save as instructions only") {
             if (busy || name.text.isBlank() || desc.text.isBlank()) return@button
             if (revisionId != null && previous?.let { JSONObject(it).optString("html").isNotBlank() || JSONObject(it).has("tools") } == true) {
-                status.text = "Use Generate & review to preserve the existing app."
+                status.text = "Use the main action to preserve the existing app."
                 return@button
             }
             val id = revisionId ?: name.text.toString().lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(36).let { if (it.length < 2) "my_plugin" else it }
@@ -199,23 +255,31 @@ class PluginBuilderActivity : AppCompatActivity() {
                 .put("instructions", desc.text.toString().trim())
             review(o.toString())
         })
+        card.addView(progress)
         card.addView(status)
+        val settings = PluginUi.fold(card, "Advanced")
+        PluginUi.fold(settings, "Tools & drafts", extras)
+        PluginUi.fold(settings, "AI providers", coding)
         col.addView(card)
         if (savedInstanceState == null && pluginRequest.isNotBlank() && revisionId == null) {
             card.post {
                 if (isFinishing || isDestroyed) return@post
                 val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
                 if (keyguard?.isDeviceLocked == true) status.text = "Unlock to generate the requested plugin."
-                else if (!CodingEngine.hasConfigured(this)) status.text = "Save a coding API key, then Generate & review."
+                else if (!CodingEngine.hasConfigured(this)) status.text = "Set up Advanced → AI providers first."
                 else build(name.text.toString().trim(), pluginRequest)
             }
         }
     }
 
-    private fun addNativeCandidateCard(col: LinearLayout, allowAutoStart: Boolean) {
-        val card = UiKit.card(this)
-        card.addView(UiKit.label(this, "Source Read / Self-Upgrade / Self-Repair / Add Feature", 16f, bold = true))
-        card.addView(UiKit.label(this, "Voice-first native development (up to 64 supported files across reviewed batches; 1 MiB combined candidate). Independent Kotlin batches may use two configured coding providers concurrently; uncertain dependencies and repair batches stay serial. Save a repository-scoped GitHub token once to prepare voice requests automatically and test approved candidates. Only opted-in decorative palette updates can publish automatically; other changes require confirmation. Public selected source and your request go to the configured coding provider; never include secrets.", 12f, muted = true))
+    private fun addNativeCandidateCard(col: LinearLayout, allowAutoStart: Boolean, coding: LinearLayout) {
+        val card = PluginUi.column(this)
+        val github = PluginUi.column(this)
+        val sources = PluginUi.column(this)
+        val queue = PluginUi.column(this)
+        val testing = PluginUi.column(this)
+        val reports = PluginUi.column(this)
+
         val tokenStatus = UiKit.label(this, "", 12f, muted = true)
         fun updateTokenStatus() {
             tokenStatus.text = if (NativeCandidate.savedAutomationToken(this) != null)
@@ -225,8 +289,8 @@ class PluginBuilderActivity : AppCompatActivity() {
         updateTokenStatus()
         val savedKeyInput = UiKit.input(this, "Fine-grained GitHub token (repository only)", secret = true)
         savedKeyInput.isSaveEnabled = false
-        card.addView(savedKeyInput)
-        card.addView(UiKit.button(this, "Save GitHub key & enable voice workflow") {
+        github.addView(savedKeyInput)
+        github.addView(PluginUi.button(this, "Save GitHub key & enable voice workflow") {
             if (busy) return@button
             val value = savedKeyInput.text.toString().trim()
             savedKeyInput.text.clear()
@@ -243,19 +307,19 @@ class PluginBuilderActivity : AppCompatActivity() {
                     if (err != null) tokenStatus.text = err
                 }.setNegativeButton("Cancel", null).show()
         })
-        card.addView(UiKit.button(this, "Clear saved GitHub key / disable automation") {
+        github.addView(PluginUi.button(this, "Clear saved GitHub key / disable automation") {
             if (busy) return@button
             val err = NativeCandidate.clearAutomationToken(this)
             updateTokenStatus()
             if (err != null) tokenStatus.text = err
         })
-        card.addView(tokenStatus)
+        github.addView(tokenStatus)
         val autoTests = android.widget.CheckBox(this).apply {
             text = "Automatically test twice-reviewed candidates and retry repairs (up to 2)"
             isChecked = NativeCandidate.automaticTestsEnabled(this@PluginBuilderActivity)
             setTextColor(UiKit.primary(this@PluginBuilderActivity))
         }
-        card.addView(autoTests)
+        github.addView(autoTests)
         autoTests.setOnCheckedChangeListener { _, enabled ->
             if (busy || !NativeCandidate.setAutomaticTests(this, enabled)) {
                 autoTests.setOnCheckedChangeListener(null)
@@ -267,13 +331,13 @@ class PluginBuilderActivity : AppCompatActivity() {
                     else "Automatic candidate testing disabled."
             }
         }
-        card.addView(UiKit.label(this, "Automatic testing sends bounded, twice-reviewed patches to GitHub read-only CI. Rejected reviews are corrected up to twice per candidate; failed CI can be repaired twice.", 12f, muted = true))
+        github.addView(UiKit.label(this, "Automatic testing sends bounded, twice-reviewed patches to GitHub read-only CI. Rejected reviews are corrected up to twice per candidate; failed CI can be repaired twice.", 12f, muted = true))
         val autoPalette = android.widget.CheckBox(this).apply {
             text = "Auto-release verified decorative accent color changes"
             isChecked = NativeCandidate.automaticPaletteReleaseEnabled(this@PluginBuilderActivity)
             setTextColor(UiKit.primary(this@PluginBuilderActivity))
         }
-        card.addView(autoPalette)
+        github.addView(autoPalette)
         autoPalette.setOnCheckedChangeListener { _, enabled ->
             if (busy || !NativeCandidate.setAutomaticPaletteRelease(this, enabled)) {
                 autoPalette.setOnCheckedChangeListener(null)
@@ -284,7 +348,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 tokenStatus.text = if (enabled) "Verified accent color-only releases enabled." else "Automatic palette releases disabled."
             }
         }
-        card.addView(UiKit.label(this, "Optional: after two reviews and verified Green CI, release only existing decorative accent color literal changes without a second prompt. Kotlin, layouts, status colors, permissions and security changes require owner review. Android installation still requires confirmation.", 12f, muted = true))
+        github.addView(UiKit.label(this, "Optional: after two reviews and verified Green CI, release only existing decorative accent color literal changes without a second prompt. Kotlin, layouts, status colors, permissions and security changes require owner review. Android installation still requires confirmation.", 12f, muted = true))
         val voiceOperation = intent.getStringExtra(EXTRA_VOICE_OPERATION).orEmpty().takeIf { it in NativeCandidate.voiceOperations }
         val voicePath = NativeCandidate.voicePath(intent.getStringExtra(EXTRA_VOICE_PATH).orEmpty(), voiceOperation == "read_source")
         val voiceFeatureIds = intent.getStringExtra(EXTRA_FEATURE_IDS)
@@ -302,8 +366,8 @@ class PluginBuilderActivity : AppCompatActivity() {
             (if (NativeCandidate.isEditable(path)) "[Edit] " else if (path.startsWith("repo/")) "[Read only] " else "[Reference only] ") + path.removePrefix("repo/")
         }.ifBlank { "No files selected" } }
         showTargets()
-        card.addView(targetLabel)
-        card.addView(UiKit.button(this, "Choose source files (1–64)") {
+        sources.addView(targetLabel)
+        sources.addView(PluginUi.button(this, "Choose source files (1–64)") {
             if (busy) return@button
             val options = (NativeCandidate.readPaths + chosen).distinct().toTypedArray()
             val labels = options.map { path -> (if (NativeCandidate.isEditable(path)) "[Edit] " else "[Reference only] ") + path }.toTypedArray()
@@ -317,7 +381,28 @@ class PluginBuilderActivity : AppCompatActivity() {
                 }.setNegativeButton("Cancel", null).show()
         })
         val task = UiKit.input(this, "Upgrade, repair or feature request", voiceRequest).apply { setSingleLine(false); minLines = 3 }
+        val modes = arrayOf("Add feature", "Fix problem", "Upgrade system")
+        val mode = UiKit.label(this, "Upgrade system  ▾", 16f, bold = true).apply {
+            minHeight = UiKit.dp(context, 48)
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        var prefix = ""
+        mode.setOnClickListener {
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Choose task")
+                .setItems(modes) { _, index ->
+                    mode.text = modes[index] + "  ▾"
+                    prefix = modes[index] + ": "
+                    task.hint = when (index) {
+                        0 -> "What should JARVIS do?"
+                        1 -> "What went wrong?"
+                        else -> "What would you like to improve?"
+                    }
+                }.show()
+        }
+        card.addView(mode)
         card.addView(task)
+        card.addView(voiceButton(task))
+        card.addView(UiKit.label(this, "Selected source goes to your coding provider. Exclude secrets.", 12f, muted = true))
         fun showBatchPlan(batches: List<List<String>>) {
             if (batches.isEmpty()) {
                 android.widget.Toast.makeText(this, "No supported match; inspect public source or choose files manually", android.widget.Toast.LENGTH_SHORT).show()
@@ -331,13 +416,13 @@ class PluginBuilderActivity : AppCompatActivity() {
             chosen.clear(); chosen.addAll(all); showTargets()
             android.widget.Toast.makeText(this, "All " + all.size + " files selected for one combined test", android.widget.Toast.LENGTH_LONG).show()
         }
-        card.addView(UiKit.button(this, "Plan all matching source batches") {
+        sources.addView(PluginUi.button(this, "Plan all matching source batches") {
             if (busy) return@button
             showBatchPlan(NativeCandidate.planBatches(NativeCandidate.suggestAllPaths(task.text.toString())))
         })
         val newFile = UiKit.input(this, "New FeatureName.kt in pro, util, data/model, ui/widget; test/pro or test/util")
-        card.addView(newFile)
-        card.addView(UiKit.button(this, "Include new feature or test file") {
+        sources.addView(newFile)
+        sources.addView(PluginUi.button(this, "Include new feature or test file") {
             if (busy) return@button
             val path = newFile.text.toString().trim()
             if (NativeCandidate.canCreateFeatureFile(path) && chosen.size < NativeCandidate.MAX_TOTAL_FILES) {
@@ -345,7 +430,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             } else android.widget.Toast.makeText(this, "Use a supported new feature/test path and at most 64 files", android.widget.Toast.LENGTH_SHORT).show()
         })
         if (voiceOperation != null) {
-            val hint = if (voicePath == null) "Voice request received. Saved GitHub key enables automatic candidate preparation for supported targets; otherwise use Generate native candidate."
+            val hint = if (voicePath == null) "Voice request received. Saved GitHub key enables automatic candidate preparation for supported targets; otherwise use Prepare changes."
                 else "Voice request received. Review files before sending source to the coding provider; GitHub changes require authorization."
             card.addView(UiKit.label(this, hint, 12f, muted = true))
         }
@@ -354,18 +439,18 @@ class PluginBuilderActivity : AppCompatActivity() {
         var candidateRequest = ""
         var repairAttempts = 0
         val history = ArrayDeque<String>()
-        val historyLabel = UiKit.label(this, "No activity this session.", 12f, muted = true)
+        val historyLabel = PluginUi.feedback(this)
         fun record(event: String) {
             history.addFirst(event.take(240))
             while (history.size > 10) history.removeLast()
             historyLabel.text = history.joinToString("\n")
         }
         val errors = UiKit.input(this, "Reviewed compiler errors (no secrets)").apply { setSingleLine(false); minLines = 3 }
-        val result = UiKit.label(this, "No candidate generated.", 12f, muted = true)
+        val result = PluginUi.feedback(this)
         var monitorJob: Job? = null
         var verifiedApk: java.io.File? = null
         var timing: NativeCandidate.DevelopmentTiming? = null
-        val timingLabel = UiKit.label(this, "No measured upgrade session yet.", 12f, muted = true)
+        val timingLabel = PluginUi.feedback(this)
         fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
         fun recordTiming(stage: String, began: Long) {
             timing?.record(stage, (nowMs() - began).coerceAtLeast(0L))
@@ -487,7 +572,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                         if (!autoRepair || repairAttempts >= 2 || !NativeCandidate.automaticTestsEnabled(this@PluginBuilderActivity) ||
                             NativeCandidate.savedAutomationToken(this@PluginBuilderActivity) != token ||
                             !diagnostic.contains("Failed step: Test and compile candidate without signing credentials")) {
-                            result.text = "Test failed. Review diagnostics in advanced controls. No code applied."
+                            result.text = "Test failed. Open Test & release → Diagnostics & repair. No code applied."
                             break
                         }
                         repairAttempts++
@@ -549,10 +634,10 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         }
-        card.addView(UiKit.button(this, "Read current source") { readCurrentSource() })
+        sources.addView(PluginUi.button(this, "Read current source") { readCurrentSource() })
         val publicPath = UiKit.input(this, "Exact repository source path (e.g. Part 17/app/src/main/AndroidManifest.xml)")
-        card.addView(publicPath)
-        card.addView(UiKit.button(this, "Discover public repository source paths") {
+        sources.addView(publicPath)
+        sources.addView(PluginUi.button(this, "Discover public repository source paths") {
             if (busy) return@button
             val query = publicPath.text.toString().trim()
             busy = true
@@ -572,7 +657,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         })
-        card.addView(UiKit.button(this, "Include supported repository file for editing") {
+        sources.addView(PluginUi.button(this, "Include supported repository file for editing") {
             if (busy) return@button
             val full = NativeCandidate.publicSourcePath(publicPath.text.toString())
             val target = full?.let { NativeCandidate.voicePath("repo/" + it) }
@@ -585,7 +670,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             showTargets()
             result.text = "Editable candidate target selected: " + target + ". No source changed."
         })
-        card.addView(UiKit.button(this, "Include exact public file as review reference") {
+        sources.addView(PluginUi.button(this, "Include exact public file as review reference") {
             if (busy) return@button
             val path = NativeCandidate.publicSourcePath(publicPath.text.toString())
             if (path == null || chosen.size >= NativeCandidate.MAX_TOTAL_FILES) {
@@ -596,7 +681,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             showTargets()
             result.text = "Read-only reference selected; the coding provider receives a bounded excerpt during review generation."
         })
-        card.addView(UiKit.button(this, "Read public repository file") {
+        sources.addView(PluginUi.button(this, "Read public repository file") {
             if (busy) return@button
             val path = NativeCandidate.publicSourcePath(publicPath.text.toString())
             if (path == null) {
@@ -639,7 +724,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             val automaticPlan = queued == null && (selectedTargets.isEmpty() ||
                 (voiceOperation != null && voiceOperation != "read_source" && voicePath == null &&
                     voiceFeatureIds == null && selectedTargets == NativeCandidate.editableSelection(voiceBatches.flatten())))
-            val request = queued?.request ?: task.text.toString().trim()
+            val request = queued?.request ?: (prefix + task.text.toString().trim())
             candidate = null
             timing = NativeCandidate.DevelopmentTiming(nowMs())
             timingLabel.text = "Measuring current upgrade session…"
@@ -695,13 +780,18 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         }
-        card.addView(UiKit.button(this, "Generate native candidate") { generateCandidate() })
-        card.addView(UiKit.label(this, "Encrypted development queue (up to 8 requests). Choose files and queue a request; Run next prepares the oldest task against current main. A task is removed after preparation, before owner review. No automatic background execution.", 12f, muted = true))
-        card.addView(queueLabel)
-        card.addView(UiKit.button(this, "Queue selected request") {
+        card.addView(PluginUi.button(this, "Prepare changes", true) {
+            if (task.text.isBlank()) task.error = "Describe the change"
+            else {
+                generateCandidate()
+            }
+        })
+        queue.addView(UiKit.label(this, "Encrypted development queue (up to 8 requests). Choose files and queue a request; Run next prepares the oldest task against current main. A task is removed after preparation, before owner review. No automatic background execution.", 12f, muted = true))
+        queue.addView(queueLabel)
+        queue.addView(PluginUi.button(this, "Queue selected request") {
             if (busy) return@button
             busy = true
-            val request = task.text.toString()
+            val request = if (task.text.isBlank()) "" else prefix + task.text.toString()
             val targets = NativeCandidate.editableSelection(chosen.toList())
             val refs = NativeCandidate.referenceSelection(chosen.toList())
             lifecycleScope.launch {
@@ -715,7 +805,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         })
-        card.addView(UiKit.button(this, "Refresh saved tasks") {
+        queue.addView(PluginUi.button(this, "Refresh saved tasks") {
             if (busy) return@button
             busy = true
             lifecycleScope.launch {
@@ -725,7 +815,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         })
-        card.addView(UiKit.button(this, "Run next queued task") {
+        queue.addView(PluginUi.button(this, "Run next queued task") {
             if (busy) return@button
             busy = true
             lifecycleScope.launch {
@@ -737,7 +827,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 else result.text = "No available queued task."
             }
         })
-        card.addView(UiKit.button(this, "Remove oldest queued task") {
+        queue.addView(PluginUi.button(this, "Remove oldest queued task") {
             if (busy) return@button
             busy = true
             lifecycleScope.launch {
@@ -753,8 +843,8 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         })
-        card.addView(UiKit.label(this, "Interrupted multi-batch preparation: repeat the same request and file selection at the same repository revision to resume encrypted partial edits. Both AI reviews run again; no approval or release is restored.", 12f, muted = true))
-        card.addView(UiKit.button(this, "Clear saved preparation checkpoint") {
+        queue.addView(UiKit.label(this, "Interrupted multi-batch preparation: repeat the same request and file selection at the same repository revision to resume encrypted partial edits. Both AI reviews run again; no approval or release is restored.", 12f, muted = true))
+        queue.addView(PluginUi.button(this, "Clear saved preparation checkpoint") {
             if (busy) return@button
             busy = true
             lifecycleScope.launch {
@@ -764,18 +854,15 @@ class PluginBuilderActivity : AppCompatActivity() {
                 } finally { busy = false }
             }
         })
-        val advanced = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = android.view.View.GONE }
-        card.addView(UiKit.button(this, "Show / hide advanced test controls") {
-            advanced.visibility = if (advanced.visibility == android.view.View.VISIBLE) android.view.View.GONE else android.view.View.VISIBLE
-        })
-        card.addView(advanced)
-        advanced.addView(UiKit.button(this, "Copy approved candidate JSON") {
+        val advanced = PluginUi.column(this)
+
+        advanced.addView(PluginUi.button(this, "Copy approved candidate JSON") {
             val draft = candidate ?: run { result.text = "Generate and approve a candidate first."; return@button }
             val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("JARVIS source candidate", draft.json))
             result.text = "Copied. Open Candidate checks and paste into the candidate input."
         })
-        card.addView(UiKit.button(this, "Submit candidate test (GitHub)") {
+        testing.addView(PluginUi.button(this, "Submit candidate test (GitHub)") {
             if (busy) return@button
             val draft = candidate ?: run { result.text = "Approve a candidate first."; return@button }
             val saved = NativeCandidate.savedAutomationToken(this)
@@ -791,13 +878,13 @@ class PluginBuilderActivity : AppCompatActivity() {
                     runApprovedTest(draft, value)
                 }.setNegativeButton("Cancel", null).show()
         })
-        card.addView(UiKit.button(this, "Stop monitoring (GitHub runs continue)") {
+        testing.addView(PluginUi.button(this, "Stop monitoring (GitHub runs continue)") {
             monitorJob?.let {
                 it.cancel()
                 result.text = "Monitoring stopped. Check candidate status later."
             }
         })
-        card.addView(UiKit.button(this, "Check candidate status") {
+        testing.addView(PluginUi.button(this, "Check candidate status") {
             if (busy) return@button
             val draft = candidate ?: run { result.text = "No approved candidate."; return@button }
             busy = true
@@ -808,7 +895,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         })
-        advanced.addView(UiKit.button(this, "Read failed build diagnostics") {
+        advanced.addView(PluginUi.button(this, "Read build errors") {
             if (busy) return@button
             val draft = candidate ?: run { result.text = "No approved candidate."; return@button }
             busy = true
@@ -822,11 +909,11 @@ class PluginBuilderActivity : AppCompatActivity() {
             }
         })
         advanced.addView(errors)
-        advanced.addView(UiKit.button(this, "Repair failed candidate") {
+        advanced.addView(PluginUi.button(this, "Repair failed candidate") {
             if (busy) return@button
             val draft = candidate ?: run { result.text = "No approved candidate."; return@button }
             val diagnostics = errors.text.toString().trim()
-            val request = task.text.toString().trim()
+            val request = candidateRequest.ifBlank { task.text.toString().trim() }
             if (diagnostics.isBlank() || request.isBlank()) { result.text = "Provide the original request and reviewed compiler errors."; return@button }
             if (repairAttempts >= 3) { result.text = "Three repair attempts used; start a new reviewed task."; return@button }
             repairAttempts++
@@ -847,7 +934,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 finally { busy = false }
             }
         })
-        card.addView(UiKit.button(this, "Promote Green candidate to main") {
+        testing.addView(PluginUi.button(this, "Promote Green candidate to main") {
             if (busy) return@button
             val draft = candidate ?: run { result.text = "Approve and test a candidate first."; return@button }
             val saved = NativeCandidate.savedAutomationToken(this)
@@ -884,22 +971,28 @@ class PluginBuilderActivity : AppCompatActivity() {
                     }
                 }.setNegativeButton("Cancel", null).show()
         })
-        card.addView(UiKit.button(this, "Install verified APK") {
+        testing.addView(PluginUi.button(this, "Install verified APK") {
             if (!busy) openVerifiedUpdate()
         })
-        card.addView(UiKit.button(this, "Open candidate checks") {
+        testing.addView(PluginUi.button(this, "Open candidate checks") {
             try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                 android.net.Uri.parse(NativeCandidate.CHECKS_URL))) }
             catch (_: Exception) { result.text = "Open GitHub Actions in your browser." }
         })
+        card.addView(progress)
         card.addView(result)
-        card.addView(UiKit.label(this, "Session history (no tokens)", 13f, bold = true))
-        card.addView(historyLabel)
-        card.addView(UiKit.label(this, "Upgrade performance · current session", 13f, bold = true))
-        card.addView(timingLabel)
-        card.addView(UiKit.label(this, "Wall time includes owner approval and GitHub waiting; cached or existing CI runs measure only the time observed in this session. Target is evaluated only after verified APK download. Report resets when a new request or screen session starts.", 12f, muted = true))
-        card.addView(UiKit.label(this, "For dependency, manifest, protected-core or rollback changes, review with the maintainer and publish a new higher-version signed build. No silent downgrade.", 12f, muted = true))
+        PluginUi.fold(card, "Test & release", testing)
+        PluginUi.fold(testing, "Diagnostics & repair", advanced)
+        val settings = PluginUi.fold(card, "Advanced")
+        PluginUi.fold(settings, "Source files", sources)
+        PluginUi.fold(settings, "AI providers", coding)
+        PluginUi.fold(settings, "GitHub & automation", github)
+        PluginUi.fold(settings, "Saved tasks", queue)
+        reports.addView(historyLabel)
+        reports.addView(timingLabel)
+        PluginUi.fold(settings, "Session history", reports)
         col.addView(card)
+
         // Consume a voice launch once; never rerun a provider request on rotation.
         if (allowAutoStart && voiceOperation != null && voiceRequest.isNotBlank()) {
             card.post {
@@ -913,7 +1006,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                     if (voicePath != null) readCurrentSource()
                 } else if (NativeCandidate.savedAutomationToken(this) != null) {
                     if (!CodingEngine.hasConfigured(this)) {
-                        result.text = "Save a Kilo or NVIDIA coding key, then generate the candidate."
+                        result.text = "Set up Advanced → AI providers first."
                     } else {
                         generateCandidate()
                     }

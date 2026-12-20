@@ -417,8 +417,8 @@ class PluginStoreActivity : AppCompatActivity() {
         })
         val summary = if (p.id in missing) "Repair tools" else if (newer(p)) "Version " + p.version
             else p.description.ifBlank { p.category }
-        copy.addView(label(summary, 13, muted).apply {
-            maxLines = 2
+        if (!toggle || p.id in missing) copy.addView(label(summary, 13, muted).apply {
+            maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
         line.addView(copy, flex())
