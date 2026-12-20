@@ -138,14 +138,13 @@ object GeminiRest {
             Reply(null, "FAILED", notes.joinToString("; ").take(600), null)
         }
 
-    internal fun retryDelayMs(code: Int, header: String?, body: String): Long {
+    internal fun retryDelayMs(code: Int, header: String?, body: String, nowMs: Long = System.currentTimeMillis()): Long {
         val minimum = when (code) {
             429 -> 60_000L
             502, 503, 504 -> 30_000L
             else -> return 0L
         }
-        val seconds = header?.trim()?.toLongOrNull()?.coerceIn(0L, 86_400L) ?: 0L
-        var delay = maxOf(minimum, seconds * 1000L)
+        var delay = maxOf(minimum, RetryAfterDelay.millis(header, nowMs))
         val details = runCatching { JSONObject(body).optJSONObject("error")?.optJSONArray("details") }.getOrNull()
             ?: return delay
         for (i in 0 until details.length()) {

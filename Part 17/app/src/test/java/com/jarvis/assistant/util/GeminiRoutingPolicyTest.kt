@@ -65,4 +65,20 @@ class GeminiRoutingPolicyTest {
         assertEquals(30000L, GeminiRest.retryDelayMs(504, null, ""))
         assertEquals(0L, GeminiRest.retryDelayMs(401, "90", body))
     }
+
+    @Test fun cooldownHonorsHttpDateAsWellAsNumericRetryAfter() {
+        val now = java.time.Instant.parse("2026-12-20T04:00:00Z").toEpochMilli()
+        val future = "Sun, 20 Dec 2026 04:03:00 GMT"
+        val past = "Sun, 20 Dec 2026 03:59:00 GMT"
+        val excessive = "Tue, 22 Dec 2026 04:00:00 GMT"
+        assertEquals(180000L, GeminiRest.retryDelayMs(429, future, "", now))
+        assertEquals(180000L, GeminiRest.retryDelayMs(503, future, "", now))
+        assertEquals(60000L, GeminiRest.retryDelayMs(429, past, "", now))
+        assertEquals(30000L, GeminiRest.retryDelayMs(502, "not a date", "", now))
+        assertEquals(86400000L, GeminiRest.retryDelayMs(503, excessive, "", now))
+        assertEquals(86400000L, GeminiRest.retryDelayMs(429, "99999999999999999999999999999", "", now))
+        assertEquals(0L, GeminiRest.retryDelayMs(401, future, "", now))
+        val body = """{"error":{"details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"240s"}]}}"""
+        assertEquals(240000L, GeminiRest.retryDelayMs(429, future, body, now))
+    }
 }
