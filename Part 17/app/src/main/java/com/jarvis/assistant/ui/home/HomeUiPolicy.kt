@@ -6,13 +6,16 @@ internal class HomeUiPolicy {
         private set
     private var lastFrame: Long? = null
     private var weatherAt: Long? = null
-    private var powerSaving = false
+    var isPowerSaving = false
+        private set
 
     private var powerSampledAt: Long? = null
 
-    fun powerSaving(enabled: Boolean, sampledAt: Long? = null) {
-        powerSaving = enabled
+    fun powerSaving(enabled: Boolean, sampledAt: Long? = null): Boolean {
+        val changed = isPowerSaving != enabled
+        isPowerSaving = enabled
         powerSampledAt = sampledAt
+        return changed
     }
 
     fun shouldRefreshPowerSaving(now: Long): Boolean =
@@ -26,7 +29,7 @@ internal class HomeUiPolicy {
     fun acceptFrame(now: Long): Boolean {
         if (!visible) return false
         val previous = lastFrame
-        val interval = if (powerSaving) 66L else 33L
+        val interval = if (isPowerSaving) 66L else 33L
         if (previous != null && now - previous < interval) return false
         lastFrame = now
         return true

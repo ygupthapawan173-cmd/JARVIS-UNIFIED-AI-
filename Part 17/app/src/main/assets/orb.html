@@ -365,7 +365,7 @@ function handleResize(){
   shadowEl.style.top=Math.round(h/2+pxPerUnit*1.2)+"px";
 }
 let last=performance.now();
-let frameId=null, active=true;
+let frameId=null, active=true, powerSaving=false;
 function syncFrames(){
   if(!active || document.hidden){
     if(frameId!==null) cancelAnimationFrame(frameId);
@@ -379,12 +379,17 @@ function setActive(value){
   active=!!value;
   syncFrames();
 }
+function setPowerSaving(value){
+  powerSaving=!!value;
+}
 document.addEventListener("visibilitychange",syncFrames);
 function animate(now){
   frameId=null;
   if(!active || document.hidden) return;
   frameId=requestAnimationFrame(animate);
-  const dt=Math.min((now-last)/1000,.05);last=now;
+  // In power saver, preserve animation time while avoiding extra GPU renders.
+  if(powerSaving && now-last < 33) return;
+  const dt=Math.min(Math.max((now-last)/1000,0),.05);last=now;
   updateOrb(dt);updateParticles(dt);renderer.render(scene,camera);
 }
 
@@ -400,6 +405,7 @@ if(window.ResizeObserver) new ResizeObserver(handleResize).observe(stage);
 
 window.JarvisOrb={
   setActive:setActive,
+  setPowerSaving:setPowerSaving,
   setState:setOrbState,
   setTheme:n=>applyTheme(n),
   setBackground:hex=>{

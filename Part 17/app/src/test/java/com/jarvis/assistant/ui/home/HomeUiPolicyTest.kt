@@ -74,4 +74,15 @@ class HomeUiPolicyTest {
         policy.visibility(false, false)
         assertFalse(policy.shouldFetchWeather(400000, false, true))
     }
+
+    @Test fun powerSavingChangesAreReportedOnceForOrbRendering() {
+        val policy = HomeUiPolicy()
+        assertFalse(policy.isPowerSaving)
+        assertFalse(policy.powerSaving(false, 0))
+        assertTrue(policy.powerSaving(true, 2000))
+        assertTrue(policy.isPowerSaving)
+        assertFalse(policy.powerSaving(true, 4000))
+        assertTrue(policy.powerSaving(false, 6000))
+        assertFalse(policy.isPowerSaving)
+    }
 }

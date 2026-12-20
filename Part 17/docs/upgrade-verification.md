@@ -10,8 +10,8 @@ This tracks the eight 9.0 work areas, not a claim of completion of every propose
 | Commands | Existing command parser and previous Telugu fixes; 8.0.117 rejects ambiguous pending confirmations, both CI workflows and signed release verified | Android 16 physical command execution and voice typing checks; retain permissions and lock-screen safeguards |
 | AI and context | Configured eligible Gemini routing, bounded rolling memory; 8.0.115 fixes cancellation and explicit favorite deletion; 8.0.118 handles HTTP-date retry hints, CI and signed release verified | Live provider quotas and Telugu voice quality; previous chat history is separate from saved preferences |
 | Search | Source-backed research, query deduplication, retrieval time and fallback; 8.0.119 preserves complete source lists for accepted notes, CI and signed release verified | Live news and public market facts with quote/publication time; no order execution |
-| Plugins | Store registration health and effective toggle status; 8.0.120 candidate validates UTF-8 imports without silent replacement | Candidate CI and signed release; per-plugin compatibility and runtime verification within existing permissions |
-| UI | Visible-only audio bridge, power-saver cadence and refresh | Physical animation/power measurements |
+| Plugins | Store registration health and effective toggle status; 8.0.120 validates UTF-8 imports without silent replacement, CI and signed release verified | Per-plugin compatibility and runtime verification within existing permissions |
+| UI | Visible-only audio bridge, power-saver cadence and refresh; 8.0.121 candidate throttles actual orb render work in power saver | Candidate CI and signed release; physical animation/power measurements |
 | Performance/update | Signed update manifests and recovery policies | Device RAM, CPU, battery, startup measurements; verify each new release's signature |
 | Developer assistance | Reviewed source analysis, suggestions and regression tests | Verify bounded read-only diagnostics and review workflow; no arbitrary execution or automatic deployment of generated code |
 
@@ -50,6 +50,14 @@ Commit 019e190f3c6ce4a0ac58444c1bc1b6347968a145: build 50580576058 and emulator 
 ## Batch 5 audit (8.0.120 candidate)
 
 The bounded plugin import path formerly decoded malformed UTF-8 with replacement characters, which could silently change imported metadata or Telugu text. Reject malformed or unmappable input with a clear import error; keep the existing byte budget and valid text unchanged, including an explicitly encoded replacement character. Actual new Java helper passed 17/17 local source-launcher cases, including 10 formerly silent replacement cases; added Kotlin import integration tests. No plugin permissions, activation behavior, or arbitrary execution capability changed. Candidate CI/signing and per-plugin physical tests remain outstanding. Do not advance to Batch 6 before candidate CI and release verification.
+
+## Batch 5 CI follow-up (20 December 2026)
+
+Commit e9258abd8957457f920052c9b7119ddca270fae2: build 50586262684 and emulator smoke 50586262705 succeeded. Release v8.0.120 contains the signed APK and update manifest. Physical plugin compatibility still needs testing.
+
+## Batch 6 audit (8.0.121 candidate)
+
+The previous power-saver policy throttled native audio bridge messages but not the actual WebGL render loop. Propagate the sampled power mode on page load/resume and when it changes during existing audio updates, and skip extra GPU render/update work at a roughly 30 FPS cadence under power saver. Normal mode and hidden/paused cancellation are unchanged. Executed the actual production JavaScript loop with a deterministic Node frame-clock harness at 60/90/120 Hz; normal mode rendered every frame, saver rendered 30 per simulated second, and mode and visibility transitions passed. The test is stored at Part 17/tests/orb-frame-policy.test.cjs; added Kotlin policy regression checks. This models render scheduling, not measured GPU power or battery savings. Android CI/signing and physical animation/battery measurements remain outstanding. Do not advance to Batch 7 before CI and release verification.
 
 ## Release acceptance
 

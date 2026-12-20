@@ -250,7 +250,9 @@ class HomeFragment : Fragment() {
         val now = android.os.SystemClock.elapsedRealtime()
         if (uiPolicy.shouldRefreshPowerSaving(now)) {
             val power = context?.getSystemService(android.os.PowerManager::class.java)
-            uiPolicy.powerSaving(power?.isPowerSaveMode == true, now)
+            if (uiPolicy.powerSaving(power?.isPowerSaveMode == true, now)) {
+                setOrbPowerSaving()
+            }
         }
         if (!uiPolicy.acceptFrame(now)) return
         activity?.runOnUiThread {
@@ -286,9 +288,17 @@ class HomeFragment : Fragment() {
         }
     }
 
+    private fun setOrbPowerSaving() {
+        val orb = _binding?.orbWebView ?: return
+        if (isPageLoaded && uiPolicy.visible) {
+            orb.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setPowerSaving(${uiPolicy.isPowerSaving});", null)
+        }
+    }
+
     private fun setOrbRendering(active: Boolean) {
         val orb = _binding?.orbWebView ?: return
         if (isPageLoaded) {
+            if (active) setOrbPowerSaving()
             orb.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setActive($active);", null)
         }
     }
