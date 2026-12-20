@@ -78,7 +78,8 @@ class RecoveryActivity : Activity() {
                         runOnUiThread { status.text = "Recovery download · $percent%" }
                     }
                     status.text = "Signature verified. Confirm the update in Android to restore the previous code."
-                    if (hasWindowFocus()) SecureApkUpdater.openInstaller(this@RecoveryActivity,apk)
+                    if (!isFinishing && !isDestroyed && !isChangingConfigurations)
+                        SecureApkUpdater.openInstaller(this@RecoveryActivity,apk)
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { status.text = "Recovery could not be verified. Check your connection and retry." }
                 finally { retry.isEnabled = true; retry.text = "Restore previous release" }

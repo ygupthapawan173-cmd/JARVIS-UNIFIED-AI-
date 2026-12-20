@@ -53,7 +53,13 @@ class FeatureArithmeticProbeTest {
         val created = ask(CREATE)
         check(passes(created)) { "Initial generation failed." }
         progress("Testing an injected subtraction error and repairing it…")
-        val edit = verifiedEdit(created,ask(FIX))
+        val attempt = ask(FIX)
+        val fixed = if (passes(attempt)) attempt else {
+            progress("First repair failed. Retrying with the observed result…")
+            ask("Last implementation returned " + evaluate(attempt,7,2) +
+                " for 7 and 2. Expected 9. Compute the sum of two integers, including negative inputs. " + CREATE)
+        }
+        val edit = verifiedEdit(created,fixed)
         val base = withContext(Dispatchers.IO) { NativeCandidate.mainHead() }
         val draft = NativeCandidate.draftFromEdits(base,listOf(edit))
         check(NativeCandidate.savedAutomationToken(c) == token)
