@@ -13,5 +13,6 @@ object ActivityLog {
         p(c).edit().putString("l", JSONArray(l).toString()).apply()
     }
     fun lines(c: Context): List<String> = try { val a = JSONArray(p(c).getString("l", "[]")); (0 until a.length()).map { a.getString(it) } } catch (e: Exception) { emptyList() }
+    @Synchronized
     fun clear(c: Context) = p(c).edit().remove("l").apply()
 }

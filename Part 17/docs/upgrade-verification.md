@@ -74,3 +74,7 @@ The prompt-memory path loaded every stored memory before retaining only the late
 - Install over the prior signed APK on the owner's Android 16 phone.
 - Verify a long voice session, interruption, microphone recovery, consented device commands, plugin toggles and live Gemini behavior.
 - Record observed timings and failures instead of treating simulated JVM checks as physical device or live provider tests.
+
+## Batch 7 follow-up and Batch 8 candidate (20 December 2026)
+
+8.0.122 b49d2ed81ac797f7b95bf44cfb130d26cec334c3: build 50591245309 and smoke 50591245318 passed; signature continuity and release publication succeeded. Physical metrics remain open. 8.0.123 serializes activity history clear with add so an in-flight write cannot restore cleared entries. A Kotlin interleaving model reproduced stale history before synchronization and empty history after. Android runtime and CI verification pending.
