@@ -221,6 +221,9 @@ jobs:
           previous="$(python3 -c 'import sys,json; print("v"+json.load(open(sys.argv[1]))["versionName"])' "$RUNNER_TEMP/update-manifest.json")"
           [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           git -C .. fetch --depth=1 --no-tags origin "refs/tags/$previous"
+          if [[ "$previous" == v9.0.3 ]]; then
+            test "$(git rev-parse 'FETCH_HEAD^{commit}')" = aaa807fabcf407ff2af36abeb86037a09f4806d7
+          fi
           if [[ "$previous" == v9.0.2 ]]; then
             test "$(git rev-parse 'FETCH_HEAD^{commit}')" = 40abc77cb866ea73dc0f324b62b3324333eb92cb
           fi

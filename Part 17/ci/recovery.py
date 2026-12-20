@@ -33,9 +33,27 @@ if sys.argv[1] == "prepare":
     print("Recovery source", prior, "reserved code", code)
 elif sys.argv[1] == "verify":
     tools = Path(sys.argv[2])
-    cert = subprocess.check_output([tools/"apksigner","verify","--print-certs",apk],text=True)
-    fingerprints = {s.lower() for s in re.findall(r"(?m)^(?:Signer #\d+|V[1-4] Signer(?: #\d+)?):? certificate SHA-256 digest: ([a-fA-F0-9]{64})\s*$",cert)}
-    assert fingerprints == {manifest["signerSha256"]}, "Recovery signer mismatch"
+    subprocess.run([tools/"apksigner","verify","--print-certs",apk],check=True)
+    # Use the SDK's signing library so scheme labels in human-readable output never determine trust.
+    verifier = tmp / "VerifyRelease.java"
+    verifier.write_text("""
+import com.android.apksig.ApkVerifier;
+import java.io.File;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+class VerifyRelease {
+    public static void main(String[] args) throws Exception {
+        var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+        if (!result.isVerified() || result.getSignerCertificates().size() != 1)
+            throw new SecurityException("Expected one verified APK signer");
+        byte[] bytes = result.getSignerCertificates().get(0).getEncoded();
+        String pin = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        if (!pin.equals(args[1])) throw new SecurityException("APK signing certificate mismatch");
+    }
+}
+""")
+    for path in [apk,Path("JARVIS-UNIFIED-"+tag+"-signed.apk")]:
+        subprocess.run(["java","-cp",str(tools/"lib"/"apksigner.jar"),verifier,path,manifest["signerSha256"]],check=True)
     info = subprocess.check_output([tools/"aapt","dump","badging",apk],text=True)
     identity = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",info)
     assert identity.groups() == (manifest["packageId"],str(code),tag[1:])
