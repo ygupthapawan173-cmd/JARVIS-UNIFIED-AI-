@@ -31,14 +31,16 @@ object DeepResearch {
         val queries = ResearchInputPolicy.queries(q.text.takeIf { q.ok }, question)
         val notes = StringBuilder()
         val sources = LinkedHashMap<String, String>()
+        var omittedForBudget = false
         for (query in queries) {
             val r = WebSearchEngine.search(query, detailed = false)
             if (r.error != null || r.answer.isBlank() || r.sources.isEmpty()) continue
-            val ids = mutableListOf<Int>()
-            for (s in r.sources) {
-                if (s.uri !in sources && sources.size < 12) sources[s.uri] = s.title.ifBlank { s.uri }
-                val i = sources.keys.indexOf(s.uri)
-                if (i >= 0 && i + 1 !in ids) ids.add(i + 1)
+            val noteSources = LinkedHashMap<String, String>()
+            for (s in r.sources) noteSources.putIfAbsent(s.uri, s.title.ifBlank { s.uri })
+            val ids = ResearchSourceBudget.register(sources, noteSources, 12)
+            if (ids == null) {
+                omittedForBudget = true
+                continue
             }
             if (!ResearchInputPolicy.hasEvidence(r.answer, ids, r.error)) continue
             notes.append("### ").append(query).append(" [Sources ").append(ids.joinToString(", ")).append("]")
@@ -55,6 +57,10 @@ object DeepResearch {
                 "State conflicts, dates, uncertainty and anything not verified. Distinguish retrieval time from publication or market quote time. " +
                 "Do not write a separate Sources section; the app adds the retrieved list.",
             listOf(AiMessage("user", "QUESTION:\n$question\n\nRESEARCH NOTES:\n$notes\nSOURCE LIST:\n" + list.joinToString("\n"))))
-        return if (ans.ok) AiResult(ResearchInputPolicy.appendSources(ans.text!!, list, retrievedAt), null) else ans
+        return if (ans.ok) {
+            val answer = if (omittedForBudget) ans.text!! +
+                "\n\nSome search responses were omitted to keep their citations complete." else ans.text!!
+            AiResult(ResearchInputPolicy.appendSources(answer, list, retrievedAt), null)
+        } else ans
     }
 }

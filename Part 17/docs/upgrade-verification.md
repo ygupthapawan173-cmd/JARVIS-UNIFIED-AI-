@@ -8,8 +8,8 @@ This tracks the eight 9.0 work areas, not a claim of completion of every propose
 |---|---|---|
 | Voice | Audio capture retry policy, playback draining, PCM bounds; 8.0.116 Voice Match startup cleanup, both CI workflows and signed release verified | Physical microphone/noise/echo interruption, long sessions and latency |
 | Commands | Existing command parser and previous Telugu fixes; 8.0.117 rejects ambiguous pending confirmations, both CI workflows and signed release verified | Android 16 physical command execution and voice typing checks; retain permissions and lock-screen safeguards |
-| AI and context | Configured eligible Gemini routing, bounded rolling memory; 8.0.115 fixes cancellation and explicit favorite deletion; 8.0.118 candidate handles HTTP-date retry hints | Candidate CI and signed release; live provider quotas and Telugu voice quality; previous chat history is separate from saved preferences |
-| Search | Source-backed research, query deduplication, retrieval time and fallback | Live news and public market facts with quote/publication time; no order execution |
+| AI and context | Configured eligible Gemini routing, bounded rolling memory; 8.0.115 fixes cancellation and explicit favorite deletion; 8.0.118 handles HTTP-date retry hints, CI and signed release verified | Live provider quotas and Telugu voice quality; previous chat history is separate from saved preferences |
+| Search | Source-backed research, query deduplication, retrieval time and fallback; 8.0.119 candidate preserves complete source lists for accepted notes | Candidate CI and signed release; live news and public market facts with quote/publication time; no order execution |
 | Plugins | Store registration health and effective toggle status | Per-plugin compatibility and runtime verification within existing permissions |
 | UI | Visible-only audio bridge, power-saver cadence and refresh | Physical animation/power measurements |
 | Performance/update | Signed update manifests and recovery policies | Device RAM, CPU, battery, startup measurements; verify each new release's signature |
@@ -34,6 +34,14 @@ Commit 366e252768e0f918e75d0e6b4ca53fb2c53f975a: build 50558453025 and emulator 
 ## Batch 3 audit (8.0.118 candidate)
 
 The shared Gemini REST/Live cooldown calculation previously interpreted Retry-After only as integer seconds; valid HTTP-date deadlines were ignored. The candidate recognizes date deadlines and oversized numeric delays while preserving the existing minimum and one-day cap, error-code eligibility, and provider RetryInfo handling. Actual production Java helper passed 16/16 local source-launcher cases; added deterministic Kotlin routing regression tests. No provider credentials, model access, or quota limits changed. Telugu chunk splitting is ambiguous without live transcript examples and was not changed speculatively. Android CI, signed release, live provider behavior and real Telugu voice quality remain to be verified. Do not advance to Batch 4 before candidate CI and release verification.
+
+## Batch 3 CI follow-up (20 December 2026)
+
+Commit 4a880789842f87c99677a659e765ffc7a48c25b2: build 50578063518 and emulator smoke 50578063516 succeeded (the initial smoke attempt failed on Maven HTTP 429, then the identical commit passed on retry). Release v8.0.118 contains a signed APK and update manifest. Real provider and Telugu voice testing remain outstanding.
+
+## Batch 4 audit (8.0.119 candidate)
+
+Deep research previously accepted a note with at least one retained source when its other sources were dropped at the 12-source limit. This could present incomplete citations for the note. Register every source returned for a note together or omit the note, retain stable numbering, and disclose omitted responses. This preserves existing budgets without claiming full-page or live-market verification. The actual new Java helper passed 21/21 local source-launcher scenarios; added Kotlin unit integration checks. CI, signing, and real live search testing remain unverified. Do not advance to Batch 5 before the candidate CI and release are verified.
 
 ## Release acceptance
 

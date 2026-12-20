@@ -55,4 +55,18 @@ class ResearchAndChatPolicyTest {
         assertEquals(recovered, ChatRecoveryPolicy.recover(recovered))
         assertEquals(100, ChatRecoveryPolicy.recover(List(101) { completed.copy(id = it.toString()) }).size)
     }
+
+    @Test fun researchSourceLimitNeverPartiallyRegistersANote() {
+        val retained = linkedMapOf("u1" to "first", "u2" to "second")
+        assertEquals(listOf(2, 3), ResearchSourceBudget.register(retained, linkedMapOf("u2" to "duplicate", "u3" to "third"), 3))
+        assertEquals("second", retained["u2"])
+        val snapshot = LinkedHashMap(retained)
+        assertNull(ResearchSourceBudget.register(retained, linkedMapOf("u2" to "second", "u4" to "fourth"), 3))
+        assertEquals(snapshot, retained)
+        assertNull(ResearchSourceBudget.register(retained, linkedMapOf(" " to "invalid"), 3))
+        assertEquals(snapshot, retained)
+        assertEquals(listOf(1, 3), ResearchSourceBudget.register(retained, linkedMapOf("u3" to "third", "u1" to "first"), 3))
+        assertNull(ResearchSourceBudget.register(retained, emptyMap(), 3))
+        assertEquals(snapshot, retained)
+    }
 }
