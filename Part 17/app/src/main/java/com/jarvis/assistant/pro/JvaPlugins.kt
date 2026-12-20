@@ -472,6 +472,16 @@ object JvaPlugins {
         }
     }
 
+    internal fun verifiedSwap(write: () -> Unit, verify: () -> Boolean, restore: () -> Unit): Boolean =
+        try {
+            write()
+            check(verify())
+            true
+        } catch (_: Exception) {
+            restore()
+            false
+        }
+
     @Synchronized
     fun installLocalRevision(context: Context, text: String, expectedPrevious: String?): String? {
         validateLocalRevision(text)?.let { return it }
@@ -482,11 +492,23 @@ object JvaPlugins {
             if (previous != expectedPrevious) return "Plugin changed since preview. Open it again."
             if (previous != null && validateLocalRevision(previous) != null) return "Unsupported existing plugin."
             val prefs = revisionHistory(context)
+            val history = prefs.getString(id, null)
             val edit = prefs.edit()
             if (previous == null) edit.remove(id) else edit.putString(id, JSONObject()
                 .put("previous", previous).put("currentHash", digest(text)).toString())
-            if (!edit.commit()) return "Could not save revision history."
-            atomicWrite(file, text)
+            val installed = verifiedSwap(
+                write = {
+                    check(edit.commit())
+                    atomicWrite(file, text)
+                },
+                verify = { file.readText() == text && list(context).any { it.id == id } },
+                restore = {
+                    if (previous == null) android.util.AtomicFile(file).delete() else atomicWrite(file, previous)
+                    check(if (previous == null) !file.exists() else file.readText() == previous)
+                    check(prefs.edit().putString(id, history).commit())
+                }
+            )
+            if (!installed) return "Verification failed. Previous state restored."
             changed()
             null
         } catch (_: Exception) { "Could not save the local revision." }

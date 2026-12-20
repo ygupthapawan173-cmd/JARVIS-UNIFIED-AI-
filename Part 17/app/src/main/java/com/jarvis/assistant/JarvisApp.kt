@@ -97,7 +97,10 @@ class JarvisApp : Application() {
             }
             override fun onActivityStarted(activity: android.app.Activity) {
                 startedActivities++
-                if (startedActivities == 1) _isAppForeground.value = true
+                if (startedActivities == 1) {
+                    _isAppForeground.value = true
+                    com.jarvis.assistant.evolution.EvolutionPipeline.schedule(this@JarvisApp)
+                }
             }
             override fun onActivityResumed(activity: android.app.Activity) {
                 currentResumedActivity = activity

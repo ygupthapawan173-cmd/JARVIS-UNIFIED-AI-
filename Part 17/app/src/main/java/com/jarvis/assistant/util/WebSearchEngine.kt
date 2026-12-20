@@ -175,6 +175,13 @@ object WebSearchEngine {
             catch (e: Exception) { RegistryResult(provider, emptyList(), e.javaClass.simpleName) }
         }
 
+    internal suspend fun evolutionSearch(provider: String, topic: String): List<RegistryHit> {
+        val query = if (provider == "GitHub") "android $topic archived:false" else topic
+        val result = searchRegistry(provider, query, 1)
+        check(result.error == null)
+        return result.hits.filterNot { it.detail.endsWith("archived=true") }.take(3)
+    }
+
     suspend fun discoverTools(request: String, keywords: String = request, page: Int = 1): SearchResult = coroutineScope {
         require(request.isNotBlank() && request.length <= 6000 && page in 1..100)
         val query = keywords.trim().ifBlank { request.trim() }.take(300)

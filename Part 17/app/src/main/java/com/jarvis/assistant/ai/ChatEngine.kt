@@ -83,7 +83,7 @@ ${SystemKnowledge.build(context)}
         if (attachment == null && text.startsWith("/")) {
             val id0 = repo.addPending(text)
             val reply = when (text.trim().lowercase(Locale.ROOT)) {
-                "/evolution" -> Evolution.summary(app).report
+                "/evolution" -> Evolution.summary(app).report + "\n" + com.jarvis.assistant.evolution.EvolutionPipeline.report(app)
                 "/evolution clear" -> { Evolution.clear(app); "Evolution history cleared." }
                 else -> CommandRouter.run(app, text)
             }

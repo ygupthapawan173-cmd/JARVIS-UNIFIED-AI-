@@ -99,19 +99,27 @@ internal object Evolution {
 
     fun record(c: Context, area: Area?, result: Outcome) {
         if (area == null) return
-        runCatching { update(c, Signal(day(), area, result)) }
+        runCatching {
+            val log = update(c, Signal(day(), area, result))
+            if (result == Outcome.OK || log.takeLast(60).count { it.area == area && it.outcome == result } >= 3)
+                EvolutionPipeline.schedule(c)
+        }
     }
     fun tool(c: Context, name: String, ok: Boolean) =
         record(c, Area.tool(name), if (ok) Outcome.OK else Outcome.ERROR)
 
-    @Synchronized fun clear(c: Context) { prefs(c).edit().clear().apply() }
+    fun history(c: Context) = update(c)
+    fun clear(c: Context) {
+        EvolutionPipeline.reset(c)
+        synchronized(this) { prefs(c).edit().clear().apply() }
+    }
     fun summary(c: Context) = Summary(runCatching { update(c) }.getOrDefault(emptyList()))
 
     @Synchronized fun voice(c: Context): String {
         val s = summary(c)
         if (s.top == null) return ""
         return "\n[Local Evolution summary, last 30 days, up to 400 observations] " +
-            s.report + "\nOnly if asked for an evolution report, summarize in the user's language. " +
+            s.report + "\n" + EvolutionPipeline.forecast(c) + "\nOnly if asked for an evolution report, summarize in the user's language. " +
             "Counts are observations, not a diagnosis. Never trigger actions from this summary."
     }
 

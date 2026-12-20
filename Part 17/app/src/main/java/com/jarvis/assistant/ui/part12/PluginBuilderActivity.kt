@@ -1,6 +1,7 @@
 package com.jarvis.assistant.ui.part12
 
 import com.jarvis.assistant.evolution.Evolution
+import com.jarvis.assistant.evolution.EvolutionPipeline
 import com.jarvis.assistant.util.WebSearchEngine
 import android.os.Bundle
 import android.widget.LinearLayout
@@ -279,9 +280,38 @@ class PluginBuilderActivity : AppCompatActivity() {
         val host = this
         val summary = Evolution.summary(this)
         val focus = summary.focus
+        val panel = PluginUi.column(this)
+        val details = UiKit.label(this, summary.report + "\n" + EvolutionPipeline.report(this), 14f)
+        panel.addView(details)
+        panel.addView(androidx.appcompat.widget.SwitchCompat(this).apply {
+            text = "Auto Evolution"
+            isChecked = EvolutionPipeline.enabled(host)
+            setOnCheckedChangeListener { _, checked ->
+                if (checked != EvolutionPipeline.enabled(host)) EvolutionPipeline.toggle(host)
+            }
+        })
+        panel.addView(UiKit.label(this,"Public topic searches and local tool recovery. Coding uses configured providers when automatic tests are enabled.",12f,muted = true))
+        EvolutionPipeline.plugin(host)?.let { raw ->
+            panel.addView(PluginUi.button(this,"Review helper") {
+                val item = JSONObject(raw)
+                androidx.appcompat.app.AlertDialog.Builder(host).setTitle(item.getString("name"))
+                    .setMessage(item.getString("instructions"))
+                    .setNegativeButton("Cancel",null)
+                    .setPositiveButton("Install") { _, _ ->
+                        lifecycleScope.launch {
+                            val error = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                if (EvolutionPipeline.plugin(host) == raw) JvaPlugins.installLocalRevision(host,raw,null)
+                                else "Draft changed. Reopen Evolution."
+                            }
+                            if (error == null) EvolutionPipeline.installed(host,raw)
+                            android.widget.Toast.makeText(host,error ?: "Helper installed",android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }.show()
+            })
+        }
         val menu = androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Evolution · 30 days")
-            .setMessage(summary.report)
+            .setView(android.widget.ScrollView(this).apply { addView(panel) })
             .setNegativeButton("Close", null)
             .setNeutralButton("Clear history") { _, _ -> Evolution.clear(host) }
         if (focus != null) menu.setPositiveButton("Research") { _, _ ->
@@ -673,6 +703,15 @@ class PluginBuilderActivity : AppCompatActivity() {
                     record("Approved " + draft.id + " (" + draft.edits.size + " files)")
                     NativeCandidate.savedAutomationToken(this)?.let { runApprovedTest(draft, it) }
                 }.setNegativeButton("Reject") { _, _ -> result.text = "Candidate rejected." }.show()
+        }
+        EvolutionPipeline.green(this)?.let { verified ->
+            card.addView(PluginUi.button(this,"Review verified repair") {
+                if (!busy && EvolutionPipeline.green(this)?.id == verified.id) {
+                    candidateRequest = "Recheck verified repair " + verified.id
+                    candidateReferences = emptyList()
+                    reviewCandidate(verified)
+                }
+            })
         }
         fun readCurrentSource() {
             if (busy) return
