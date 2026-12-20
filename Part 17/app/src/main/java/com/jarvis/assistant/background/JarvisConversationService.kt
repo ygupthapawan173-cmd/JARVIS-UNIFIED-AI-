@@ -1,5 +1,8 @@
 package com.jarvis.assistant.background
 
+import com.jarvis.assistant.evolution.Evolution
+import com.jarvis.assistant.evolution.Area
+import com.jarvis.assistant.evolution.Outcome
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -714,7 +717,7 @@ class JarvisConversationService : Service() {
             com.jarvis.assistant.util.PromptGenerator.generateSystemPrompt(
                 personality = preferences.personality,
                 userName = preferences.userName,
-                memoryContext = memoryContext,
+                memoryContext = memoryContext + Evolution.voice(app),
                 favoriteSong = favSong,
                 userBirthday = preferences.userBirthday,
                 userLocation = preferences.userLocation,
@@ -1173,6 +1176,9 @@ class JarvisConversationService : Service() {
                             // Never derive a device action from assistant output. An accepted tool
                             // reserves the turn before its coroutine starts, including queued calls.
                             if (!hasExecutedCommandInCurrentTurn && userUtterance.isNotEmpty() && !isAutonomousTaskRunning) {
+                                if (isConfused || assistantText.contains("అర్థం కాలేదు") || assistantText.contains("తెలియదు")) {
+                                    Evolution.record(applicationContext, Area.topic(userUtterance), Outcome.UNANSWERED)
+                                }
                                 checkAndExecuteCommand(userUtterance, deviceOnly = isConfused)
                             }
 
@@ -1342,6 +1348,7 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onError(message: String, isFatal: Boolean, errorCode: String?) {
+                            Evolution.record(applicationContext, Area.VOICE, Outcome.CONNECTION)
                             Log.e("JarvisService", "GeminiLive onError: fatal=$isFatal, code=$errorCode, msg=$message")
                             updateNotification()
                             serviceScope.launch { _events.emit(message) }
@@ -1775,6 +1782,7 @@ class JarvisConversationService : Service() {
                             val message = app.commandExecutor.execute(direct)
                             response.put("message", message)
                             response.put("success", CommandParser.controlSucceeded(message))
+                            Evolution.tool(app, name, response.optBoolean("success"))
                             response.put("verified", direct is JarvisCommand.OpenApp && message.startsWith("Opened "))
                         }
                         response.put("system_directive", "Report the actual result once. Do not retry or start another action.")
@@ -2628,6 +2636,9 @@ class JarvisConversationService : Service() {
                     }
                 }
 
+                            if (!result.optBoolean("requires_confirmation", false)) {
+                                Evolution.tool(app, name, result.optBoolean("success", !result.has("error")))
+                            }
                             liveWebSocket?.sendToolResponse(callId, name, result)
                         }
                     } catch (e: TimeoutCancellationException) {
@@ -2636,6 +2647,7 @@ class JarvisConversationService : Service() {
                             put("success", false)
                             put("message", "Tool execution timed out after 25 seconds.")
                         }
+                        Evolution.record(applicationContext, Area.tool(name), Outcome.TIMEOUT)
                         liveWebSocket?.sendToolResponse(callId, name, timeoutResult)
                     } catch (e: CancellationException) {
                         Log.i("JarvisService", "Tool call '$name' (callId=$callId) was cancelled.")
@@ -2646,6 +2658,7 @@ class JarvisConversationService : Service() {
                             put("success", false)
                             put("message", "Error: ${e.message}")
                         }
+                        Evolution.tool(applicationContext, name, false)
                         liveWebSocket?.sendToolResponse(callId, name, errResult)
                     } finally {
                         isExecutingTool = false
@@ -2921,6 +2934,7 @@ class JarvisConversationService : Service() {
                 if (command is JarvisCommand.Scroll || command is JarvisCommand.Back ||
                     command is JarvisCommand.Flash || command is JarvisCommand.OpenApp ||
                     command is JarvisCommand.Volume || command is JarvisCommand.Brightness) {
+                    Evolution.record(app, Area.DEVICE, if (CommandParser.controlSucceeded(result)) Outcome.OK else Outcome.ERROR)
                     _events.emit(result)
                 }
                 Log.i("JarvisService", "Local command result: $result")

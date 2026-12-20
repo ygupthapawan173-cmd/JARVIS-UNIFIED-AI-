@@ -1,5 +1,8 @@
 package com.jarvis.assistant.ai
 
+import com.jarvis.assistant.evolution.Evolution
+import com.jarvis.assistant.evolution.Area
+import com.jarvis.assistant.evolution.Outcome
 import android.content.Context
 import com.jarvis.assistant.JarvisApp
 import com.jarvis.assistant.data.CustomPersonas
@@ -79,7 +82,12 @@ ${SystemKnowledge.build(context)}
         // "/" commands run on the phone and never reach the AI
         if (attachment == null && text.startsWith("/")) {
             val id0 = repo.addPending(text)
-            repo.complete(id0, CommandRouter.run(app, text))
+            val reply = when (text.trim().lowercase(Locale.ROOT)) {
+                "/evolution" -> Evolution.summary(app).report
+                "/evolution clear" -> { Evolution.clear(app); "Evolution history cleared." }
+                else -> CommandRouter.run(app, text)
+            }
+            repo.complete(id0, reply)
             return
         }
         val shown = buildString {
@@ -90,7 +98,7 @@ ${SystemKnowledge.build(context)}
 
         try {
             val history = repo.turns.value
-                .filter { it.id != id && it.jarvisResponse != THINKING && !it.jarvisResponse.startsWith("(") && !it.jarvisResponse.startsWith("\u26A0") }
+                .filter { it.id != id && it.jarvisResponse != THINKING && !it.userTranscript.trim().startsWith("/evolution", true) && !it.jarvisResponse.startsWith("(") && !it.jarvisResponse.startsWith("\u26A0") }
                 .takeLast(10)
             val messages = ArrayList<AiMessage>()
             for (t in history) {
@@ -117,12 +125,17 @@ ${SystemKnowledge.build(context)}
                     text.length > 180 || Regex("(?i)research|analy[sz]e|compare|reason|explain|code|math|calculate|పరిశోధన|విశ్లేషణ|పోల్చు|లెక్క|వివరించు").containsMatchIn(text))
             }
             val answer = r.text ?: ("\u26A0 " + (r.error ?: "No answer"))
-            repo.complete(id, answer)
+            val missed = r.ok && (answer.isBlank() || listOf("i don't know", "i couldn't find", "నాకు తెలియదు", "అర్థం కాలేదు")
+                .any { answer.trimStart().startsWith(it, true) })
+            val outcome = if (!r.ok) Outcome.ERROR else if (missed) Outcome.UNANSWERED else Outcome.OK
+            Evolution.record(app, if (mode == "research") Area.SEARCH else Area.topic(text), outcome)
+            repo.complete(id, answer + if (outcome != Outcome.OK) Evolution.hint(app) else "")
             if (r.ok) ChatNotifier.show(app, "Jarvis", answer)
         } catch (e: CancellationException) {
             repo.failPending(id, "\u26A0 Request cancelled. Send it again if needed.")
             throw e
         } catch (e: Exception) {
+            Evolution.record(app, Area.CHAT, Outcome.ERROR)
             repo.failPending(id, "\u26A0 Request failed. Please retry.")
         }
     }

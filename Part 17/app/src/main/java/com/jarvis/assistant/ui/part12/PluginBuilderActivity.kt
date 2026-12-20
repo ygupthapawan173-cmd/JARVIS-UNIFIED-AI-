@@ -1,5 +1,7 @@
 package com.jarvis.assistant.ui.part12
 
+import com.jarvis.assistant.evolution.Evolution
+import com.jarvis.assistant.util.WebSearchEngine
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -154,6 +156,7 @@ class PluginBuilderActivity : AppCompatActivity() {
         })
         coding.addView(keyStatus)
         if (upgrade) {
+            col.addView(PluginUi.button(this, "Evolution") { if (!busy) showEvolution() })
             addNativeCandidateCard(col, savedInstanceState == null, coding)
             return
         }
@@ -270,6 +273,66 @@ class PluginBuilderActivity : AppCompatActivity() {
                 else build(name.text.toString().trim(), pluginRequest)
             }
         }
+    }
+
+    private fun showEvolution() {
+        val host = this
+        val summary = Evolution.summary(this)
+        val focus = summary.focus
+        val menu = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Evolution · 30 days")
+            .setMessage(summary.report)
+            .setNegativeButton("Close", null)
+            .setNeutralButton("Clear history") { _, _ -> Evolution.clear(host) }
+        if (focus != null) menu.setPositiveButton("Research") { _, _ ->
+            busy = true
+            val progress = androidx.appcompat.app.AlertDialog.Builder(host)
+                .setMessage("Checking plugins and public tools…").setCancelable(false).show()
+            val task = lifecycleScope.launch {
+                try {
+                    val topic = focus.title
+                    val existing = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        JvaPlugins.list(host).filter { plugin ->
+                            val info = plugin.name + " " + plugin.id + " " + plugin.description
+                            topic.split(" ").any { info.contains(it, ignoreCase = true) }
+                        }.map { it.name }
+                    }
+                    val result = withTimeoutOrNull(45000L) {
+                        WebSearchEngine.discoverTools("Find maintained keyless Android Kotlin $topic tools on GitHub. Check license and compatibility.", topic)
+                    }
+                    val sources = result?.sources.orEmpty().take(4).joinToString("\n") { it.uri.take(150) }
+                    val report = buildString {
+                        append("Existing module · ").append(focus.target)
+                        if (existing.isNotEmpty()) append("\nRelated plugins · ").append(existing.take(4).joinToString())
+                        append("\n\n").append(sources.ifBlank { "No sources verified. Retry research later." })
+                    }
+                    val review = androidx.appcompat.app.AlertDialog.Builder(host)
+                        .setTitle(topic).setMessage(report).setNegativeButton("Close", null)
+                    if (summary.actionable) {
+                        review.setPositiveButton("Review repair") { _, _ ->
+                            startActivity(android.content.Intent(host, PluginBuilderActivity::class.java)
+                                .putExtra(EXTRA_VOICE_OPERATION, "self_repair")
+                                .putExtra(EXTRA_VOICE_REQUEST, summary.request))
+                        }
+                    }
+                    if (existing.isEmpty() && sources.isNotBlank()) {
+                        review.setNeutralButton("Draft plugin") { _, _ ->
+                            startActivity(android.content.Intent(host, PluginBuilderActivity::class.java)
+                                .putExtra(EXTRA_PLUGIN_CATEGORY, "tools")
+                                .putExtra(EXTRA_PLUGIN_REQUEST, "Create a keyless $topic troubleshooting assistant. " +
+                                    "Complement the existing ${focus.target} with step-by-step checks and explanations for ${summary.kind ?: "common issues"}. " +
+                                    "Do not request credentials, execute commands or claim device access."))
+                        }
+                    }
+                    if (!isFinishing && !isDestroyed) review.show()
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { android.widget.Toast.makeText(host, "Research unavailable", android.widget.Toast.LENGTH_SHORT).show() }
+                finally { busy = false; if (!isDestroyed) progress.dismiss() }
+            }
+            progress.setCancelable(true)
+            progress.setOnCancelListener { task.cancel() }
+        }
+        menu.show()
     }
 
     private fun addNativeCandidateCard(col: LinearLayout, allowAutoStart: Boolean, coding: LinearLayout) {
