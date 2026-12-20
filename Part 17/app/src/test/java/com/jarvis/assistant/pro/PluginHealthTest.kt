@@ -39,4 +39,20 @@ class PluginHealthTest {
         assertTrue(error is IllegalArgumentException)
         assertEquals(89, stream.available())
     }
+
+    @Test fun malformedUtf8IsRejectedInsteadOfSilentlyChangingPluginText() {
+        val valid = "తెలుగు 😀 \uFFFD"
+        assertEquals(valid, PluginImportLimits.readUtf8(valid.toByteArray(Charsets.UTF_8).inputStream()))
+        for (bytes in listOf(
+            byteArrayOf(0xC3.toByte()),
+            byteArrayOf(0x80.toByte()),
+            byteArrayOf(0xC0.toByte(), 0xAF.toByte()),
+            byteArrayOf(0xED.toByte(), 0xA0.toByte(), 0x80.toByte()),
+            byteArrayOf(0xF0.toByte(), 0x9F.toByte(), 0x98.toByte())
+        )) {
+            val error = runCatching { PluginImportLimits.readUtf8(bytes.inputStream()) }.exceptionOrNull()
+            assertTrue(error is IllegalArgumentException)
+            assertEquals("Plugin file is not valid UTF-8.", error?.message)
+        }
+    }
 }

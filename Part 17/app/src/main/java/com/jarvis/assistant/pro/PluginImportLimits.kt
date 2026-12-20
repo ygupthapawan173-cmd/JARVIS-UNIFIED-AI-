@@ -25,6 +25,6 @@ internal object PluginImportLimits {
                 out.write(buffer, 0, n)
             }
         }
-        return out.toString(Charsets.UTF_8.name())
+        return PluginUtf8.decode(out.toByteArray())
     }
 }

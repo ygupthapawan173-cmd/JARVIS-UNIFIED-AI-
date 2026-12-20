@@ -9,8 +9,8 @@ This tracks the eight 9.0 work areas, not a claim of completion of every propose
 | Voice | Audio capture retry policy, playback draining, PCM bounds; 8.0.116 Voice Match startup cleanup, both CI workflows and signed release verified | Physical microphone/noise/echo interruption, long sessions and latency |
 | Commands | Existing command parser and previous Telugu fixes; 8.0.117 rejects ambiguous pending confirmations, both CI workflows and signed release verified | Android 16 physical command execution and voice typing checks; retain permissions and lock-screen safeguards |
 | AI and context | Configured eligible Gemini routing, bounded rolling memory; 8.0.115 fixes cancellation and explicit favorite deletion; 8.0.118 handles HTTP-date retry hints, CI and signed release verified | Live provider quotas and Telugu voice quality; previous chat history is separate from saved preferences |
-| Search | Source-backed research, query deduplication, retrieval time and fallback; 8.0.119 candidate preserves complete source lists for accepted notes | Candidate CI and signed release; live news and public market facts with quote/publication time; no order execution |
-| Plugins | Store registration health and effective toggle status | Per-plugin compatibility and runtime verification within existing permissions |
+| Search | Source-backed research, query deduplication, retrieval time and fallback; 8.0.119 preserves complete source lists for accepted notes, CI and signed release verified | Live news and public market facts with quote/publication time; no order execution |
+| Plugins | Store registration health and effective toggle status; 8.0.120 candidate validates UTF-8 imports without silent replacement | Candidate CI and signed release; per-plugin compatibility and runtime verification within existing permissions |
 | UI | Visible-only audio bridge, power-saver cadence and refresh | Physical animation/power measurements |
 | Performance/update | Signed update manifests and recovery policies | Device RAM, CPU, battery, startup measurements; verify each new release's signature |
 | Developer assistance | Reviewed source analysis, suggestions and regression tests | Verify bounded read-only diagnostics and review workflow; no arbitrary execution or automatic deployment of generated code |
@@ -42,6 +42,14 @@ Commit 4a880789842f87c99677a659e765ffc7a48c25b2: build 50578063518 and emulator 
 ## Batch 4 audit (8.0.119 candidate)
 
 Deep research previously accepted a note with at least one retained source when its other sources were dropped at the 12-source limit. This could present incomplete citations for the note. Register every source returned for a note together or omit the note, retain stable numbering, and disclose omitted responses. This preserves existing budgets without claiming full-page or live-market verification. The actual new Java helper passed 21/21 local source-launcher scenarios; added Kotlin unit integration checks. CI, signing, and real live search testing remain unverified. Do not advance to Batch 5 before the candidate CI and release are verified.
+
+## Batch 4 CI follow-up (20 December 2026)
+
+Commit 019e190f3c6ce4a0ac58444c1bc1b6347968a145: build 50580576058 and emulator smoke 50580575959 completed successfully. Release v8.0.119 contains a signed APK and update manifest. Live search verification remains outstanding.
+
+## Batch 5 audit (8.0.120 candidate)
+
+The bounded plugin import path formerly decoded malformed UTF-8 with replacement characters, which could silently change imported metadata or Telugu text. Reject malformed or unmappable input with a clear import error; keep the existing byte budget and valid text unchanged, including an explicitly encoded replacement character. Actual new Java helper passed 17/17 local source-launcher cases, including 10 formerly silent replacement cases; added Kotlin import integration tests. No plugin permissions, activation behavior, or arbitrary execution capability changed. Candidate CI/signing and per-plugin physical tests remain outstanding. Do not advance to Batch 6 before candidate CI and release verification.
 
 ## Release acceptance
 
