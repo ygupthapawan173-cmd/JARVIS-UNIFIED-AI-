@@ -11,8 +11,8 @@ This tracks the eight 9.0 work areas, not a claim of completion of every propose
 | AI and context | Configured eligible Gemini routing, bounded rolling memory; 8.0.115 fixes cancellation and explicit favorite deletion; 8.0.118 handles HTTP-date retry hints, CI and signed release verified | Live provider quotas and Telugu voice quality; previous chat history is separate from saved preferences |
 | Search | Source-backed research, query deduplication, retrieval time and fallback; 8.0.119 preserves complete source lists for accepted notes, CI and signed release verified | Live news and public market facts with quote/publication time; no order execution |
 | Plugins | Store registration health and effective toggle status; 8.0.120 validates UTF-8 imports without silent replacement, CI and signed release verified | Per-plugin compatibility and runtime verification within existing permissions |
-| UI | Visible-only audio bridge, power-saver cadence and refresh; 8.0.121 candidate throttles actual orb render work in power saver | Candidate CI and signed release; physical animation/power measurements |
-| Performance/update | Signed update manifests and recovery policies | Device RAM, CPU, battery, startup measurements; verify each new release's signature |
+| UI | Visible-only audio bridge, power-saver cadence and refresh; 8.0.121 throttles actual orb render work in power saver, CI and signed release verified | Physical animation/power measurements |
+| Performance/update | Signed update manifests and recovery policies; 8.0.122 candidate bounds prompt memory rows and columns at the database | Candidate CI and signed release; device RAM, CPU, battery and startup measurements |
 | Developer assistance | Reviewed source analysis, suggestions and regression tests | Verify bounded read-only diagnostics and review workflow; no arbitrary execution or automatic deployment of generated code |
 
 ## Batch 1 audit (8.0.116 candidate)
@@ -58,6 +58,14 @@ Commit e9258abd8957457f920052c9b7119ddca270fae2: build 50586262684 and emulator 
 ## Batch 6 audit (8.0.121 candidate)
 
 The previous power-saver policy throttled native audio bridge messages but not the actual WebGL render loop. Propagate the sampled power mode on page load/resume and when it changes during existing audio updates, and skip extra GPU render/update work at a roughly 30 FPS cadence under power saver. Normal mode and hidden/paused cancellation are unchanged. Executed the actual production JavaScript loop with a deterministic Node frame-clock harness at 60/90/120 Hz; normal mode rendered every frame, saver rendered 30 per simulated second, and mode and visibility transitions passed. The test is stored at Part 17/tests/orb-frame-policy.test.cjs; added Kotlin policy regression checks. This models render scheduling, not measured GPU power or battery savings. Android CI/signing and physical animation/battery measurements remain outstanding. Do not advance to Batch 7 before CI and release verification.
+
+## Batch 6 CI follow-up (20 December 2026)
+
+Commit c88c9df49e38f2b3de3f8afd98969fc584155a06: build 50588639669 and emulator smoke 50588639618 succeeded. Release v8.0.121 contains the signed APK and update manifest. Real GPU and battery measurements remain unverified.
+
+## Batch 7 audit (8.0.122 candidate)
+
+The prompt-memory path loaded every stored memory before retaining only the latest 40. Add a dedicated Room projection selecting category/rawText with the same timestamp ordering and SQL LIMIT 40; preserve all existing storage, full history reads, and user memory operations. Executed both actual DAO SQL statements against synthetic SQLite tables with 0, 1, 39, 40, 41, 1,000 and 10,000 rows; the projected prompt contents matched the original first 40 at each size, and no rows were changed. At 10,000 rows, returned rows fell from 10,000 to 40 (99.6% fewer row objects to materialize), not a measured RAM/CPU speedup. Test: Part 17/tests/memory-prompt-query.test.py. No schema migration or Android permissions changed. Room integration requires CI; actual device performance measurements remain outstanding. Do not advance to Batch 8 before CI and release verification.
 
 ## Release acceptance
 

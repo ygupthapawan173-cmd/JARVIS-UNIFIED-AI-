@@ -8,6 +8,8 @@ class MemoryRepository(private val memoryDao: MemoryDao) {
 
     suspend fun getAllMemories(): List<MemoryEntity> = memoryDao.getAllMemories()
 
+    suspend fun getPromptMemories(): List<PromptMemoryRow> = memoryDao.getPromptMemories()
+
     fun getMemoriesByCategoryFlow(category: String): Flow<List<MemoryEntity>> {
         return if (category == "All") {
             memoryDao.getAllMemoriesFlow()

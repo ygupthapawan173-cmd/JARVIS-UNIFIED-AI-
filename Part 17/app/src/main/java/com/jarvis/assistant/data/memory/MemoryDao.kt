@@ -3,6 +3,8 @@ package com.jarvis.assistant.data.memory
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
+data class PromptMemoryRow(val category: String, val rawText: String)
+
 @Dao
 interface MemoryDao {
 
@@ -11,6 +13,10 @@ interface MemoryDao {
 
     @Query("SELECT * FROM memories ORDER BY timestamp DESC")
     suspend fun getAllMemories(): List<MemoryEntity>
+
+    // The prompt only consumes the latest 40 rows and these two columns.
+    @Query("SELECT category, rawText FROM memories ORDER BY timestamp DESC LIMIT 40")
+    suspend fun getPromptMemories(): List<PromptMemoryRow>
 
     @Query("SELECT * FROM memories WHERE category = :category ORDER BY timestamp DESC")
     fun getMemoriesByCategoryFlow(category: String): Flow<List<MemoryEntity>>
