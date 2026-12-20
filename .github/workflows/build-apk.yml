@@ -214,6 +214,43 @@ jobs:
           PY
           fi
 
+      - name: Rebuild previous stable Android source without signing credentials
+        if: steps.release_plan.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          previous="$(python3 -c 'import sys,json; print("v"+json.load(open(sys.argv[1]))["versionName"])' "$RUNNER_TEMP/update-manifest.json")"
+          [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git -C .. fetch --depth=1 --no-tags origin "refs/tags/$previous"
+          if [[ "$previous" == v9.0.1 ]]; then
+            test "$(git rev-parse 'FETCH_HEAD^{commit}')" = c57d2d98fde9a0f775dd1c15798ca5c5c99eb32b
+          fi
+          mkdir -p "$RUNNER_TEMP/restore-source"
+          git -C .. archive FETCH_HEAD -- "Part 17" | tar -x -C "$RUNNER_TEMP/restore-source"
+          python3 ci/recovery.py prepare
+          cd "$RUNNER_TEMP/restore-source/Part 17"
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          test -s app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Sign and verify recovery APK
+        if: steps.release_plan.outputs.publish == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.release_plan.outputs.tag }}
+          JARVIS_KEYSTORE_B64: ${{ secrets.JARVIS_KEYSTORE_B64 }}
+          JARVIS_KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
+          JARVIS_KEY_ALIAS: ${{ secrets.JARVIS_KEY_ALIAS }}
+          JARVIS_KEY_PASSWORD: ${{ secrets.JARVIS_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          store="$RUNNER_TEMP/restore.jks"
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$JARVIS_KEYSTORE_B64" | base64 --decode > "$store"
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$signer" sign --ks "$store" --ks-key-alias "$JARVIS_KEY_ALIAS" --ks-pass env:JARVIS_KEYSTORE_PASSWORD --key-pass env:JARVIS_KEY_PASSWORD \
+            --out "JARVIS-Recovery-$RELEASE_TAG.apk" "$RUNNER_TEMP/restore-source/Part 17/app/build/outputs/apk/release/app-release-unsigned.apk"
+          python3 ci/recovery.py verify "$(dirname "$signer")"
+
       - name: Publish GitHub Release
         if: success() && steps.release_plan.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
@@ -223,5 +260,7 @@ jobs:
           files: |
             Part 17/JARVIS-UNIFIED-*-signed.apk
             Part 17/update-manifest.json
+            Part 17/JARVIS-Recovery-*.apk
+            Part 17/recovery-manifest.json
           fail_on_unmatched_files: true
           generate_release_notes: true

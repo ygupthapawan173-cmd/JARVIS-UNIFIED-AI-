@@ -110,7 +110,7 @@ jobs:
           np = r'^([ \t]*versionName[ \t]*=[ \t]*)"([0-9]+)\.([0-9]+)\.([0-9]+)"[ \t]*$'
           codes, names = list(re.finditer(cp, gradle, re.M)), list(re.finditer(np, gradle, re.M))
           assert len(codes) == len(names) == 1
-          next_code, next_patch = int(codes[0][2])+1, int(names[0][4])+1
+          next_code, next_patch = int(codes[0][2])+(2 if "Reserve the following build number" in gradle else 1), int(names[0][4])+1
           assert 0 < next_code <= 2100000000 and next_patch <= 2147483647
           gradle = re.sub(cp, lambda m: m[1]+str(next_code), gradle, flags=re.M)
           gradle = re.sub(np, lambda m: m[1]+'"'+m[2]+"."+m[3]+"."+str(next_patch)+'"', gradle, flags=re.M)

@@ -61,6 +61,7 @@ class JarvisApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        if (com.jarvis.assistant.updates.StartupGuard.arm(this)) return
         preferences = AppPreferences(this)
         runCatching { com.jarvis.assistant.pro.JvaPlugins.purgeRetired(this) }
         chatRepository = ChatRepository(preferences)

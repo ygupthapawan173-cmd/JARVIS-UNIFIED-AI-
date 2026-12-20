@@ -584,7 +584,7 @@ internal object NativeCandidate {
     }
 
     data class SourceSnapshot(val base: String, val path: String, val text: String)
-    private fun mainHead(): String = JSONObject(get("$API/git/ref/heads/main", 64_000)).getJSONObject("object").getString("sha")
+    internal fun mainHead(): String = JSONObject(get("$API/git/ref/heads/main", 64_000)).getJSONObject("object").getString("sha")
         .also { require(Regex("[0-9a-f]{40}").matches(it)) { "Invalid GitHub commit" } }
     // Only immutable public source at an exact commit is cached. Never cache tokens or misses.
     private val sourceCache = LinkedHashMap<Pair<String, String>, String>(24, 0.75f, true)
@@ -684,7 +684,7 @@ internal object NativeCandidate {
         val name = Regex("(?m)^([ \\t]*versionName[ \\t]*=[ \\t]*)\"([0-9]+)\\.([0-9]+)\\.([0-9]+)\"[ \\t]*$")
         val c = code.findAll(source).toList().single()
         val v = name.findAll(source).toList().single()
-        val nextCode = Math.addExact(c.groupValues[2].toInt(), 1)
+        val nextCode = Math.addExact(c.groupValues[2].toInt(), if ("Reserve the following build number" in source) 2 else 1)
         val nextPatch = Math.addExact(v.groupValues[4].toInt(), 1)
         require(nextCode in 1..2_100_000_000)
         val updated = source.replaceRange(c.range, c.groupValues[1] + nextCode)

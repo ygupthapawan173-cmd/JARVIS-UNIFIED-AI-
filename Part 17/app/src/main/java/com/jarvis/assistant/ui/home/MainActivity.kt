@@ -156,6 +156,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (com.jarvis.assistant.updates.StartupGuard.recovering) return
         com.jarvis.assistant.ui.part12.AppLock.guard(this)
     }
 
@@ -166,6 +167,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (com.jarvis.assistant.updates.StartupGuard.recovering) {
+            super.onCreate(null)
+            startActivity(android.content.Intent(this, com.jarvis.assistant.updates.RecoveryActivity::class.java))
+            finish()
+            return
+        }
         com.jarvis.assistant.util.ThemeManager.applyTheme(this)
         val prefs = com.jarvis.assistant.JarvisApp.instance.preferences
         appliedThemeKey = prefs.appTheme
@@ -241,12 +248,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        com.jarvis.assistant.vision.CameraEyes.onActivityPaused(this)
+        if (!com.jarvis.assistant.updates.StartupGuard.recovering) com.jarvis.assistant.vision.CameraEyes.onActivityPaused(this)
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        if (com.jarvis.assistant.updates.StartupGuard.recovering) return
         com.jarvis.assistant.vision.CameraEyes.onActivityResumed(this)
         viewModel.refreshSettings()
         val prefs = com.jarvis.assistant.JarvisApp.instance.preferences

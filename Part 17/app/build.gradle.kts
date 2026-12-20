@@ -25,8 +25,9 @@ android {
         applicationId = "com.jarvis.assistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = 280
-        versionName = "9.0.1"
+        // Reserve the following build number for a signed recovery APK.
+        versionCode = 281
+        versionName = "9.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

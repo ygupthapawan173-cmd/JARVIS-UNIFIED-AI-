@@ -62,22 +62,31 @@ internal object SecureApkUpdater {
     private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     @Suppress("DEPRECATION")
-    suspend fun downloadLatest(context: Context, expectedTag: String? = null, expectedCommit: String? = null, progress: (Int) -> Unit = {}): File? = withContext(Dispatchers.IO) {
+    suspend fun downloadLatest(context: Context, expectedTag: String? = null, expectedCommit: String? = null, progress: (Int) -> Unit = {}): File? =
+        download(context, expectedTag, expectedCommit, false, progress)
+
+    suspend fun recovery(context: Context, progress: (Int) -> Unit): File =
+        requireNotNull(download(context, null, null, true, progress)) { "Recovery release not available" }
+
+    private suspend fun download(context: Context, expectedTag: String?, expectedCommit: String?,
+        recovery: Boolean, progress: (Int) -> Unit): File? = withContext(Dispatchers.IO) {
         mutex.withLock {
             val pm = context.packageManager
             val current = identity(pm.getPackageInfo(context.packageName, flags()))
-            val release = json(API) ?: return@withLock null
+            val endpoint = if (recovery) API.substringBeforeLast("/") + "/tags/v" + current.versionName else API
+            val release = json(endpoint) ?: return@withLock null
             require(!release.optBoolean("draft") && !release.optBoolean("prerelease")) { "Release is not stable" }
             val tag = release.getString("tag_name")
             require(expectedTag == null || tag == expectedTag) { "Latest release changed; check Updates again." }
             require(expectedCommit == null || release.optString("target_commitish") == expectedCommit) { "Release commit changed; check Updates again." }
-            if (!UpdateManifest.newer(tag, current.versionName)) return@withLock null
+            if (!recovery && !UpdateManifest.newer(tag, current.versionName)) return@withLock null
             val entries = release.getJSONArray("assets")
             val manifestUrl = (0 until entries.length()).map { entries.getJSONObject(it) }
-                .firstOrNull { it.optString("name") == "update-manifest.json" }
+                .firstOrNull { it.optString("name") == (if (recovery) "recovery-manifest.json" else "update-manifest.json") }
                 ?.getString("browser_download_url") ?: error("Signed update metadata is missing")
             require(UpdateManifest.assetUrl(manifestUrl, tag)) { "Untrusted metadata URL" }
             val manifest = UpdateManifest.validate(json(manifestUrl) ?: error("Update metadata unavailable"), tag, false)
+            if (recovery) RecoveryPolicy.validate(manifest, current)
             require(manifest.getLong("versionCode") > current.versionCode) { "Update must be newer than installed build" }
             require(manifest.getInt("minSdk") <= Build.VERSION.SDK_INT) { "Android version not supported" }
             val assets = manifest.getJSONArray("assets")

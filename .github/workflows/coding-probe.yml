@@ -1,0 +1,42 @@
+name: Live Kotlin generation and repair
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Part 17/ci/coding_probe.py"
+      - "Part 17/app/src/main/java/com/jarvis/assistant/pro/CodingProbe.kt"
+      - ".github/workflows/coding-probe.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Prepare isolated CPU model
+        run: |
+          set -eu
+          if ! command -v kotlinc >/dev/null; then
+            curl -fLsS --retry 3 https://github.com/JetBrains/kotlin/releases/download/v2.0.20/kotlin-compiler-2.0.20.zip -o "$RUNNER_TEMP/compiler.zip"
+            unzip -q "$RUNNER_TEMP/compiler.zip" -d "$RUNNER_TEMP/compiler"
+            echo "$RUNNER_TEMP/compiler/kotlinc/bin" >> "$GITHUB_PATH"
+          fi
+          python -m pip install --quiet torch==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --quiet transformers==4.57.3
+      - name: Generate compile break repair and rerun
+        working-directory: "Part 17"
+        env:
+          HF_HUB_DISABLE_XET: "1"
+          HF_HUB_DOWNLOAD_TIMEOUT: "180"
+        run: python ci/coding_probe.py

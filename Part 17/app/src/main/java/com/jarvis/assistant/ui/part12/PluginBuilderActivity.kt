@@ -155,6 +155,19 @@ class PluginBuilderActivity : AppCompatActivity() {
                         ?: CodingEngine.summary(this@PluginBuilderActivity)
                 }.setNegativeButton("Cancel", null).show()
         })
+        coding.addView(PluginUi.button(this, "Test coding + repair on GitHub") {
+            if (busy) return@button
+            busy = true
+            lifecycleScope.launch {
+                try {
+                    keyStatus.text = com.jarvis.assistant.pro.CodingProbe.live(this@PluginBuilderActivity) {
+                        keyStatus.text = it
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { keyStatus.text = "Probe not verified. Check coding providers and GitHub Actions." }
+                finally { busy = false }
+            }
+        })
         coding.addView(keyStatus)
         if (upgrade) {
             col.addView(PluginUi.button(this, "Evolution") { if (!busy) showEvolution() })
@@ -281,6 +294,9 @@ class PluginBuilderActivity : AppCompatActivity() {
         val summary = Evolution.summary(this)
         val focus = summary.focus
         val panel = PluginUi.column(this)
+        panel.addView(PluginUi.button(this, "APK recovery") {
+            startActivity(android.content.Intent(host, com.jarvis.assistant.updates.RecoveryActivity::class.java))
+        })
         val details = UiKit.label(this, summary.report + "\n" + EvolutionPipeline.report(this), 14f)
         panel.addView(details)
         panel.addView(androidx.appcompat.widget.SwitchCompat(this).apply {
