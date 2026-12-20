@@ -55,11 +55,12 @@ object CommandParser {
 
         // 1. Confirmations & Cancellations (Priority when awaiting confirmation)
         if (isAwaitingConfirmation) {
-            if (clean.matches(Regex("^(yes|yeah|yup|send|send it|confirm|do it|sure|okay|go ahead|please send|haan|haanji|kardo|theek hai|avunu|sare|chey|aamaa|sari|ho|thik ache|thik ahe|kar da|kar do).*"))) {
-                return ParsedCommandResult(JarvisCommand.ConfirmAction(true), 1.0f, "CONFIRM")
-            }
-            if (clean.matches(Regex("^(no|nope|cancel|don't|dont|never mind|stop|abort|nahi|mat karo|ruko|vaddu|oddu|vendaam|nako|thamba|naahi|mat kara).*"))) {
-                return ParsedCommandResult(JarvisCommand.ConfirmAction(false), 1.0f, "CANCEL")
+            PendingConfirmation.classify(clean)?.let { confirmed ->
+                return ParsedCommandResult(
+                    JarvisCommand.ConfirmAction(confirmed),
+                    1.0f,
+                    if (confirmed) "CONFIRM" else "CANCEL"
+                )
             }
         }
 

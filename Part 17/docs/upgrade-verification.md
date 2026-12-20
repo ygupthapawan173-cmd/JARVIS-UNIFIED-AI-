@@ -6,8 +6,8 @@ This tracks the eight 9.0 work areas, not a claim of completion of every propose
 
 | Area | Implemented/observed progress | Remaining verification or scope |
 |---|---|---|
-| Voice | Audio capture retry policy, playback draining, PCM bounds; 8.0.116 candidate closes Voice Match recordings on startup failure | Candidate Android build/signed release, physical microphone/noise/echo interruption, long sessions and latency |
-| Commands | Existing command parser and previous Telugu fixes | Android 16 physical command execution and benign multi-step/voice typing checks; retain permissions and lock-screen safeguards |
+| Voice | Audio capture retry policy, playback draining, PCM bounds; 8.0.116 Voice Match startup cleanup, both CI workflows and signed release verified | Physical microphone/noise/echo interruption, long sessions and latency |
+| Commands | Existing command parser and previous Telugu fixes; 8.0.117 candidate rejects ambiguous pending confirmations | Candidate CI and signed release; Android 16 physical command execution and voice typing checks; retain permissions and lock-screen safeguards |
 | AI and context | Configured eligible Gemini routing, bounded rolling memory; 8.0.115 candidate adds cancellation and explicit favorite deletion fixes | Live provider quotas and Telugu voice quality; previous chat history is separate from saved preferences |
 | Search | Source-backed research, query deduplication, retrieval time and fallback | Live news and public market facts with quote/publication time; no order execution |
 | Plugins | Store registration health and effective toggle status | Per-plugin compatibility and runtime verification within existing permissions |
@@ -18,6 +18,14 @@ This tracks the eight 9.0 work areas, not a claim of completion of every propose
 ## Batch 1 audit (8.0.116 candidate)
 
 Reviewed capture retry and generation cleanup, PCM/playback drain, and turn-boundary regression tests at 8.0.115. Found a Voice Match startup failure path that bypassed the recording cleanup. Candidate transfers recording ownership only after successful startup and releases the failed recording; no changes to voice verification or permission behavior. Local Java 21 source-launcher harness exercised the actual new helper (five startup/state scenarios passed, original ordering reproduced). Android integration and JUnit suite require GitHub CI; physical microphone/recovery and voice interruption remain unverified. Do not advance to Batch 2 until the candidate build and signed release are verified.
+
+## Batch 1 CI follow-up (20 December 2026)
+
+Commit 59634c49a1a3e6aecc695a980d51fae0a4cbf7d2: build 50517371409 and emulator smoke 50517371408 completed successfully. Release v8.0.116 contains the signed APK and update manifest. Physical audio tests are still outstanding.
+
+## Batch 2 audit (8.0.117 candidate)
+
+The pending-confirmation parser previously accepted arbitrary suffixes after affirmative prefixes (for example, a negated continuation or a longer unrelated word). Require an explicit affirmative answer; retain explicit cancellation with a word boundary. The local Java source-launcher harness exercised the actual production classifier: 37/37 cases passed, including 12 inputs falsely accepted by the former affirmative expression. Added Kotlin parser integration regression cases. No accessibility permissions, consent gates, command execution, or lock-screen behavior were expanded. Android CI, signed release, and physical command/voice typing checks remain pending. Do not advance to Batch 3 before the candidate CI and release are verified.
 
 ## Release acceptance
 

@@ -345,4 +345,20 @@ class VoiceRegressionTest {
         assertFalse(CommandParser.controlSucceeded("Launch requested for youtube; foreground not verified."))
         assertTrue(CommandParser.controlSucceeded("Flashlight turned off."))
     }
+
+    @Test fun pendingConfirmationRequiresAnExplicitAnswer() {
+        fun answer(text: String) = CommandParser.parse(text, isAwaitingConfirmation = true).command
+        for (phrase in listOf("yes", "yes please", "Yes, please!", "send it", "Hey Jarvis, yes", "avunu", "sare", "haanji")) {
+            assertEquals(phrase, JarvisCommand.ConfirmAction(true), answer(phrase))
+        }
+        for (phrase in listOf("no", "no thanks", "don't send", "cancel it", "stop", "mat karo", "vaddu")) {
+            assertEquals(phrase, JarvisCommand.ConfirmAction(false), answer(phrase))
+        }
+        for (phrase in listOf("yesterday", "yes, but don't send", "yes if it is ready", "confirmation pending",
+                "send me the information", "however", "notebook", "stopwatch", "surely not", "send it tomorrow",
+                "okay but wait", "yes or no", "Jarvisville, yes")) {
+            assertFalse(phrase, answer(phrase) is JarvisCommand.ConfirmAction)
+        }
+        assertFalse(CommandParser.parse("yes").command is JarvisCommand.ConfirmAction)
+    }
 }
