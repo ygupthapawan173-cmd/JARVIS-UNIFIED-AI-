@@ -25,6 +25,19 @@ class VideoStudio:AppCompatActivity() {
                 com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(context,Intent(context,VideoStudio::class.java))
                 return true
             }
+            ReelPlan.parse(raw)?.let { order ->
+                val current=active?.get()
+                if(current!=null) current.runOnUiThread {
+                    if(!current.busy && current.scenes.isEmpty()) {
+                        current.topic.setText(order.topic)
+                        current.make(order.seconds)
+                    } else Toast.makeText(current,"Finish the current reel first",Toast.LENGTH_SHORT).show()
+                } else {
+                    com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(context,
+                        Intent(context,VideoStudio::class.java).putExtra("topic",order.topic).putExtra("seconds",order.seconds))
+                }
+                return true
+            }
             val studio=active?.get() ?: return false
             val match=Regex("^(?:replace scene |change scene )?([1-8]|ఒకటో|రెండో|మూడో|మూడవ|నాలుగో|ఐదో|ఆరో|ఏడో|ఎనిమిదో)(?: సీన్ (?:మార్చు|మార్చండి)(?: వాయిస్ అలాగే ఉంచు)?)?$").matchEntire(raw)
             val scene=match?.groupValues?.get(1)
@@ -53,6 +66,7 @@ class VideoStudio:AppCompatActivity() {
     private lateinit var topic:EditText
     private lateinit var caption:EditText
     private lateinit var music:CheckBox
+    private var style=ReelStyle()
     private var replace=false
     private var output:Uri?=null
     private val picker=registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris->
@@ -89,6 +103,11 @@ class VideoStudio:AppCompatActivity() {
         root.label("‹   JARVIS    /    Video Studio",19){finish()}
         topic=input("Topic   ·   e.g. waterfalls")
         root.addView(topic)
+        val quick=LinearLayout(this);root.addView(quick)
+        quick.label("Create Telugu reel",15) {
+            AlertDialog.Builder(this).setTitle("Reel duration").setItems(arrayOf("15 seconds","30 seconds","45 seconds")) { _,i -> make((i+1)*15) }.show()
+        }
+        quick.label("Style",15){chooseStyle()}
         val source=LinearLayout(this);root.addView(source)
         source.label("Find open clips",14){ find(false) }
         source.label("+  Device",14){ replace=false;picker.launch(arrayOf("video/*")) }
@@ -123,23 +142,76 @@ class VideoStudio:AppCompatActivity() {
             AlertDialog.Builder(this).setTitle("Source pages").setMessage(scenes.joinToString("\n\n"){it.source}).setPositiveButton("OK",null).show()
         }
         val request=intent.getStringExtra("topic")
-        if(!request.isNullOrBlank()){topic.setText(request);find(false)}
+        if(!request.isNullOrBlank() && savedInstanceState==null){
+            topic.setText(request)
+            val seconds=intent.getIntExtra("seconds",0)
+            if(seconds in 3..48) make(seconds) else find(false)
+        }
+    }
+    private fun chooseStyle(){
+        val panel=column().apply { setPadding(dp(20),dp(12),dp(20),dp(8));setBackgroundColor(Color.rgb(5,17,38)) }
+        val brand=input("Optional @handle or end card").apply { setText(style.brand);isSingleLine=true }
+        panel.addView(brand)
+        val pulse=CheckBox(this).apply { text="Voice animation";setTextColor(Color.WHITE);isChecked=style.pulse }
+        panel.addView(pulse)
+        val accents=listOf(0xFF5DFFDF.toInt(),0xFFFFD262.toInt(),0xFFFF92D8.toInt())
+        val choice=RadioGroup(this)
+        listOf("Mint","Gold","Rose").forEachIndexed { i,name ->
+            choice.addView(RadioButton(this).apply { id=View.generateViewId();text=name;setTextColor(accents[i]);isChecked=style.accent==accents[i] })
+        }
+        panel.addView(choice)
+        AlertDialog.Builder(this).setTitle("Captions & end card").setView(panel)
+            .setPositiveButton("Apply"){_,_->
+                val index=choice.indexOfChild(choice.findViewById<View>(choice.checkedRadioButtonId))
+                style=ReelStyle(accents.getOrElse(index){ accents.first() },pulse.isChecked,brand.text.toString().trim().take(60))
+            }.setNegativeButton("Cancel",null).show()
+    }
+    private fun make(seconds:Int){
+        val q=topic.text.toString().trim()
+        val bed=music.isChecked
+        runTask("Finding clips…"){
+            require(q.isNotBlank()){"Enter a topic first"}
+            saveCaption()
+            if(scenes.isEmpty()){
+                val clips=ReelEngine.collect(this,q,8,prefs.getStringSet("used",emptySet()).orEmpty(),seconds*1000L){ msg->runOnUiThread { state.text=msg } }
+                insert(clips)
+            }
+            val durations=ReelPlan.cuts(scenes.map {it.ms},seconds*1000L)
+            val cut=durations.mapIndexed { i,ms->scenes[i].copy(ms=ms) }
+            state.text="Writing hook & Telugu voice…"
+            val n=ReelEngine.narrate(q,maxOf(2,seconds*5/6))
+            val ready=ReelEngine.subtitles(cut,n)
+            scenes.clear();scenes.addAll(ready);undo=null;voice=n.pcm
+            show(0)
+            render(bed)
+        }
+    }
+    private suspend fun render(bed:Boolean) {
+        state.text="Rendering & checking MP4…"
+        preview.stopPlayback()
+        output=ReelEngine.export(this,scenes.toList(),voice,bed,style)
+        record(scenes)
+        state.text="Saved • Movies/JARVIS • Tap to replay"
+        preview.setOnPreparedListener { it.start() }
+        preview.setVideoURI(output)
     }
     private fun runTask(label:String,block:suspend ()->Unit) {
         if(busy)return
         lifecycleScope.launch {
             busy=true
             state.text=label
-            caption.isEnabled=false
+            caption.isEnabled=false;topic.isEnabled=false;music.isEnabled=false
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             try{block()}
             catch(e:TimeoutCancellationException){state.text="Timed out • Retry"}
             catch(e:CancellationException){throw e}
             catch(e:Exception){state.text=(e.message ?: "Failed • Retry").take(130)}
-            finally{busy=false;caption.isEnabled=true}
+            finally{busy=false;caption.isEnabled=true;topic.isEnabled=true;music.isEnabled=true
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}
         }
     }
     private fun saveCaption(){
-        if(selected in scenes.indices)scenes[selected]=scenes[selected].copy(caption=caption.text.toString().take(180))
+        if(selected in scenes.indices)scenes[selected]=scenes[selected].copy(caption=caption.text.toString().take(500))
     }
     private fun show(i:Int){
         selected=i
@@ -218,11 +290,7 @@ class VideoStudio:AppCompatActivity() {
         saveCaption()
         runTask("Rendering MP4…"){
             require(scenes.isNotEmpty()){"Choose clips first"}
-            preview.stopPlayback()
-            output=ReelEngine.export(this,scenes.toList(),voice,music.isChecked)
-            record(scenes)
-            state.text="Saved   •   $output"
-            preview.setOnPreparedListener { it.start() };preview.setVideoURI(output)
+            render(music.isChecked)
         }
     }
     private fun record(items:List<Shot>){
@@ -242,7 +310,7 @@ class VideoStudio:AppCompatActivity() {
                             state.text="Reel ${done+1} • $q"
                             val items=ReelEngine.collect(this,q,5,prefs.getStringSet("used",emptySet()).orEmpty()){}
                             val n=ReelEngine.narrate(q,(items.sumOf{it.ms}/1200).toInt())
-                            ReelEngine.export(this,ReelEngine.subtitles(items,n),n.pcm,music.isChecked)
+                            ReelEngine.export(this,ReelEngine.subtitles(items,n),n.pcm,music.isChecked,style)
                             record(items);done++
                         }catch(e:CancellationException){throw e}catch(e:Exception){state.text="Saved $done • "+e.message?.take(80);return@runTask}
                     }

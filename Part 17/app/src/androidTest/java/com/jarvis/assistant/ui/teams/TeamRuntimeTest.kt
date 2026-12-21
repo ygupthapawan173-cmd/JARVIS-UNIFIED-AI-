@@ -55,6 +55,29 @@ class TeamRuntimeTest {
         }
     }
 
+    @Test fun reelExport() {
+        val c=instrumentation.targetContext
+        val file=java.io.File(c.cacheDir,"reel-test.mp4")
+        val fixture=runCatching { instrumentation.context.assets.open(file.name) }.getOrNull()
+        org.junit.Assume.assumeNotNull(fixture)
+        requireNotNull(fixture).use { input -> file.outputStream().use { input.copyTo(it) } }
+        val shot=Shot(android.net.Uri.fromFile(file),"తెలుగు మాట","Generated",1600L)
+        val pcm=ByteArray(48*3000) { if(it%2==0) 0 else (if(it%120<60) 9 else -9).toByte() }
+        val clips=listOf(shot,shot.copy(caption="రెండో సీన్"))
+        val overlay=ReelOverlay(clips,pcm,ReelStyle())
+        val first=overlay.getBitmap(0).generationId
+        assertNotEquals(first,overlay.getBitmap(1100000).generationId)
+        val uri=kotlinx.coroutines.runBlocking { ReelEngine.export(c,clips,pcm,false,ReelStyle(brand="@test")) }
+        try {
+            val metadata=android.media.MediaMetadataRetriever()
+            try {
+                metadata.setDataSource(c,uri)
+                assertTrue(ReelEngine.length(c,uri) in 2800L..3650L)
+                assertNotNull(metadata.getFrameAtTime(2400000L,android.media.MediaMetadataRetriever.OPTION_CLOSEST))
+            }finally{metadata.release()}
+        } finally { c.contentResolver.delete(uri,null,null);file.delete() }
+    }
+
     @Test fun editorLoads() {
         ActivityScenario.launch(VideoStudio::class.java).use { scenario ->
             scenario.onActivity { a ->
@@ -62,6 +85,8 @@ class TeamRuntimeTest {
                 label(root,"Find open clips")
                 label(root,"Export MP4")
                 label(root,"Replace")
+                label(root,"Create Telugu reel")
+                label(root,"Style")
             }
         }
     }

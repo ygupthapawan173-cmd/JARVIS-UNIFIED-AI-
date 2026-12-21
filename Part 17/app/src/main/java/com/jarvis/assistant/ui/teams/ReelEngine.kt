@@ -38,8 +38,21 @@ internal object ReelEngine {
     private fun request(url:String)=client.newCall(Request.Builder().url(url)
         .header("User-Agent","JarvisReels/1.0 (https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-)").build()).execute()
 
-    suspend fun collect(c:Context,topic:String,count:Int,exclude:Set<String>,status:(String)->Unit):List<Shot> = withContext(Dispatchers.IO) {
-        val q=Uri.encode(topic.take(100)+" filetype:video")
+    private fun searchTerm(topic:String):String {
+        if(topic.none { it in '\u0C00'..'\u0C7F' }) return topic
+        val url="https://te.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1&prop=langlinks&lllang=en&titles="+Uri.encode(topic.take(100))
+        return try {
+            request(url).use { res ->
+                if(!res.isSuccessful) return topic
+                JSONObject(res.body!!.string()).optJSONObject("query")?.optJSONArray("pages")?.optJSONObject(0)
+                    ?.optJSONArray("langlinks")?.optJSONObject(0)?.optString("title")?.takeIf { it.isNotBlank() } ?: topic
+            }
+        }catch(_:IOException){topic}catch(_:org.json.JSONException){topic}
+    }
+
+    suspend fun collect(c:Context,topic:String,count:Int,exclude:Set<String>,targetMs:Long=Long.MAX_VALUE,status:(String)->Unit):List<Shot> = withContext(Dispatchers.IO) {
+        require(count>0){"Eight scene limit"}
+        val q=Uri.encode(searchTerm(topic).take(100)+" filetype:video")
         val url="https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch="+q+
             "&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiextmetadatafilter=LicenseShortName%7CLicenseUrl%7CAttributionRequired"
         val pages=request(url).use {
@@ -51,7 +64,7 @@ internal object ReelEngine {
         dir.listFiles()?.filter { System.currentTimeMillis()-it.lastModified()>86400000L }?.forEach { it.delete() }
         for(i in 0 until pages.length()) {
             ensureActive()
-            if (out.size>=count) break
+            if (out.size>=count || out.sumOf { it.ms }>=targetMs) break
             val info=pages.getJSONObject(i).optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
             val meta=info.optJSONObject("extmetadata") ?: continue
             val license=meta.optJSONObject("LicenseShortName")?.optString("value").orEmpty().lowercase()
@@ -96,7 +109,7 @@ internal object ReelEngine {
         val text=StringBuilder()
         lateinit var ws:GeminiLiveWebSocket
         ws=GeminiLiveWebSocket(prefs.apiKey.trim(),prefs.aiModel,"Despina",
-            "Speak a short original Telugu reel voice-over on the supplied topic. Only narrate the script. No introductions, directions, tool calls or unsupported factual claims. Keep within $seconds seconds.",
+            "Speak a short original Telugu reel voice-over on the supplied topic. Start with an engaging hook, give one clear idea, finish with a short Telugu invitation to save the reel. Only narrate the script. No introductions, directions, tool calls or unsupported factual claims. Keep within $seconds seconds.",
             object:GeminiLiveWebSocket.Listener {
                 override fun onConnectionStateChanged(status:String) {
                     if(status=="LIVE")ws.sendClientContent("Topic: "+topic.take(400))
@@ -120,8 +133,18 @@ internal object ReelEngine {
     }
 
     fun subtitles(shots:List<Shot>,n:Narration):List<Shot> {
-        val captions=splitWords(shots.map{it.ms},n.text,n.pcm.size/48L)
-        return shots.mapIndexed { i,s->s.copy(caption=captions[i]) }
+        val length=n.pcm.size/48L
+        require(length in 1L..shots.sumOf { it.ms }) { "Voice too long • add clips or shorten narration" }
+        val levels=ReelPlan.levels(n.pcm)
+        require((levels.maxOrNull() ?: 0)>60) { "Voice is silent • retry narration" }
+        val words=ReelPlan.words(n.text,0L,length,levels)
+        var from=0L
+        return shots.map { shot ->
+            val until=from+shot.ms
+            val caption=words.filter { it.start in from until until }.joinToString(" "){ it.text }
+            from=until
+            shot.copy(caption=caption)
+        }
     }
     fun splitWords(times:List<Long>,text:String,total:Long):List<String>{
         val words=text.trim().split(Regex("\\s+"))
@@ -160,20 +183,13 @@ internal object ReelEngine {
             MediaItem.ClippingConfiguration.Builder().setEndPositionMs(s.ms).build()).build()
         val fx=mutableListOf<androidx.media3.common.Effect>(
             Presentation.createForWidthAndHeight(1080,1920,Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
-        if(s.caption.isNotBlank()){
-            val bitmap=Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888)
-            val canvas=Canvas(bitmap)
-            val p=TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color=Color.WHITE;textSize=54f;typeface=Typeface.DEFAULT_BOLD;setShadowLayer(6f,1f,3f,Color.BLACK) }
-            val lines=StaticLayout.Builder.obtain(s.caption,0,s.caption.length,p,960).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
-            canvas.translate(60f,1540f-lines.height)
-            canvas.drawRoundRect(-14f,-16f,974f,lines.height+15f,24f,24f,Paint().apply { color=0x99000000.toInt() })
-            lines.draw(canvas)
-            fx.add(OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(bitmap))))
-        }
         return EditedMediaItem.Builder(media).setRemoveAudio(true).setEffects(Effects(emptyList(),fx)).build()
     }
-    suspend fun export(c:Context,shots:List<Shot>,pcm:ByteArray?,music:Boolean):Uri=withContext(Dispatchers.IO) {
-        require(shots.isNotEmpty())
+    suspend fun export(c:Context,shots:List<Shot>,pcm:ByteArray?,music:Boolean,style:ReelStyle=ReelStyle()):Uri=withContext(Dispatchers.IO) {
+        require(shots.size in 1..8 && shots.all { it.ms in 1500L..6000L }){"Check scene lengths"}
+        val duration=shots.sumOf { it.ms }
+        require((pcm?.size ?: 0)<=duration*48){"Voice exceeds the timeline"}
+        require(shots.all { it.caption.length<=500 && it.caption.trim().split(Regex("""\s+""")).size*120L<=it.ms }){"Captions too fast • shorten scene text"}
         val dir=File(c.cacheDir,"render-"+java.util.UUID.randomUUID()).apply { mkdirs() }
         val out=File(dir,"final.mp4")
         try {
@@ -183,7 +199,12 @@ internal object ReelEngine {
                 wave(audio,shots.sumOf { it.ms },pcm,music)
                 tracks.add(EditedMediaItemSequence(listOf(EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(audio))).build())))
             }
-            val composition=Composition.Builder(tracks).build()
+            val composition=Composition.Builder(tracks).apply {
+                if(shots.any { it.caption.isNotBlank() } || style.brand.isNotBlank() || (style.pulse && pcm!=null)){
+                    val overlay=OverlayEffect(ImmutableList.of<TextureOverlay>(ReelOverlay(shots,pcm,style)))
+                    setEffects(Effects(emptyList(),listOf(overlay)))
+                }
+            }.build()
             withContext(Dispatchers.Main) {
                 val done=CompletableDeferred<Unit>()
                 val transformer=Transformer.Builder(c).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
@@ -196,7 +217,18 @@ internal object ReelEngine {
                 try { transformer.start(composition,out.absolutePath);withTimeout(360000L){ done.await() } }
                 finally { transformer.cancel() }
             }
-            check(out.length()>1024)
+            check(out.length()>1024){"Invalid MP4"}
+            val checkFile=MediaMetadataRetriever()
+            try {
+                checkFile.setDataSource(out.absolutePath)
+                fun meta(key:Int)=checkFile.extractMetadata(key)?.toIntOrNull() ?: 0
+                val w=meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                val h=meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                val rotated=meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)%180!=0
+                check(if(rotated) w>h else h>w){"Portrait export failed"}
+                check(abs(meta(MediaMetadataRetriever.METADATA_KEY_DURATION)-duration)<650L){"Incomplete MP4 • check clips"}
+                if(pcm!=null || music) check(checkFile.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes"){"Audio missing from MP4"}
+            }finally { checkFile.release() }
             val name="JARVIS-"+System.currentTimeMillis()+".mp4"
             if(Build.VERSION.SDK_INT<29){
                 val copy=File(c.getExternalFilesDir("Movies"),name)

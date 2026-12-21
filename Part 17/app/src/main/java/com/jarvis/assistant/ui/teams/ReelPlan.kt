@@ -1,0 +1,65 @@
+package com.jarvis.assistant.ui.teams
+
+/** All times in milliseconds. PCM is mono 24 kHz little endian signed 16 bit. */
+internal object ReelPlan {
+    data class Order(val topic:String,val seconds:Int)
+    private val order=Regex("""^(?:(?:నాకు|ఒక|please)\s+)*(.+?)\s+(?:మీద|గురించి|పై)\s+(?:ఒక\s+)?(?:(\d{1,2})\s*(?:సెకండ్ల|సెకన్ల|సెకనులు|seconds?|sec)\s+)?(?:తెలుగు\s+)?(?:రీల్|రీల్స్|reel)\s+(?:తయారు\s*|క్రియేట్\s*)?(?:చేయి|చేయండి|చెయ్|చేయ్|చెయ్యి|చేసేయ్|చెయ్యండి)$""")
+    fun parse(raw:String):Order? {
+        val s=raw.trim().lowercase().replace(Regex("""\s+""")," ")
+        val m=order.matchEntire(s) ?: Regex("""^(?:make|create) (?:a )?(?:(\d{1,2})[ -](?:sec|seconds?) )?(?:telugu )?reel (?:on|about) (.+)$""").matchEntire(s)?.let {
+            return request(it.groupValues[2],it.groupValues[1])
+        } ?: return null
+        return request(m.groupValues[1],m.groupValues[2])
+    }
+    private fun request(topic:String,duration:String):Order? {
+        val seconds=duration.toIntOrNull() ?: 30
+        return if(seconds in 3..48 && topic.length in 1..100) Order(topic,seconds) else null
+    }
+
+    fun cuts(available:List<Long>,target:Long):List<Long> {
+        require(available.isNotEmpty() && available.all { it>=1500L } && target>=1500L)
+        require(available.sum()>=target) { "Only "+available.sum()/1000+"s available • add clips or shorten reel" }
+        val count=available.indices.first { available.take(it+1).sum()>=target }+1
+        val result=available.take(count).toMutableList()
+        var excess=result.sum()-target
+        while(excess>0) {
+            val longest=result.indices.maxByOrNull { result[it] }!!
+            val take=minOf(excess, maxOf(1L,excess/count),result[longest]-1500L)
+            require(take>0) { "Clips too short for this timing" }
+            result[longest]-=take
+            excess-=take
+        }
+        return result
+    }
+
+    fun levels(pcm:ByteArray):List<Int> = List((pcm.size+959)/960) { frame ->
+        var sum=0
+        val from=frame*960
+        val end=minOf(pcm.size,from+960)
+        for(i in from until end-1 step 2)
+            sum+=kotlin.math.abs((pcm[i+1].toInt() shl 8) or (pcm[i].toInt() and 255))
+        sum/maxOf(1,(end-from)/2)
+    }
+
+    data class Word(val text:String,val start:Long,val end:Long)
+    // Approximate word timing weighted by base letters, skipping quiet windows.
+    fun words(text:String,start:Long,end:Long,levels:List<Int>):List<Word> {
+        val parts=text.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
+        if(parts.isEmpty() || end<=start) return emptyList()
+        val threshold=maxOf(60,(levels.maxOrNull() ?: 0)/35)
+        val voiced=levels.indices.filter { it*20L in start until end && levels[it]>=threshold }
+        val weights=parts.map { it.count { ch->ch.isLetterOrDigit() }.coerceIn(2,10) }
+        val total=weights.sum()
+        var n=0
+        return parts.mapIndexed { i,word ->
+            val first=n
+            n+=weights[i]
+            if(voiced.size<parts.size) Word(word,start+(end-start)*first/total,start+(end-start)*n/total)
+            else {
+                val a=voiced[voiced.size*first/total]*20L
+                val b=voiced[(voiced.size*n/total-1).coerceAtLeast(voiced.size*first/total)]*20L+20
+                Word(word,a,minOf(b,end))
+            }
+        }
+    }
+}

@@ -28,6 +28,9 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           cd "Part 17"
           chmod +x gradlew
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
+          mkdir -p app/src/androidTest/assets
+          ffmpeg -loglevel error -f lavfi -i color=c=blue:s=360x640:r=15 -t 2 -c:v libx264 -pix_fmt yuv420p -y app/src/androidTest/assets/reel-test.mp4
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
           ./gradlew --stop
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
@@ -41,9 +44,9 @@ jobs:
           script: |
             timeout 80 adb install -r "Part 17/app/build/outputs/apk/debug/app-debug.apk"
             timeout 80 adb install -r "Part 17/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
-            timeout -k 5 120 adb shell am instrument -w -r -e class com.jarvis.assistant.ui.teams.TeamRuntimeTest com.jarvis.assistant.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/teams-result
+            timeout -k 5 240 adb shell am instrument -w -r -e class com.jarvis.assistant.ui.teams.TeamRuntimeTest com.jarvis.assistant.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/teams-result
             timeout 10 adb logcat -b crash -d | tail -80
-            grep -F "OK (2 tests)" /tmp/teams-result
+            grep -F "OK (3 tests)" /tmp/teams-result
       - name: Report failing device tests
         if: failure()
         run: |
