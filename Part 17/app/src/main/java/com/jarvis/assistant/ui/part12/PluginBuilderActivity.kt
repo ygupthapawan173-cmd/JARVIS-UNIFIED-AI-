@@ -580,6 +580,13 @@ class PluginBuilderActivity : AppCompatActivity() {
                 backgroundBusy = VoiceBuild.running(snapshot)
                 backgroundStatus.visibility = if (snapshot == null) android.view.View.GONE else android.view.View.VISIBLE
                 backgroundStatus.text = snapshot?.optString("label").orEmpty()
+                if (snapshot?.optString("stage") == "failed" && task.text.isBlank() && voiceRequest.isBlank()
+                    && !task.hasFocus() && VoiceBuild.unlocked(this@PluginBuilderActivity)) {
+                    val previousText = snapshot.optString("request")
+                    if (VoiceBuild.reportOnly(previousText)) {
+                        backgroundStatus.text = "For an error report, open Evolution. No code change needed."
+                    } else if (previousText.isNotBlank()) task.setText(previousText)
+                }
                 readyRelease = if (snapshot?.optString("stage") == "ready") VoiceBuild.release(snapshot) else null
                 if (snapshot != null && snapshot.optString("stage") in setOf("green","review") && !busy) {
                     candidate = runCatching { VoiceBuild.decode(snapshot.getString("draft")) }.getOrNull()

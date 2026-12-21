@@ -35,6 +35,69 @@ internal object VoiceBuild {
     fun allowPalette(enabled: Boolean, request: String) = enabled && listOf(
         "test only","only test","do not","don't","without push","no push","no release","చేయకు","చెయ్యకు","వద్దు","మాత్రమే"
     ).none { request.contains(it,true) }
+    // Check the actual transcript before allowing a model-selected operation to write code.
+    fun reportOnly(text: String): Boolean {
+        val q = text.lowercase(java.util.Locale.ROOT).replace(Regex("\\s+")," ").trim()
+        if (q.isBlank()) return false
+        fun containsAny(vararg terms: String) = terms.any { q.contains(it) }
+        val check = containsAny("check","diagnos","report","inspect","cheppu","cheppava","చెక్","చెక్‌",
+            "చూడు","చూసి","చెప్పు","చెప్పవా","రిపోర్ట్","ఉన్నాయా","undaa","unnaya","any errors")
+        val issue = containsAny("error","bug","issue","problem","fail","health","ఎర్రర్","ఎరర్","ఎర్రోర్",
+            "లోప","సమస్య","ఫెయిల్","బగ్","diagnos","evolution report","ఎవల్యూషన్ రిపోర్ట్")
+        if (!check || !issue) return false
+        if (containsAny("don't fix","do not fix","without fixing","report only","just tell me",
+                "fix cheyaku","ఫిక్స్ చేయకు","మార్చకు","రిపోర్ట్ మాత్రమే")) return true
+        return !containsAny("fix","repair","resolve","patch","implement","modify","upgrade","write code",
+            "ఫిక్స్","రిపేర్","సరిచే","సరి చే","పరిష్కరి","మార్చు","కోడ్ రాయి")
+    }
+
+    fun localReport(c: Context): String {
+        val snapshot = runCatching { read(c) }.getOrNull()
+        val last = snapshot?.let {
+            if (it.optString("stage") == "failed") it.optString("reason","Last build stopped. No specific error was saved.")
+            else it.optString("label").take(170)
+        } ?: "No saved build."
+        return "JARVIS local observations only (30 days, up to 400). " +
+            com.jarvis.assistant.evolution.Evolution.summary(c).report +
+            "\nBuild: " + last + "\nCoding provider configured: " + CodingEngine.hasConfigured(c) +
+            "; GitHub key saved: " + (NativeCandidate.savedAutomationToken(c) != null) +
+            "; automatic tests: " + NativeCandidate.automaticTestsEnabled(c) +
+            ". No live connectivity or source scan performed."
+    }
+
+    data class Failure(val reason: String,val transient: Boolean = false)
+
+    // Only return fixed labels and status codes. Never persist exception text or expose credentials.
+    fun explain(e: Exception): Failure {
+        val msg = e.message.orEmpty()
+        val http = Regex("HTTP ([1-5][0-9]{2})").find(msg)?.groupValues?.get(1)
+        val github = msg.contains("GitHub",true)
+        val service = if (github) "GitHub" else "Coding provider"
+        return when {
+            e.javaClass.simpleName.contains("ForegroundServiceStartNotAllowed") ->
+                Failure("Android blocked background execution. Reopen JARVIS.",true)
+            e is java.net.SocketTimeoutException -> Failure("Network timeout.",true)
+            e is java.net.UnknownHostException -> Failure("Network name lookup failed.",true)
+            e is IOException -> Failure("Network or file transfer interrupted.",true)
+            msg.contains("quota cooldown",true) || http == "429" -> Failure("$service rate limit. Wait before retrying.",true)
+            http != null -> Failure("$service HTTP $http" + when (http) {
+                "401","403" -> " · Check access and quota."
+                "404" -> " · Resource unavailable."
+                else -> "."
+            },http in setOf("408","500","502","503","504"))
+            msg.contains("No supported") || msg.contains("unsupported files") ->
+                Failure("No valid target. Name one supported feature and the change you want.")
+            msg.contains("already running") -> Failure("Another code review is running.",true)
+            msg.contains("connection or response failed") -> Failure("Coding provider did not respond.",true)
+            msg.contains("Main changed") || msg.contains("stale",true) -> Failure("Source changed. Start a fresh request.")
+            msg.contains("Configure Kilo") -> Failure("Set up a coding provider.")
+            msg.contains("GitHub key missing") -> Failure("Save the GitHub key again.")
+            e is org.json.JSONException || msg.contains("Invalid source plan") -> Failure("Invalid structured response.")
+            e is NativeCandidate.ReviewRejected || msg.contains("Review pass") -> Failure("Code review rejected this change.")
+            else -> Failure("Stopped (" + e.javaClass.simpleName.take(55) + ").")
+        }
+    }
+
     fun canInstall(ready: Boolean, resumed: Boolean, unlocked: Boolean) = ready && resumed && unlocked
 
     fun decode(raw: String): NativeCandidate.Draft {
@@ -144,6 +207,7 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
     }
     private fun save(stage: String,label: String) {
         live()
+        if (!label.contains(" Retry ")) state.remove("phase")
         VoiceBuild.checkpoint(ctx,state,stage,label)
     }
     private fun finish(stage: String,label: String): Result {
@@ -151,7 +215,7 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
         runCatching { manager.notify(VoiceBuild.NOTICE+1,notice(label,false)) }
         return if (stage == "failed") Result.failure() else Result.success()
     }
-    private fun token() = requireNotNull(NativeCandidate.savedAutomationToken(ctx))
+    private fun token() = requireNotNull(NativeCandidate.savedAutomationToken(ctx)) { "GitHub key missing" }
     private fun draft() = VoiceBuild.decode(state.getString("draft"))
     private fun pin(p: NativeCandidate.Promotion) {
         state.put("commit",p.commit).put("tag",p.tag)
@@ -159,12 +223,16 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
     }
     private suspend fun generate() {
         val request = state.getString("request")
+        save("prepare","Checking source targets…")
         val paths = state.getJSONArray("paths")
         val plan = if (paths.length() == 0) NativeCandidate.discoverSourcePlan(ctx,request) else null
         val targets = plan?.targets ?: (0 until paths.length()).map { paths.getString(it) }
         val task = if (plan == null) request else request + "\nRead-only implementation blueprint (advisory):\n" + plan.blueprint
         live()
-        val next = NativeCandidate.generateReviewedCandidate(ctx,targets,task,expectedBase=plan?.base)
+        save("prepare","Generating code…")
+        val next = NativeCandidate.generateReviewedCandidate(ctx,targets,task,expectedBase=plan?.base) { note ->
+            save("prepare",if (note.startsWith("Review")) "Reviewing code…" else "Preparing source changes…")
+        }
         state.put("draft",next.json).put("task",task)
         save("test","Two reviews complete. Checking tests…")
     }
@@ -179,7 +247,12 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
             val label = state.getString("label")
             setForeground(info(label))
             when (stage) {
-                "prepare" -> { token(); generate() }
+                "prepare" -> {
+                    if (VoiceBuild.reportOnly(state.optString("request")))
+                        return finish("done","Read-only request. Check Evolution for the local report.")
+                    token()
+                    generate()
+                }
                 "test","wait","repair" -> {
                     val current = draft()
                     if (!state.optBoolean("auto") || !NativeCandidate.automaticTestsEnabled(ctx))
@@ -269,9 +342,25 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             if (!VoiceBuild.owns(VoiceBuild.read(ctx),id.toString())) return@withContext Result.success()
-            if (runAttemptCount < 4 && (e is IOException || state.optString("stage") in setOf("wait","release","confirm") ||
-                    e.javaClass.simpleName.contains("ForegroundServiceStartNotAllowed"))) Result.retry()
-            else finish("failed","Background task stopped. Check network, providers and GitHub status.")
+            val stage = state.getString("stage")
+            val failure = VoiceBuild.explain(e)
+            val phase = state.optString("phase").ifBlank {
+                when (stage) {
+                    "prepare" -> state.getString("label").substringBefore("…").take(65)
+                    "test","wait" -> "GitHub test"
+                    "repair" -> "Repair"
+                    "promote","confirm" -> "Main verification"
+                    else -> "Release verification"
+                }
+            }
+            state.put("phase",phase)
+            val reason = "$phase · " + failure.reason
+            state.put("reason",reason)
+            if (runAttemptCount < 4 && stage != "promote" &&
+                (failure.transient || stage in setOf("wait","release","confirm"))) {
+                save(stage,"$reason Retry " + (runAttemptCount+1) + "/4")
+                Result.retry()
+            } else finish("failed",reason)
         }
     }
 }

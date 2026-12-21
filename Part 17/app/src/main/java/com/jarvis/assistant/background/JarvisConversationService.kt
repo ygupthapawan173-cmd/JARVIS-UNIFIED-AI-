@@ -717,7 +717,8 @@ class JarvisConversationService : Service() {
             com.jarvis.assistant.util.PromptGenerator.generateSystemPrompt(
                 personality = preferences.personality,
                 userName = preferences.userName,
-                memoryContext = memoryContext + Evolution.voice(app),
+                memoryContext = memoryContext + Evolution.voice(app) +
+                    "\nWhen asked to check JARVIS for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
                 favoriteSong = favSong,
                 userBirthday = preferences.userBirthday,
                 userLocation = preferences.userLocation,
@@ -1849,7 +1850,14 @@ class JarvisConversationService : Service() {
                         val request = currentTurnUserText.toString().trim()
                         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
                         val native = com.jarvis.assistant.pro.NativeCandidate
-                        if (operation == "discover_tools" && request.isNotBlank() && request.length <= 6000) {
+                        if (com.jarvis.assistant.pro.VoiceBuild.reportOnly(request) &&
+                            operation !in setOf("read_source","discover_tools","discover_features","plan_features")) {
+                            val locked = keyguard?.isDeviceLocked == true
+                            result.put("success", !locked)
+                            result.put("message", if (locked) "Unlock to read the JARVIS error report."
+                                else com.jarvis.assistant.pro.VoiceBuild.localReport(applicationContext))
+                            result.put("system_directive","Read-only diagnostics. Briefly summarize recorded issues in the user's language. Do not open the builder, generate changes or run any further tools.")
+                        } else if (operation == "discover_tools" && request.isNotBlank() && request.length <= 6000) {
                             try {
                                 val report = com.jarvis.assistant.util.WebSearchEngine.discoverTools(
                                     request, args.optString("search_keywords", request), args.optInt("page", 1))
