@@ -71,6 +71,26 @@ object TeamRoster {
             .replace("మీటింగు", "meeting").replace("మీటింగ్", "meeting")
             .replace("వీడియో", "video").replace("కోడింగ్", "coding").replace("టీమ్", "team")
             .replace("టీం", "team").replace("స్టార్ట్", "start")
+        val clean = s.replace(Regex("""(?:team|టీమ|టీము|డిపార్ట్మెంట్|డిపార్టుమెంట్)\s*(?:తోటి|తో|ని|ను|కి|కు)"""), "team ")
+            .replace("టీముతో","team").replace("డిపార్ట్మెంట్","team")
+            .replace("meeting room","meeting").replace("meeting రూమ్","meeting")
+            .replace("meetingని","meeting").replace("meetingను","meeting")
+            .replace("ఓపెన్","open").replace("ఆన్","on").replace("మొదలు","start")
+            .replace(Regex("""\s+""")," ").trim()
+            .replaceFirst(Regex("""^(?:నాకు |మన |ఒక |ఇప్పుడు |దయచేసి |please )+"""), "")
+            .removeSuffix(" please").removeSuffix(" ప్లీజ్")
+        if (clean in setOf("meeting end చేయండి","meeting ఆపండి","meeting ముగించేయ్","meeting క్లోజ్ చేయి",
+                "end team meeting","stop team meeting","meeting కట్ చేయి")) return END
+        val verb = """(?:చేయండి|చెయ్యండి|చేయి|చెయ్యి|చెయ్|చేయ్|చెయి|చేసేయ్|చేసేయి|చేసేయండి|పెట్టు|పెట్టండి|chey|cheyyi|cheya|cheyandi)"""
+        val group = """(?:(video|coding|all) )?(?:team )?"""
+        val named = Regex("""$group(?:తో )?meeting (?:(?:on|start|open|రెడీ|ఏర్పాటు|కనెక్ట్|సెట్|కాల్)(?: ?$verb)?|ప్రారంభించండి|ప్రారంభించు|పెట్టు|పెట్టండి|మొదలుపెట్టు)""").matchEntire(clean)
+            ?: Regex("""(?:start|open|call|join|begin|launch|turn on) (?:a |the )?$group(?:meeting)""").matchEntire(clean)
+            ?: Regex("""(?:start|call|open) (?:a |the )?meeting with (?:the )?(coding|video) team""").matchEntire(clean)
+        if (named != null) return when(named.groupValues[1]) {
+            "coding" -> CODE
+            "video" -> VIDEO
+            else -> ALL
+        }
         if (s in setOf("end meeting","end the meeting","stop meeting","close meeting",
                 "meeting ఆపు","meeting ముగించు","meeting ముగించండి","meeting end చేయి")) return END
         if (s in setOf("meeting on","meeting ఆన్","meeting ఆన్ చేయ్","meeting ఆన్ చేయి","meeting ఆన్ చెయ్","meeting ఆన్ చెయ్యి",

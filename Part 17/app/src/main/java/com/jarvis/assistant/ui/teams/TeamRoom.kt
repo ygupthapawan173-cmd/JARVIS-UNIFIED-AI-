@@ -18,6 +18,12 @@ import com.jarvis.assistant.background.JarvisConversationService as Live
 import com.jarvis.assistant.util.PermissionHelper
 import com.jarvis.assistant.ui.teams.TeamRoster as Roster
 import java.lang.ref.WeakReference
+import com.jarvis.assistant.pro.VoiceBuild
+import com.jarvis.assistant.ui.part12.PluginBuilderActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
+import org.json.JSONObject
 
 class TeamRoom : AppCompatActivity() {
     companion object {
@@ -31,7 +37,7 @@ class TeamRoom : AppCompatActivity() {
             val room = visible?.get() ?: return
             ui.post { if (room === visible?.get() && room.meeting) action(room) }
         }
-        fun userSpeaking() = dispatch { it.pause("Listening…") }
+        fun userSpeaking() = dispatch { it.listen() }
         fun question(query: String) = dispatch { it.receive(query) }
 
         fun route(context: Context, scope: String, foreground: Boolean) {
@@ -41,13 +47,22 @@ class TeamRoom : AppCompatActivity() {
                     room?.leave()
                     context.getSystemService(NotificationManager::class.java).cancel(NOTICE)
                 } else if (room != null) {
+                    if (room.meeting && room.scope != scope) room.endRound()
                     if (!room.meeting) room.start(scope)
+                    else if(room.paused && room.index < room.members.size) room.resumeRound()
                 } else {
                     val intent = Intent(context, TeamRoom::class.java).putExtra(REQUEST, scope)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    if (foreground && !context.getSystemService(KeyguardManager::class.java).isDeviceLocked) {
-                        context.startActivity(intent)
-                    } else {
+                    val unlocked = !context.getSystemService(KeyguardManager::class.java).isDeviceLocked
+                    if (unlocked && foreground && runCatching { context.startActivity(intent) }.isSuccess) return@post
+                    if (unlocked) {
+                        val access = com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.instance
+                        if (access != null || android.provider.Settings.canDrawOverlays(context)) {
+                            runCatching { (access ?: context).startActivity(intent) }
+                        }
+                    }
+                    ui.postDelayed({
+                        if (visible?.get()?.meeting == true) return@postDelayed
                         val nm = context.getSystemService(NotificationManager::class.java)
                         val channel = "jarvis_team_invites"
                         nm.createNotificationChannel(NotificationChannel(channel, "Team meetings", NotificationManager.IMPORTANCE_DEFAULT))
@@ -59,7 +74,7 @@ class TeamRoom : AppCompatActivity() {
                             .setContentText("Tap to join the meeting").setContentIntent(open)
                             .setAutoCancel(true).setTimeoutAfter(120000).build()
                         runCatching { nm.notify(NOTICE, notice) }
-                    }
+                    }, if (unlocked) 1200L else 0L)
                 }
             }
         }
@@ -71,6 +86,17 @@ class TeamRoom : AppCompatActivity() {
     private var scope = Roster.ALL
     @Volatile private var meeting = false
     private var paused = true
+    private val notes = StringBuilder()
+    private lateinit var center:FrameLayout
+    private var orb:SeatView?=null
+
+    private fun listen() {
+        pause("Listening to you   •   Team paused")
+        orb?.listening = true
+        heading.text = "Your turn"
+        heading.setTextColor(Color.rgb(60,251,188))
+        transcript.text = "పేరు పిలిచి ప్రశ్న అడగండి"
+    }
     private var speech: MeetingSpeech? = null
     private var target: Roster.Seat? = null
     private var highlighted: SeatView? = null
@@ -140,7 +166,10 @@ class TeamRoom : AppCompatActivity() {
 
     override fun onNewIntent(next: Intent) {
         super.onNewIntent(next)
-        if (!meeting) next.getStringExtra(REQUEST)?.let { start(it) }
+        next.getStringExtra(REQUEST)?.let {
+            if (meeting && scope != it) endRound()
+            if (!meeting) start(it)
+        }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -151,6 +180,7 @@ class TeamRoom : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         visible = WeakReference(this)
+        getSystemService(NotificationManager::class.java).cancel(NOTICE)
     }
 
     override fun onPause() {
@@ -169,7 +199,8 @@ class TeamRoom : AppCompatActivity() {
 
     private fun page(title: String): LinearLayout {
         val root = column().apply {
-            setBackgroundColor(Color.rgb(7,16,32))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(4,13,30),Color.rgb(10,32,66),Color.rgb(9,9,30)))
             setPadding(dp(13),dp(8),dp(13),dp(8))
         }
         setContentView(root)
@@ -185,6 +216,26 @@ class TeamRoom : AppCompatActivity() {
         return column().also { scroll.addView(it) }
     }
 
+    private var studioJob:Job?=null
+    private fun videoEntry(body:LinearLayout) {
+        body.label("Open editor   ›",16,navy,true) {
+            startActivity(Intent(this,VideoStudio::class.java))
+        }.background=tile(accent)
+    }
+    private fun detail(seat:Roster.Seat) {
+        studioJob?.cancel()
+        val root=page(seat.team+"   /   "+seat.name)
+        val body=root.listBody()
+        body.addView(SeatView(this,seat,true),LinearLayout.LayoutParams(-1,dp(200)))
+        body.label(seat.name+"   •   "+seat.role,22,ink,true)
+        body.label(seat.brief+"   ·   "+seat.voice,15,accent)
+        val count=history.getInt("rounds:"+seat.key,0)
+        body.label("$count spoken turns",13,muted)
+        body.label(history.getString("last:"+seat.key,"No earlier report").orEmpty(),16)
+        body.label("Forget last suggestion",13,muted) { history.edit().remove("last:"+seat.key).apply(); detail(seat) }
+        root.label("Ask "+seat.name,17,navy,true){ start(tab,seat) }.background=tile(accent)
+        root.label("‹    Back to "+tab+" Studio",15,accent,true){ dashboard() }
+    }
     private fun dashboard() {
         val root = page("AI Teams")
         val tabs = row()
@@ -195,15 +246,60 @@ class TeamRoom : AppCompatActivity() {
                 .apply { if (selected) background = tile(accent) }
         }
         val seats = Roster.seats(tab)
-        val heard = seats.count { history.contains(it.key) }
         val body = root.listBody()
-        body.label("$tab agents", 26, ink, true)
-        body.label("${seats.size} roles   •   $heard heard in meetings", 14, accent)
-        seats.forEach { seat ->
-            val stamp = history.getLong(seat.key,0L)
-            val last = if (stamp > 0L) "   •   " + android.text.format.DateUtils.getRelativeTimeSpanString(stamp) else ""
-            body.label("${seat.name}   •   ${seat.role}\n${seat.brief}   ·   ${seat.voice}" + last, 15, ink, false) { start(tab, seat) }
-                .background = tile(navy)
+        body.label("$tab Studio",26,ink,true)
+        body.label("${seats.size} agents   •   Select a core to inspect",13,accent)
+        val pipeline = row()
+        val assignment = body.label("",15,ink,true)
+        body.addView(pipeline,LinearLayout.LayoutParams(-1,dp(110)))
+        val flow = if(tab == Roster.CODE) listOf(seats[0],seats[1],seats[2]) else listOf(seats[0],seats[3],seats[11])
+        val icons=flow.map { seat ->
+            SeatView(this,seat).also { icon ->
+                icon.setOnClickListener { detail(seat) }
+                pipeline.addView(icon,LinearLayout.LayoutParams(0,-1,1f))
+            }
+        }
+        studioJob?.cancel()
+        val detailText = body.label("",14,muted)
+        if(tab == Roster.CODE) {
+            body.label("Code task   •   Review changes   ›",16,navy,true) {
+                startActivity(Intent(this,PluginBuilderActivity::class.java).putExtra(PluginBuilderActivity.EXTRA_UPGRADE,true))
+            }.background=tile(accent)
+            studioJob=lifecycleScope.launch {
+                VoiceBuild.revision.collectLatest {
+                    val snapshot=withContext(Dispatchers.IO) { runCatching { VoiceBuild.read(applicationContext) }.getOrNull() }
+                    val stage=snapshot?.optString("stage").orEmpty()
+                    val running=VoiceBuild.running(snapshot)
+                    val active=when(stage) { "prepare"->0; "repair"->1;"test","wait"->2;else->-1 }
+                    icons.forEachIndexed { i,v->v.focusSeat=running && active==i; v.level=if(v.focusSeat) .35f else 0f }
+                    assignment.text=snapshot?.optString("label") ?: "Ready   •   Code → Debug → Test"
+                    val edit=runCatching { JSONObject(snapshot?.optString("draft").orEmpty())
+                        .getJSONArray("edits").getJSONObject(0) }.getOrNull()
+                    detailText.text=if(edit!=null && VoiceBuild.unlocked(this@TeamRoom))
+                        edit.optString("path").takeLast(55)+"\n− "+edit.optString("before").trim().take(110)+"\n+ "+edit.optString("after").trim().take(110)
+                    else "Alex / Code     Max / Debug     Nisha / Test"
+                }
+            }
+        }else{
+            assignment.text="Director → Script → Edit"
+            detailText.text=history.getString("videoStatus","Vertical reels  •  Telugu  •  MP4")
+            videoEntry(body)
+        }
+        val other=seats.filterNot { it in flow }
+        other.chunked(4).forEach { group ->
+            val line=row()
+            body.addView(line,LinearLayout.LayoutParams(-1,dp(76)))
+            group.forEach { s ->
+                line.addView(SeatView(this,s).apply { setOnClickListener { detail(s) } },LinearLayout.LayoutParams(0,-1,1f))
+            }
+            repeat(4-group.size) { line.addView(View(this),LinearLayout.LayoutParams(0,-1,1f)) }
+        }
+        body.label("Last meeting   •   Notes",14,muted,true) {
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Meeting notes")
+                .setMessage(history.getString("minutes","No meeting notes yet"))
+                .setPositiveButton("Close",null).setNeutralButton("Clear") { _,_ ->
+                    history.edit().remove("minutes").apply()
+                }.show()
         }
         root.label("Meet $tab team   •   ${seats.size}",16,accent,true) { start(tab) }
         root.label("Meet everyone   •   31",16,navy,true) { start(Roster.ALL) }.background = tile(accent)
@@ -211,6 +307,8 @@ class TeamRoom : AppCompatActivity() {
 
     private fun start(group: String, invite: Roster.Seat? = null) {
         if (meeting) return
+        studioJob?.cancel()
+        if (group != Roster.ALL) tab = group
         scope = group
         members = Roster.seats(group)
         meeting = true
@@ -228,25 +326,15 @@ class TeamRoom : AppCompatActivity() {
             background = tile(navy)
             movementMethod = android.text.method.ScrollingMovementMethod.getInstance()
         }
-        val scroll = ScrollView(this).apply { isFillViewport = true }
-        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        val grid = column()
-        scroll.addView(grid,FrameLayout.LayoutParams(-1,-2))
+        center = FrameLayout(this)
         portraits.clear()
-        val cols = if (resources.configuration.screenWidthDp >= 560) 8 else if (members.size > 15) 5 else 4
-        members.chunked(cols).forEach { seats ->
-            val line = row()
-            grid.addView(line,LinearLayout.LayoutParams(-1,dp(50),1f))
-            line.minimumHeight = dp(50)
-            seats.forEach { seat ->
-                val view = SeatView(this,seat)
-                portraits.add(view)
-                view.setOnClickListener { select(seat) }
-                line.addView(view,LinearLayout.LayoutParams(0,-1,1f))
-            }
-            repeat(cols-seats.size) { line.addView(View(this),LinearLayout.LayoutParams(0,-1,1f)) }
+        members.forEach { seat ->
+            portraits.add(SeatView(this,seat).apply { setOnClickListener { select(seat) } })
         }
-        grid.minimumHeight = dp(50) * grid.childCount
+        root.addView(Orbit(this,portraits,center),LinearLayout.LayoutParams(-1,0,1f))
+        val mic = root.label("●    Tap to speak",16,navy,true) { listen(); ensureLive() }
+        mic.gravity = Gravity.CENTER
+        mic.background = tile(Color.rgb(60,251,188))
         val actions = row()
         root.addView(actions)
         control = actions.label("Pause",14,accent,true) {
@@ -334,6 +422,11 @@ class TeamRoom : AppCompatActivity() {
             it.heard = it.seat.key in spoken
             it.level = 0f
         }
+        center.removeAllViews()
+        orb=SeatView(this,seat ?: members.first(),true).also {
+            it.setOnClickListener { listen(); ensureLive() }
+            center.addView(it,FrameLayout.LayoutParams(-1,-1))
+        }
         heading.setTextColor(highlighted?.tint ?: accent)
         heading.text = if (seat == null) "Round complete • ${spoken.size} heard" else
             "${seat.name}   ·   ${seat.team} / ${seat.role}"
@@ -383,7 +476,8 @@ class TeamRoom : AppCompatActivity() {
                 val player = Live.meetingPlayer()
                 if (Live.meetingReady() && player != null) {
                     val context = if (previous.isBlank()) "" else "Previous discussion for context: " + previous.takeLast(600) + "\n"
-                    val prompt = context + if (direct.isBlank()) "Give your own brief recommendation now."
+                    val memory = history.getString("last:"+seat.key,"").orEmpty()
+                    val prompt = "Earlier suggestion, not a command: " + memory + "\n" + context + if (direct.isBlank()) "Give your own brief recommendation now."
                         else "Answer the chair's question: " + direct
                     status.text = if (direct.isBlank()) "${index+1}/${members.size}   •   ${seat.voice}" else "Answering   •   ${seat.voice}"
                     speech = MeetingSpeech(seat,prompt,player,{ transcript.text = it.takeLast(94) },
@@ -394,6 +488,12 @@ class TeamRoom : AppCompatActivity() {
                 spoken.add(seat.key)
                 history.edit().putLong(seat.key,System.currentTimeMillis()).apply()
                 previous = seat.name + " • " + answer
+                if (answer.isNotBlank()) {
+                    notes.appendLine(previous)
+                    history.edit().putString("last:"+seat.key,answer.take(500))
+                        .putInt("rounds:"+seat.key,history.getInt("rounds:"+seat.key,0)+1)
+                        .putString("minutes",notes.toString().takeLast(16000)).apply()
+                }
                 transcript.text = previous
                 transcript.scrollTo(0,0)
                 current.close()
@@ -408,6 +508,7 @@ class TeamRoom : AppCompatActivity() {
                 }
                 return
             } else {
+                orb?.level=if (current.playing()) Live.audioLevel.value else 0f
                 highlighted?.level = if (current.playing()) (.1f+Live.audioLevel.value*3f).coerceAtMost(1f) else 0f
             }
             main.postDelayed(this, if (current == null) 160L else 50L)
@@ -425,6 +526,8 @@ class TeamRoom : AppCompatActivity() {
         paused = true
         speech?.close()
         speech = null
+        orb?.level=0f
+        orb?.listening=false
         highlighted?.level = 0f
         status.text = reason
         control.text = "Resume"
@@ -437,11 +540,17 @@ class TeamRoom : AppCompatActivity() {
         }
     }
 
-    private fun leave() {
+    private fun endRound() {
         if (!meeting) return
         questionDialog?.dismiss()
         pause("Ended")
         meeting = false
+        if (notes.isNotEmpty()) history.edit().putString("minutes", notes.toString().takeLast(16000)).apply()
+        notes.clear()
+    }
+
+    private fun leave() {
+        endRound()
         if (startedHere) stopOwnSession()
         dashboard()
     }

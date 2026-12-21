@@ -3,97 +3,139 @@ package com.jarvis.assistant.ui.teams
 import android.content.Context
 import android.graphics.*
 import android.view.View
+import android.widget.FrameLayout
 import kotlin.math.*
+import com.jarvis.assistant.background.JarvisConversationService as Live
 
-/** Compact, touchable portrait. Only the speaker invalidates during playback. */
-class SeatView(context: Context, val seat: TeamRoster.Seat) : View(context) {
-    private val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        typeface = Typeface.DEFAULT_BOLD
+class SeatView(context:Context,val seat:TeamRoster.Seat,val hero:Boolean=false):View(context){
+    private val id=TeamRoster.seats(TeamRoster.ALL).indexOf(seat)
+    private val hue=when(seat.name) {
+        "Alex"->197f; "Max"->29f; "Nisha"->276f; "Ira"->155f
+        else->(id*137.51f+177f)%360f
     }
-    private val seed = seat.name.hashCode() and 0xffff
-    private val hue = when (seat.team) {
-        TeamRoster.CODE -> 249
-        TeamRoster.VIDEO -> 164
-        else -> 24
-    } + seed % 34
-    val tint = Color.HSVToColor(floatArrayOf(hue.toFloat(), .52f, 1f))
-    private val skin = Color.HSVToColor(floatArrayOf(18f + seed%14, .26f + seed%22/100f, .98f - seed%27/100f))
-    private val hair = Color.rgb(23 + seed%49, 21 + seed%20, 39 + seed%31)
-    private val scale = resources.displayMetrics.density
-    var focusSeat = false
-        set(value) { field = value; isSelected = value; invalidate() }
-    var heard = false
-        set(value) { field = value; invalidate() }
-    var level = 0f
-        set(value) { field = value; invalidate() }
-
-    init {
-        isFocusable = true
-        contentDescription = "Ask ${seat.name}, ${seat.team} ${seat.role}"
+    val tint=Color.HSVToColor(floatArrayOf(hue,.7f,1f))
+    private val jade=Color.rgb(60,251,188)
+    private val dark=Color.HSVToColor(floatArrayOf((hue+34)%360,.98f,.48f))
+    private val p=Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign=Paint.Align.CENTER;typeface=Typeface.DEFAULT_BOLD }
+    private val facet=Path().apply {
+        when(id%4){
+            0->{moveTo(-.2f,.15f);cubicTo(-.88f,-.18f,-.39f,-.75f,.59f,-.87f);quadTo(.08f,-.48f,-.2f,.15f)}
+            1->{moveTo(-.55f,.24f);lineTo(-.5f,-.45f);lineTo(.62f,-.9f);lineTo(.24f,-.04f)}
+            2->{moveTo(0f,.24f);quadTo(-.64f,-.28f,0f,-1f);quadTo(.56f,-.34f,0f,.24f)}
+            else->{addOval(-.35f,-.96f,.33f,.48f,Path.Direction.CW);addOval(-.28f,-.75f,.27f,.34f,Path.Direction.CCW)}
+        }
+        close()
     }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val x = width / 2f
-        val textH = min(13f*scale,height*.24f)
-        val y = (height - textH - scale) / 2f
-        val r = min(x*.66f,y*.73f)
-        if (r < 1f) return
-        brush.style = Paint.Style.FILL
-        brush.color = if (focusSeat || isPressed) Color.rgb(32,53,81) else Color.rgb(15,28,49)
-        canvas.drawRoundRect(scale,scale,width-scale,height-scale,12*scale,12*scale,brush)
-        if (focusSeat) {
-            brush.style = Paint.Style.STROKE
-            brush.strokeWidth = scale * 1.55f
-            brush.color = tint
-            canvas.drawCircle(x,y,r*1.09f,brush)
-            if (level > 0f) {
-                brush.alpha = 110
-                brush.strokeWidth = r*.13f
-                canvas.drawCircle(x,y,r*(1.16f+.14f*level),brush)
-                brush.alpha = 255
-                brush.strokeWidth = 1.6f*scale
-                for (i in -2..2) {
-                    val bar = r * (.05f + level * (.16f + .26f * abs(cos(i*1.4f+level*3f))))
-                    val bx = x + (if (i < 0) -1 else 1) * (x*.73f + abs(i)*2.4f*scale)
-                    canvas.drawLine(bx,y-bar,bx,y+bar,brush)
+    private val shine=LinearGradient(-.47f,-.79f,.42f,.08f,intArrayOf(dark,tint,Color.WHITE,tint,dark),
+        floatArrayOf(0f,.36f,.48f,.61f,1f),Shader.TileMode.CLAMP)
+    private fun light(color:Int)=RadialGradient(0f,0f,1.4f,color and 0x66ffffff,Color.TRANSPARENT,Shader.TileMode.CLAMP)
+    private val glow=light(tint)
+    private val green=light(jade)
+    var focusSeat=false
+        set(v){field=v;isSelected=v;invalidate()}
+    var heard=false
+        set(v){field=v;invalidate()}
+    var level=0f
+        set(v){field=v;invalidate()}
+    var listening=false
+        set(v){field=v;invalidate()}
+    init { isFocusable=true;contentDescription="Ask ${seat.name}, ${seat.team} ${seat.role}" }
+    override fun onDraw(c:Canvas){
+        val time=(android.os.SystemClock.uptimeMillis()%360000L)/1000f
+        val textSpace=if(hero) 0f else min(height*.24f,14f*resources.displayMetrics.density)
+        val r=min(width.toFloat(),height-textSpace)*(if(hero) .345f else .36f)
+        if(r<1f)return
+        val amplitude=if(listening) Live.audioLevel.value.coerceIn(.05f,1f) else level
+        c.save()
+        c.translate(width*.5f,(height-textSpace)*.5f)
+        c.scale(r,r)
+        p.style=Paint.Style.FILL
+        p.shader=if(listening) green else glow
+        c.drawCircle(0f,0f,1.39f,p)
+        p.shader=null
+        if(hero || focusSeat){
+            p.color=if(listening) jade else tint
+            p.strokeWidth=.018f
+            p.style=Paint.Style.STROKE
+            c.drawCircle(0f,0f,1.07f,p)
+            if(hero){
+                c.save()
+                repeat(96){i->
+                    val h=.03f+amplitude*(.07f+.19f*abs(sin(i*.74f+time*8)))
+                    p.alpha=if(i%3==0) 230 else 140
+                    c.drawLine(0f,1.12f,0f,1.12f+h,p)
+                    c.rotate(3.75f)
                 }
-            }
-            brush.style = Paint.Style.FILL
-        }
-        brush.color = tint
-        canvas.drawCircle(x,y,r,brush)
-        canvas.save()
-        canvas.translate(x,y)
-        canvas.scale(r,r)
-        brush.color = hair
-        canvas.drawOval(-.64f,-.92f,.64f,if(seed%2==0) .60f else .1f,brush)
-        brush.color = skin
-        canvas.drawOval(-.51f,-.68f,.51f,.61f,brush)
-        brush.color = hair
-        canvas.rotate((seed%41-20).toFloat(),0f,-.56f)
-        canvas.drawOval(-.56f,-.82f,.53f,-.40f,brush)
-        canvas.rotate(-(seed%41-20).toFloat(),0f,-.56f)
-        for (side in listOf(-1,1)) {
-            canvas.drawCircle(side*.205f,-.04f,.061f,brush)
-            if (seed%3 == 0) {
-                brush.style = Paint.Style.STROKE
-                brush.strokeWidth = .035f
-                canvas.drawCircle(side*.205f,-.04f,.174f,brush)
-                brush.style = Paint.Style.FILL
+                c.restore()
             }
         }
-        canvas.drawOval(-.135f,.265f,.135f,.307f + level*.13f,brush)
-        canvas.restore()
-        brush.color = if (focusSeat) tint else Color.WHITE
-        brush.textSize = textH*.94f
-        if (brush.measureText(seat.name)>width-4*scale)
-            brush.textSize *= (width-4*scale).coerceAtLeast(1f)/brush.measureText(seat.name)
-        canvas.drawText(seat.name,x,height-4*scale,brush)
-        if (heard) {
-            brush.color = tint
-            canvas.drawCircle(width-7*scale,7*scale,2.5f*scale,brush)
+        p.alpha=255
+        if(listening){
+            p.color=jade
+            p.strokeWidth=.035f
+            for(i in -16..16){
+                val h=.045f+amplitude*abs(sin(i*.52f+time*5))*(.7f-abs(i)*.035f)
+                c.drawLine(i*.05f,-h,i*.05f,h,p)
+            }
+        }else{
+            c.rotate((id*47%360).toFloat()+if(hero||level>0) time*9f else 0f)
+            val blades=2+id/4
+            repeat(blades){
+                p.style=Paint.Style.FILL
+                p.shader=shine
+                p.alpha=222
+                c.drawPath(facet,p)
+                p.shader=null
+                p.color=Color.WHITE
+                p.alpha=165
+                p.strokeWidth=.012f
+                p.style=Paint.Style.STROKE
+                c.drawPath(facet,p)
+                c.rotate(360f/blades)
+            }
+            p.style=Paint.Style.FILL
+            p.shader=shine
+            p.alpha=255
+            c.drawCircle(0f,0f,.19f+(id%3)*.04f,p)
+            p.shader=null
+        }
+        c.restore()
+        if(!hero){
+            p.style=Paint.Style.FILL
+            p.color=if(heard) jade else if(focusSeat) tint else Color.WHITE
+            p.textSize=textSpace*.88f
+            p.textSize*=min(1f,(width-3f)/p.measureText(seat.name).coerceAtLeast(1f))
+            c.drawText(seat.name,width*.5f,height-2f,p)
+        }
+        if(hero || level>0f) postInvalidateDelayed(33)
+    }
+}
+
+internal class Orbit(context:Context,private val seats:List<SeatView>,val core:FrameLayout):FrameLayout(context){
+    private val pen=Paint(Paint.ANTI_ALIAS_FLAG).apply { color=0x4463D0FF;style=Paint.Style.STROKE;strokeWidth=2f }
+    init { setWillNotDraw(false);addView(core);seats.forEach { addView(it) } }
+    override fun onDraw(c:Canvas){
+        super.onDraw(c)
+        c.drawOval(width*.082f,height*.082f,width*.918f,height*.918f,pen)
+        if(seats.size>16)c.drawOval(width*.225f,height*.225f,width*.775f,height*.775f,pen)
+    }
+    override fun onLayout(changed:Boolean,l:Int,t:Int,r:Int,b:Int){
+        val many=seats.size>16
+        val short=min(width,height)
+        fun place(v:View,x:Float,y:Float,w:Int,h:Int){
+            v.measure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY))
+            val left=x.toInt()-w/2;val top=y.toInt()-h/2
+            v.layout(left,top,left+w,top+h)
+        }
+        val size=(short*(if(many) .39f else .62f)).toInt()
+        place(core,width*.5f,height*.5f,size,size)
+        seats.forEachIndexed { i,v->
+            val inner=many && i>=19
+            val n=if(!many) seats.size else if(inner) seats.size-19 else 19
+            val a=(i-(if(inner)19 else 0))*2*PI/n-PI/2
+            val d=if(inner) .275f else .418f
+            val w=(short*min(.16f,5f*d/n)).toInt()
+            place(v,width*(.5f+d*cos(a).toFloat()),height*(.5f+d*sin(a).toFloat()),w,min((height*.165f).toInt(),(w*1.16f).toInt()))
         }
     }
 }

@@ -32,6 +32,31 @@ class TeamRosterTest {
         assertNull(TeamRoster.addressed("Vikram",TeamRoster.code))
     }
 
+    @Test fun spokenCommands() {
+        listOf("కోడింగ్ టీంతో మీటింగ్ ఆన్ చేయండి","జార్విస్, కోడింగ్ టీమ్‌తో మీటింగ్ ఆన్ చెయ్",
+            "కోడింగ్ టీమ్ మీటింగ్ ఆన్ చేయి", "కోడింగ్ టీమ్ తో మీటింగ్ ఓపెన్ చెయ్యండి",
+            "Start a meeting with the coding team","open coding meeting room",
+            "కోడింగ్ టీంతో మీటింగ్ పెట్టండి").forEach { assertEquals(it,"Coding",TeamRoster.command(it)) }
+        listOf("వీడియో టీంతో మీటింగ్ ఆన్ చేయండి","వీడియో టీమ్ మీటింగ్ స్టార్ట్ చేయండి",
+            "video team meeting open chey").forEach { assertEquals(it,"Video",TeamRoster.command(it)) }
+        listOf("కోడింగ్ టీంతో మీటింగ్ ఆన్ చేయొద్దు","మీటింగ్ రేపు పెట్టండి","do not start coding meeting",
+            "కోడింగ్ మీటింగ్ పెట్టాలా","start video meeting later").forEach { assertNull(it,TeamRoster.command(it)) }
+    }
+
+    @Test fun nearEndSpeech() {
+        val gate = MeetingOnset()
+        val frame = byteArrayOf(1,2)
+        repeat(20) { assertNull(gate.push(frame,.25f,300f,.03f,.85f,false)) }
+        repeat(7) { assertNull(gate.push(frame,.8f,350f,.03f,.75f,false)) }
+        assertEquals(12,gate.push(frame,.8f,350f,.03f,.75f,false)?.size)
+        repeat(10) { assertNull(gate.push(byteArrayOf(),1f,300f,.02f,.1f,true)) }
+    }
+
+    @Test fun sceneCaptions() {
+        val parts=ReelEngine.splitWords(listOf(2000L,2000L),"మన కొత్త వీడియో ఇది",4000)
+        assertEquals(listOf("మన కొత్త","వీడియో ఇది"),parts)
+        assertEquals(listOf("ఒకటి",""),ReelEngine.splitWords(listOf(1000L,2000L),"ఒకటి",900))
+    }
     @Test fun explicitCommandsOnly() {
         assertEquals("All", TeamRoster.command("Hey Jarvis, start team meeting."))
         assertEquals("All", TeamRoster.command("జార్విస్, మీటింగ్ స్టార్ట్ చెయ్"))

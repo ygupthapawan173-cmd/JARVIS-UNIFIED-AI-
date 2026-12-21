@@ -1188,11 +1188,15 @@ class JarvisConversationService : Service() {
 
                             val userUtterance = currentTurnUserText.toString().trim()
                             val meeting = TeamRoster.command(userUtterance)
+                            if (meeting == null && !TeamRoom.inMeeting() && JarvisApp.isAppForeground.value &&
+                                com.jarvis.assistant.ui.teams.VideoStudio.voice(this@JarvisConversationService,userUtterance)) {
+                                hasExecutedCommandInCurrentTurn=true
+                            }
                             if (TeamRoom.inMeeting()) {
                                 hasExecutedCommandInCurrentTurn = true
                                 if (meeting == null && userUtterance.isNotBlank()) TeamRoom.question(userUtterance)
                             }
-                            if (meeting != null && !isAutonomousTaskRunning) {
+                            if (meeting != null) {
                                 hasExecutedCommandInCurrentTurn = true
                                 TeamRoom.route(this@JarvisConversationService, meeting, JarvisApp.isAppForeground.value)
                             }
@@ -1429,7 +1433,7 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onToolCall(callId: String, name: String, args: JSONObject) {
-                            if (TeamRoom.inMeeting()) {
+                            if (TeamRoom.inMeeting() || TeamRoster.command(_liveUserTranscript.value) != null) {
                                 liveWebSocket?.sendToolResponse(callId, name, JSONObject().put("error", "Discussion only"))
                                 return
                             }
@@ -1475,6 +1479,7 @@ class JarvisConversationService : Service() {
             }
         }
 
+        val roomOnset = com.jarvis.assistant.ui.teams.MeetingOnset()
         val capture = AudioRecorder { chunk, amplitude, frequencyData ->
             if (_isSessionOn.value) {
                 val now = System.currentTimeMillis()
@@ -1499,6 +1504,10 @@ class JarvisConversationService : Service() {
                     // near-end speech candidate rather than blindly forwarding playback echo.
                     val ws = liveWebSocket
                     val ready = ws?.isSessionReady() == true && tts?.isSpeaking != true
+                    val aec = audioRecorder?.hasActiveEchoCancellation() == true
+                    val roomFrames = if (ready && !hasHeadset && TeamRoom.inMeeting() && audioPlayer?.meetingPitch != null)
+                        roomOnset.push(chunk, amplitude, frequencyData.pitchHz, ambientNoiseFloor, playbackReferenceLevel, aec)
+                    else { roomOnset.reset(); null }
                     val onset = if (hasHeadset) {
                         speakerBargeInGate.reset()
                         if (!ready || amplitude <= 0.25f || chunk.isEmpty()) headsetOnset.clear()
@@ -1507,12 +1516,14 @@ class JarvisConversationService : Service() {
                     } else {
                         headsetOnset.clear()
                         speakerBargeInGate.offer(chunk, frequencyData, ambientNoiseFloor, playbackReferenceLevel,
-                            ready && audioRecorder?.hasActiveEchoCancellation() == true)
+                            ready && aec) ?: roomFrames
                     }
                     if (onset != null && ws != null && ws.isSessionReady()) {
-                        if (TeamRoom.inMeeting()) TeamRoom.userSpeaking()
+                        roomOnset.reset()
+                        val inRoom = TeamRoom.inMeeting()
+                        if (inRoom) TeamRoom.userSpeaking()
                         beginInterruption()
-                        cancelAllActiveTools()
+                        if (!inRoom) cancelAllActiveTools()
                         autonomousTaskGoal = ""
                         autoResumeAwaitingResponse = false
                         lastUserSpeechDetectedTime = now
@@ -1529,7 +1540,7 @@ class JarvisConversationService : Service() {
                     return@AudioRecorder
                 }
                 speakerBargeInGate.reset()
-
+                roomOnset.reset()
                 headsetOnset.clear()
                 // A single sender preserves PCM order. Keep recent speech, not the first second
                 // of setup silence, and never retain samples across mute.
@@ -1573,6 +1584,7 @@ class JarvisConversationService : Service() {
                     if (consecutiveVoicedFrames >= VAD_START_FRAMES) {
                         if (!hasSpeechInCurrentUtterance) {
                             pendingFinalization.set(false)
+                            if (TeamRoom.inMeeting()) TeamRoom.userSpeaking()
                             directCommand = null
                             loopSuppressed = false
                             if (_conversationState.value != ConversationState.LISTENING) currentTurnUserText.clear()
