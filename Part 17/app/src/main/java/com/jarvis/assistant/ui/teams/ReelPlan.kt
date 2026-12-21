@@ -29,7 +29,7 @@ internal object ReelPlan {
         val raw=clean(query)
         return opensStudio(raw) || needsTopic(raw) || parse(raw)!=null
     }
-    private val order=Regex("""^(?:(?:నాకు|ఒక|please)\s+)*(.+?)\s+(?:మీద|గురించి|పై)\s+(?:ఒక\s+)?(?:(\d{1,2})\s*(?:సెకండ్ల|సెకన్ల|సెకనులు|సెకన్లలో|సెకండ్స్|సెకండ్లలో|సెకన్లు|seconds?|sec)\s+)?(?:(?:తెలుగు|telugu)\s+)?(?:రీల్|రీల్స్|reels?|వీడియో|విడియో|video)\s+(?:తయారు\s*|క్రియేట్\s*|create\s*|మేక్\s*|జనరేట్\s*|generate\s*)?(?:చేయి|చేయండి|చెయ్|చేయ్|చెయ్యి|చేసేయ్|చెయ్యండి|చెయి|చేసేయి|చేసి ఇవ్వు|చేసి పెట్టు|chey|cheyyi)$""")
+    private val order=Regex("""^(?:(?:నాకు|ఒక|please)\s+)*(.+?)\s+(?:మీద|గురించి|పై)\s+(?:ఒక\s+)?(?:(\d{1,3})\s*(?:సెకండ్ల|సెకన్ల|సెకనులు|సెకన్లలో|సెకండ్స్|సెకండ్లలో|సెకన్లు|seconds?|sec)\s+)?(?:(?:తెలుగు|telugu)\s+)?(?:రీల్|రీల్స్|reels?|వీడియో|విడియో|video)\s+(?:తయారు\s*|క్రియేట్\s*|create\s*|మేక్\s*|జనరేట్\s*|generate\s*)?(?:చేయి|చేయండి|చెయ్|చేయ్|చెయ్యి|చేసేయ్|చెయ్యండి|చెయి|చేసేయి|చేసి ఇవ్వు|చేసి పెట్టు|chey|cheyyi)$""")
     fun parse(raw:String):Order? {
         val s=raw.trim().lowercase().replace(Regex("""\s+""")," ")
         if(s.length !in 5..220 || '?' in s || Regex("""^(?:search|find|google|look up|గూగుల్|వెతుకు|సెర్చ్)\s""").containsMatchIn(s)) return null
@@ -39,14 +39,14 @@ internal object ReelPlan {
             .replace(Regex("""\s+(మీద|గురించి|పై)\s+ఒక్క\s+""")," $1 ")
             .replace(Regex("""\s+(meeda|mida|gurinchi)\s+""")," మీద ")
             .replace(Regex("""\s+రీలు\s+""")," రీల్ ")
-        val m=order.matchEntire(line) ?: Regex("""^(?:make|create|generate) (?:a )?(?:(\d{1,2})[ -](?:sec|seconds?) )?(?:telugu )?(?:reel|video) (?:on|about|of) (.+)$""").matchEntire(s)?.let {
+        val m=order.matchEntire(line) ?: Regex("""^(?:make|create|generate) (?:a )?(?:(\d{1,3})[ -](?:sec|seconds?) )?(?:telugu )?(?:reel|video) (?:on|about|of) (.+)$""").matchEntire(s)?.let {
             return request(it.groupValues[2],it.groupValues[1])
         } ?: return null
         return request(m.groupValues[1],m.groupValues[2])
     }
     private fun request(topic:String,duration:String):Order? {
         val seconds=duration.toIntOrNull() ?: 30
-        return if(seconds in 3..48 && topic.length in 1..100) Order(topic,seconds) else null
+        return if(seconds in 3..180 && topic.length in 1..100) Order(topic,seconds) else null
     }
 
     fun cuts(available:List<Long>,target:Long):List<Long> {

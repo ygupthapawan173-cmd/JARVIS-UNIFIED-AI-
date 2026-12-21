@@ -10,7 +10,7 @@ import kotlinx.coroutines.*
 /** Decode a user-selected recording locally into the same format as Live narration. */
 internal object ReelVoice {
     suspend fun read(context:Context,uri:Uri,maxMs:Long):ByteArray=withContext(Dispatchers.IO) {
-        require(maxMs in 1L..48000L)
+        require(maxMs in 1L..180000L)
         val source=MediaExtractor()
         try {
             source.setDataSource(context,uri,null)

@@ -22,7 +22,7 @@ import okhttp3.*
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-internal data class Shot(val uri:Uri,val caption:String,val source:String,val ms:Long,val photo:Boolean=false)
+internal data class Shot(val uri:Uri,val caption:String,val source:String,val ms:Long,val photo:Boolean=false,val motion:Int=0,val startX:Float=0f,val endX:Float=0f)
 internal object ReelEngine {
     private val client=OkHttpClient.Builder().callTimeout(90,TimeUnit.SECONDS).followRedirects(false).build()
     fun length(c:Context,uri:Uri):Long {
@@ -181,7 +181,19 @@ internal object ReelEngine {
     }
 
     data class Narration(val pcm:ByteArray,val text:String)
-    suspend fun narrate(topic:String,seconds:Int):Narration=withTimeout(55000L) {
+    suspend fun narrate(topic:String,seconds:Int,language:String="Telugu"):Narration {
+        if(seconds<=40) return speech(topic,seconds,language)
+        val chunks=(seconds+39)/40
+        val joined=ByteArrayOutputStream()
+        val lines=mutableListOf<String>()
+        for(i in 1..chunks){
+            val part=speech(topic+" • part "+i+" of "+chunks+". Continue this script without repeating: "+lines.lastOrNull().orEmpty().takeLast(160),seconds/chunks,language)
+            joined.write(part.pcm)
+            lines.add(part.text)
+        }
+        return Narration(joined.toByteArray(),lines.joinToString(" "))
+    }
+    private suspend fun speech(topic:String,seconds:Int,language:String):Narration=withTimeout(55000L) {
         val result=CompletableDeferred<Narration>()
         val prefs=JarvisApp.instance.preferences
         require(prefs.apiKey.isNotBlank()) { "Configure Gemini for narration" }
@@ -189,7 +201,7 @@ internal object ReelEngine {
         val text=StringBuilder()
         lateinit var ws:GeminiLiveWebSocket
         ws=GeminiLiveWebSocket(prefs.apiKey.trim(),prefs.aiModel,"Despina",
-            "Speak a short original Telugu reel voice-over on the supplied topic. Start with an engaging hook, give one clear idea, finish with a short Telugu invitation to save the reel. Only narrate the script. No introductions, directions, tool calls or unsupported factual claims. Keep within $seconds seconds.",
+            "Speak a short original $language reel voice-over. Start with a hook only in the first part, give one clear idea, finish with an invitation to save only in the last part. Only narrate the script. No introductions, directions, tool calls or unsupported factual claims. Keep within $seconds seconds.",
             object:GeminiLiveWebSocket.Listener {
                 override fun onConnectionStateChanged(status:String) {
                     if(status=="LIVE")ws.sendClientContent("Topic: "+topic.take(400))
@@ -258,22 +270,30 @@ internal object ReelEngine {
         file.writeBytes(data.array())
     }
 
-    private fun item(s:Shot):EditedMediaItem {
+    private fun item(s:Shot,style:ReelStyle):EditedMediaItem {
         val media=if(s.photo) MediaItem.Builder().setUri(s.uri).setMimeType("image/jpeg").setImageDurationMs(s.ms).build()
             else MediaItem.Builder().setUri(s.uri).setClippingConfiguration(
             MediaItem.ClippingConfiguration.Builder().setEndPositionMs(s.ms).build()).build()
         val fx=mutableListOf<androidx.media3.common.Effect>(
-            Presentation.createForWidthAndHeight(1080,1920,Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
-        if(s.photo) fx.add(MatrixTransformation { us ->
-            val scale=1f+.09f*(us/(s.ms*1000f)).coerceIn(0f,1f)
-            Matrix().apply {setScale(scale,scale)}
+            Presentation.createForWidthAndHeight(if(style.uhd)2160 else 1080,if(style.uhd)3840 else 1920,Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+        if(s.photo || s.motion!=0) fx.add(MatrixTransformation { us ->
+            val t=(us/(s.ms*1000f)).coerceIn(0f,1f)
+            val ease=t*t*(3-2*t)
+            val scale=when(s.motion){ 2->1.22f-.22f*ease;3->1.25f;4->1f;else->1f+.16f*ease }
+            val shift=if(s.motion==3) (s.startX+(s.endX-s.startX)*ease)*.24f else 0f
+            Matrix().apply {setScale(scale,scale);postTranslate(shift,0f)}
+        })
+        if(style.grade!=0 || style.fade) fx.add(RgbMatrix { us,_ ->
+            val f=if(style.fade) (minOf(us,s.ms*1000-us)/180000f).coerceIn(0f,1f) else 1f
+            val warm=when(style.grade){1->.16f;2->-.16f;else->0f}
+            floatArrayOf(f*(1+warm),0f,0f,0f,0f,f,0f,0f,0f,0f,f*(1-warm),0f,0f,0f,0f,1f)
         })
         return EditedMediaItem.Builder(media).apply {
             if(s.photo) setDurationUs(s.ms*1000L).setFrameRate(24)
         }.setRemoveAudio(true).setEffects(Effects(emptyList(),fx)).build()
     }
-    suspend fun export(c:Context,shots:List<Shot>,pcm:ByteArray?,music:Boolean,style:ReelStyle=ReelStyle()):Uri=withContext(Dispatchers.IO) {
-        require(shots.size in 1..8 && shots.all { it.ms in 1500L..6000L }){"Check scene lengths"}
+    suspend fun export(c:Context,shots:List<Shot>,pcm:ByteArray?,music:Boolean,style:ReelStyle=ReelStyle(),progress:(Int)->Unit={}):Uri=withContext(Dispatchers.IO) {
+        require(shots.size in 1..30 && shots.all { it.ms in 1500L..6000L }){"Check scene lengths"}
         val duration=shots.sumOf { it.ms }
         require((pcm?.size ?: 0)<=duration*48){"Voice exceeds the timeline"}
         require(shots.all { it.caption.length<=500 }){"Shorten caption to 500 characters per scene"}
@@ -281,7 +301,7 @@ internal object ReelEngine {
         val dir=File(c.cacheDir,"render-"+java.util.UUID.randomUUID()).apply { mkdirs() }
         val out=File(dir,"final.mp4")
         try {
-            val tracks=mutableListOf(EditedMediaItemSequence(shots.map { item(it) }))
+            val tracks=mutableListOf(EditedMediaItemSequence(shots.map { item(it,style) }))
             if(pcm!=null || music) {
                 val audio=File(dir,"mix.wav")
                 wave(audio,shots.sumOf { it.ms },pcm,music)
@@ -302,7 +322,18 @@ internal object ReelEngine {
                             done.completeExceptionally(exportException)
                         }
                     }).build()
-                try { transformer.start(composition,out.absolutePath);withTimeout(360000L){ done.await() } }
+                try {
+                    transformer.start(composition,out.absolutePath)
+                    val holder=ProgressHolder()
+                    withTimeout(360000L+duration*6){
+                        while(!done.isCompleted){
+                            if(transformer.getProgress(holder)==Transformer.PROGRESS_STATE_AVAILABLE)
+                                progress(holder.progress.coerceIn(0,99))
+                            delay(350)
+                        }
+                        done.await()
+                    }
+                }
                 finally { transformer.cancel() }
             }
             check(out.length()>1024){"Invalid MP4"}
@@ -313,6 +344,7 @@ internal object ReelEngine {
                 val w=meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
                 val h=meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
                 val rotated=meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)%180!=0
+                if(style.uhd) check(maxOf(w,h)>=3840 && minOf(w,h)>=2160){"4K unsupported • choose 1080p"}
                 check(if(rotated) w>h else h>w){"Portrait export failed"}
                 check(abs(meta(MediaMetadataRetriever.METADATA_KEY_DURATION)-duration)<650L){"Incomplete MP4 • check clips"}
                 if(pcm!=null || music) check(checkFile.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes"){"Audio missing from MP4"}

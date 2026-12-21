@@ -89,10 +89,27 @@ class TeamRuntimeTest {
         finally { c.contentResolver.delete(uri,null,null);file.delete() }
     }
 
+    @Test fun renderJob(){
+        val c=instrumentation.targetContext
+        ActivityScenario.launch(VideoStudio::class.java).use {
+            val shot=kotlinx.coroutines.runBlocking { ReelEngine.cards(c,3) }.first().copy(ms=1800L,motion=3,startX=1f,endX=-1f,caption="Scene")
+            val uri=kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(120000L) {
+                ReelWorker.submit(c,listOf(shot),null,true,ReelStyle(fade=true,grade=1))
+            }}
+            try {assertTrue(ReelEngine.length(c,uri) in 1500L..2150L)}
+            finally{ c.contentResolver.delete(uri,null,null);java.io.File(requireNotNull(shot.uri.path)).delete() }
+        }
+    }
     @Test fun editorLoads() {
         ActivityScenario.launch(VideoStudio::class.java).use { scenario ->
             scenario.onActivity { a ->
                 val root=a.window.decorView
+                label(root,"Scenes").performClick()
+                assertTrue(label(root,"Beat sync").isShown)
+                label(root,"AI Studio").performClick()
+                assertTrue(label(root,"Camera path").isShown)
+                label(root,"Director").performClick()
+                assertTrue(label(root,"Create Telugu reel").isShown)
                 label(root,"Find open clips")
                 label(root,"Export MP4")
                 label(root,"Replace")

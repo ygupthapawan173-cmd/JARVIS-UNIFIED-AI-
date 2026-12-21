@@ -46,7 +46,7 @@ jobs:
             timeout 80 adb install -r "Part 17/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
             timeout -k 5 240 adb shell am instrument -w -r -e class com.jarvis.assistant.ui.teams.TeamRuntimeTest com.jarvis.assistant.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/teams-result
             timeout 10 adb logcat -b crash -d | tail -80
-            grep -F "OK (4 tests)" /tmp/teams-result
+            grep -F "OK (5 tests)" /tmp/teams-result
       - name: Report failing device tests
         if: failure()
         run: |

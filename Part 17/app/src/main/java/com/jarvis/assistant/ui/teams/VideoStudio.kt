@@ -45,7 +45,7 @@ class VideoStudio:AppCompatActivity() {
                 return true
             }
             val studio=active?.get() ?: return false
-            val match=Regex("^(?:replace scene |change scene )?([1-8]|ఒకటో|రెండో|మూడో|మూడవ|నాలుగో|ఐదో|ఆరో|ఏడో|ఎనిమిదో)(?: సీన్ (?:మార్చు|మార్చండి)(?: వాయిస్ అలాగే ఉంచు)?)?$").matchEntire(raw)
+            val match=Regex("^(?:replace scene |change scene )?([1-9]|[12][0-9]|30|ఒకటో|రెండో|మూడో|మూడవ|నాలుగో|ఐదో|ఆరో|ఏడో|ఎనిమిదో)(?: సీన్ (?:మార్చు|మార్చండి)(?: వాయిస్ అలాగే ఉంచు)?)?$").matchEntire(raw)
             val scene=match?.groupValues?.get(1)
             if(scene!=null && (raw.contains("scene")||raw.contains("సీన్"))) {
                 val n=scene.toIntOrNull() ?: if(scene=="మూడవ")3 else listOf("ఒకటో","రెండో","మూడో","నాలుగో","ఐదో","ఆరో","ఏడో","ఎనిమిదో").indexOf(scene)+1
@@ -60,6 +60,15 @@ class VideoStudio:AppCompatActivity() {
         }
     }
     override fun onResume(){super.onResume();active=java.lang.ref.WeakReference(this)}
+    private var language="Telugu"
+    private var mode=0
+    private lateinit var studioTitle:TextView
+    private lateinit var progress:ProgressBar
+    private lateinit var waveform:ReelWave
+    private lateinit var modePanels:List<View>
+    private lateinit var modeButtons:List<TextView>
+    private val accents=listOf(0xFFFFCA62.toInt(),0xFF4AEFDC.toInt(),0xFFC495FF.toInt())
+    private val modes=listOf("Auto Director","Scene Studio","AI Studio")
     private val scenes=mutableListOf<Shot>()
     private val prefs by lazy { getSharedPreferences("team_rounds",MODE_PRIVATE) }
     private var voice:ByteArray?=null
@@ -99,7 +108,7 @@ class VideoStudio:AppCompatActivity() {
     private val picker=registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris->
         if (uris.isNotEmpty()) runTask("Checking clips") {
             val added=withContext(Dispatchers.IO){
-                uris.take(if(replace) 1 else (8-scenes.size)).map { Shot(it,"","Device",ReelEngine.length(this@VideoStudio,it)) }
+                uris.take(if(replace) 1 else (30-scenes.size)).map { runCatching {contentResolver.takePersistableUriPermission(it,Intent.FLAG_GRANT_READ_URI_PERMISSION)};Shot(it,"","Device",ReelEngine.length(this@VideoStudio,it)) }
             }
             insert(added)
         }
@@ -127,19 +136,31 @@ class VideoStudio:AppCompatActivity() {
         supportActionBar?.hide()
         val root=column().apply{ setPadding(dp(13),dp(14),dp(13),dp(14)); setBackgroundColor(Color.rgb(5,17,38)) }
         val scroll=ScrollView(this);scroll.addView(root);setContentView(scroll)
-        root.label("‹   JARVIS    /    Video Studio",19){finish()}
+        root.label("‹    J A R V I S      /      VIDEO",14){finish()}
+        studioTitle=root.label("Auto Director",25)
+        val tabs=LinearLayout(this);root.addView(tabs)
+        modeButtons=listOf("Director","Scenes","AI Studio").mapIndexed { i,title -> tabs.label(title,14){switchMode(i)} }
         topic=input("Topic   ·   e.g. waterfalls")
         root.addView(topic)
-        val quick=LinearLayout(this);root.addView(quick)
+        val director=column()
+        val quick=LinearLayout(this);director.addView(quick)
         quick.label("Create Telugu reel",15) {
-            AlertDialog.Builder(this).setTitle("Reel duration").setItems(arrayOf("15 seconds","30 seconds","45 seconds")) { _,i -> make((i+1)*15) }.show()
+            chooseLength()
         }
         quick.label("Style",15){chooseStyle()}
-        val source=LinearLayout(this);root.addView(source)
+        val scenePanel=column()
+        val source=LinearLayout(this);scenePanel.addView(source)
         source.label("Find open clips",14){ find(false) }
         source.label("+  Device",14){ replace=false;picker.launch(arrayOf("video/*")) }
         state=root.label("9:16   •   Telugu   •   1080p",14)
+        progress=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal)
+        root.addView(progress,LinearLayout.LayoutParams(-1,dp(6)))
+        progress.visibility=View.GONE
         val stage=FrameLayout(this)
+        stage.background=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF1A2541.toInt(),0xFF070B16.toInt())).apply{cornerRadius=dp(22).toFloat()}
+        stage.addView(SeatView(this,TeamRoster.video[0],true).apply {setOnClickListener {if(!busy) chooseLength()}},
+            FrameLayout.LayoutParams(dp(156),dp(156),Gravity.CENTER))
         root.addView(stage,LinearLayout.LayoutParams(-1,dp(300)))
         preview=VideoView(this)
         stage.addView(preview,FrameLayout.LayoutParams(dp(169),-1,Gravity.CENTER))
@@ -155,14 +176,42 @@ class VideoStudio:AppCompatActivity() {
         }
         preview.setOnClickListener { if(preview.isPlaying)preview.pause() else preview.start() }
         preview.setOnErrorListener { _,_,_-> state.text="Preview unsupported • Replace this clip";true }
+        waveform=ReelWave(this)
+        root.addView(waveform,LinearLayout.LayoutParams(-1,dp(46)))
         val timeline=HorizontalScrollView(this);strip=LinearLayout(this);timeline.addView(strip)
         root.addView(timeline,LinearLayout.LayoutParams(-1,dp(76)))
         caption=input("Scene caption • తెలుగు")
-        root.addView(caption)
-        val tools=LinearLayout(this);root.addView(tools)
+        scenePanel.addView(caption)
+        val tools=LinearLayout(this);scenePanel.addView(tools)
         tools.label("Replace",14){editScene()}
         tools.label("Undo",14){undo?.let { (i,old)->scenes[i]=old;undo=null;show(i) }}
         tools.label("Telugu VO",14){narrate()}
+        val edits=LinearLayout(this);scenePanel.addView(edits)
+        edits.label("Move left",13){move(-1)}
+        edits.label("Move right",13){move(1)}
+        edits.label("Beat sync",13){beatSync()}
+        val ai=column()
+        ai.label("Photo motion  •  Gemini narration",14)
+        val keyframes=LinearLayout(this);ai.addView(keyframes)
+        keyframes.label("+ Photo",14){photoPicker.launch(arrayOf("image/*"))}
+        keyframes.label("Camera path",14){camera()}
+        keyframes.label("Light",14){grade()}
+        ai.label("Text → illustrated reel",16){promptReel()}
+        ai.label("Regenerate scene",14){if(scenes.isNotEmpty()){saveCaption();find(true)} else state.text="Choose a scene first"}
+        modePanels=listOf(director,scenePanel,ai)
+        modePanels.forEach{root.addView(it)}
+        switchMode(0)
+        val config=LinearLayout(this);root.addView(config)
+        config.label("Language",14){
+            AlertDialog.Builder(this).setTitle("Narration").setItems(arrayOf("Telugu","English")){_,i->
+                language=if(i==0)"Telugu" else "English"
+                state.text="Narration • "+language
+                tools.getChildAt(2).let{(it as TextView).text=language+" VO"}
+                (quick.getChildAt(0) as TextView).text="Create "+language+" reel"
+            }.show()
+        }
+        config.label("Format",14){format()}
+        config.label("Grade",14){grade()}
         music=CheckBox(this).apply {text="Background music";setTextColor(Color.WHITE);isChecked=true}
         val sound=LinearLayout(this);root.addView(sound)
         sound.addView(music,LinearLayout.LayoutParams(0,-2,1f))
@@ -171,6 +220,7 @@ class VideoStudio:AppCompatActivity() {
             else recording.launch(arrayOf("audio/*"))
         }
         root.label("Export MP4",18){export()}
+        watchExport()
         val more=LinearLayout(this);root.addView(more)
         more.label("Batch   •   Up to 6 reels",14){batch()}
         more.label("New reel",14){
@@ -178,7 +228,7 @@ class VideoStudio:AppCompatActivity() {
                 .setPositiveButton("Clear"){_,_->
                     preview.stopPlayback()
                     still.visibility=View.GONE;still.setImageDrawable(null)
-                    scenes.clear();strip.removeAllViews();selected=0;voice=null;output=null;undo=null;replace=false
+                    scenes.clear();waveform.update(null,scenes,0,accents[mode]);strip.removeAllViews();selected=0;voice=null;output=null;undo=null;replace=false
                     caption.setText("");topic.setText("");state.text="Ready for a new reel"
                 }.setNegativeButton("Cancel",null).show()
         }
@@ -189,8 +239,133 @@ class VideoStudio:AppCompatActivity() {
         if(!request.isNullOrBlank() && savedInstanceState==null){
             topic.setText(request)
             val seconds=intent.getIntExtra("seconds",0)
-            make(if(seconds in 3..48) seconds else 30)
+            make(if(seconds in 3..180) seconds else 30)
         } else if(savedInstanceState==null && intent.getBooleanExtra("askTopic",false)) make(30)
+    }
+    private fun switchMode(i:Int){
+        if(::caption.isInitialized) saveCaption()
+        mode=i
+        studioTitle.text=modes[i];studioTitle.setTextColor(accents[i])
+        modePanels.forEachIndexed { index,panel ->
+            panel.visibility=if(index==i) View.VISIBLE else View.GONE
+            modeButtons[index].setTextColor(if(index==i) accents[i] else Color.LTGRAY)
+            modeButtons[index].isSelected=index==i
+        }
+        waveform.update(voice,scenes,selected,accents[i])
+    }
+    private fun chooseLength(){
+        val lengths=listOf(15,30,45,60,90,120,180)
+        AlertDialog.Builder(this).setTitle("Reel duration").setItems(lengths.map{"$it seconds"}.toTypedArray()){_,i->make(lengths[i])}.show()
+    }
+    private fun move(delta:Int){
+        saveCaption()
+        val to=selected+delta
+        if(to !in scenes.indices || selected !in scenes.indices) return
+        val a=scenes[selected];val b=scenes[to]
+        if(a.ms!=b.ms && voice!=null){state.text="Voice locked • move equal lengths or replace";return}
+        scenes[selected]=if(voice==null)b else b.copy(caption=a.caption)
+        scenes[to]=if(voice==null)a else a.copy(caption=b.caption)
+        undo=null;show(to)
+    }
+    private fun beatSync(){
+        if(voice!=null){state.text="Voice locked • sync before narration";return}
+        if(scenes.isEmpty())return
+        saveCaption()
+        scenes.indices.forEach { i->val shot=scenes[i]
+            if(shot.ms>=1800L) scenes[i]=shot.copy(ms=shot.ms/600*600)
+        }
+        undo=null;music.isChecked=true;show(selected);state.text="100 BPM • cuts snapped to 600 ms"
+    }
+    private fun format(){
+        val choices=arrayOf("1080p • cut","1080p • fade","4K • cut","4K • fade")
+        AlertDialog.Builder(this).setTitle("Vertical MP4 • 9:16").setItems(choices){_,i->
+            style=style.copy(uhd=i>=2,fade=i%2==1)
+            state.text=choices[i]
+        }.show()
+    }
+    private fun grade(){
+        val choices=arrayOf("Original","Warm amber","Cool blue")
+        AlertDialog.Builder(this).setTitle("Colour grade").setItems(choices){_,i->
+            style=style.copy(grade=i);state.text="On export • "+choices[i]
+        }.show()
+    }
+    private fun camera(){
+        if(selected !in scenes.indices){state.text="Add a photo or select a clip";return}
+        saveCaption()
+        val choices=arrayOf("Push in","Pull out","Pan left → right","Pan right → left","Still")
+        AlertDialog.Builder(this).setTitle("Camera • scene "+(selected+1)).setItems(choices){_,i->
+            val s=scenes[selected];undo=selected to s
+            scenes[selected]=s.copy(motion=listOf(1,2,3,3,4)[i],startX=if(i==2)1f else -1f,endX=if(i==2)-1f else 1f)
+            state.text="On export • "+choices[i]
+        }.show()
+    }
+    private val photoPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()){ uri ->
+        if(uri!=null && !busy) runTask("Preparing photo…"){
+            require(scenes.size<30){"30 scene limit"}
+            val file=withContext(Dispatchers.IO){
+                val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it,null,bounds) }
+                val opts=BitmapFactory.Options().apply{
+                    inSampleSize=1
+                    while(maxOf(bounds.outWidth,bounds.outHeight)/inSampleSize>2560) inSampleSize*=2
+                }
+                val bmp=requireNotNull(contentResolver.openInputStream(uri)!!.use{BitmapFactory.decodeStream(it,null,opts)}){"Unreadable photo"}
+                val dir=File(cacheDir,"reelSources").apply{mkdirs()}
+                val f=File.createTempFile("user",".jpg",dir)
+                try { f.outputStream().use{check(bmp.compress(Bitmap.CompressFormat.JPEG,94,it))} } finally {bmp.recycle()}
+                f
+            }
+            replace=false;insert(listOf(Shot(Uri.fromFile(file),"","Device photo",6000,true)))
+        }
+    }
+    private fun promptReel(){
+        if(scenes.isNotEmpty()){state.text="Use New reel to start a separate script";return}
+        val field=input("One scene per line • up to 30").apply {
+            setText(topic.text);maxLines=10;setBackgroundColor(Color.rgb(5,17,38))
+        }
+        AlertDialog.Builder(this).setTitle("Illustrated text • 6s per line").setView(field)
+            .setPositiveButton("Render"){_,_->
+                val lines=field.text.lines().map{it.trim()}.filter{it.isNotBlank()}
+                runTask("Drawing scenes…"){
+                    require(lines.size in 1..30){"Enter 1–30 lines"}
+                    val shots=ReelEngine.cards(this,lines.size*6).mapIndexed{i,s->s.copy(caption=lines[i])}
+                    replace=false;insert(shots);render(music.isChecked)
+                }
+            }.setNegativeButton("Cancel",null).show()
+    }
+    private fun watchExport(){
+        val work=androidx.work.WorkManager.getInstance(this)
+        val prefs=getSharedPreferences("reel_jobs",MODE_PRIVATE)
+        lifecycleScope.launch {
+            var watched=""
+            while(isActive){
+                val id=prefs.getString("last","").orEmpty()
+                if(id.isNotBlank() && id!=watched){
+                    watched=id
+                    work.getWorkInfoByIdLiveData(java.util.UUID.fromString(id)).observe(this@VideoStudio){ info->
+                        if(id!=watched || info==null) return@observe
+                        if(info.state.isFinished){
+                            progress.visibility=View.GONE
+                            if(!busy && scenes.isEmpty()){
+                                val saved=info.outputData.getString("uri")
+                                state.text=if(saved!=null) "Last export • Saved" else info.outputData.getString("reason") ?: "Export stopped"
+                                if(saved!=null) output=Uri.parse(saved)
+                            }
+                        }else{
+                            val pct=info.progress.getInt("percent",-1)
+                            progress.visibility=View.VISIBLE;progress.isIndeterminate=pct<0
+                            if(pct>=0) progress.progress=pct
+                            state.text=when{
+                                info.runAttemptCount>0 && info.state==androidx.work.WorkInfo.State.ENQUEUED->"Retry pending"
+                                pct>=0->"Rendering • "+pct+"%"
+                                else->"Preparing export…"
+                            }
+                        }
+                    }
+                }
+                delay(750)
+            }
+        }
     }
     private fun chooseStyle(){
         val panel=column().apply { setPadding(dp(20),dp(12),dp(20),dp(8));setBackgroundColor(Color.rgb(5,17,38)) }
@@ -207,7 +382,7 @@ class VideoStudio:AppCompatActivity() {
         AlertDialog.Builder(this).setTitle("Captions & end card").setView(panel)
             .setPositiveButton("Apply"){_,_->
                 val index=choice.indexOfChild(choice.findViewById<View>(choice.checkedRadioButtonId))
-                style=ReelStyle(accents.getOrElse(index){ accents.first() },pulse.isChecked,brand.text.toString().trim().take(60))
+                style=style.copy(accent=accents.getOrElse(index){ accents.first() },pulse=pulse.isChecked,brand=brand.text.toString().trim().take(60))
             }.setNegativeButton("Cancel",null).show()
     }
     private fun make(seconds:Int){
@@ -242,10 +417,10 @@ class VideoStudio:AppCompatActivity() {
             val duration=minOf(seconds*1000L,scenes.sumOf {it.ms})
             val durations=ReelPlan.cuts(scenes.map {it.ms},duration)
             val cut=durations.mapIndexed { i,ms->scenes[i].copy(ms=ms) }
-            state.text="Writing hook & Telugu voice…"
+            state.text="Writing hook & $language voice…"
             var draft=""
             val ready=try {
-                val n=ReelEngine.narrate(q,maxOf(1,(duration/1200).toInt()))
+                val n=ReelEngine.narrate(q,maxOf(1,(duration/1200).toInt()),language)
                 val timed=ReelEngine.subtitles(cut,n)
                 voice=n.pcm
                 timed
@@ -271,7 +446,7 @@ class VideoStudio:AppCompatActivity() {
     private suspend fun render(bed:Boolean) {
         state.text="Rendering & checking MP4…"
         preview.stopPlayback()
-        output=ReelEngine.export(this,scenes.toList(),voice,bed,style)
+        output=ReelWorker.submit(applicationContext,scenes.toList(),voice,bed,style)
         record(scenes)
         state.text="Saved • Tap to replay"
         still.visibility=View.GONE
@@ -282,6 +457,7 @@ class VideoStudio:AppCompatActivity() {
         if(busy)return
         lifecycleScope.launch {
             busy=true
+            progress.visibility=View.VISIBLE;progress.isIndeterminate=true
             state.text=label
             caption.isEnabled=false;topic.isEnabled=false;music.isEnabled=false
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -294,7 +470,7 @@ class VideoStudio:AppCompatActivity() {
                 if(!isFinishing && !isDestroyed) AlertDialog.Builder(this@VideoStudio)
                     .setTitle("Video Studio").setMessage(state.text).setPositiveButton("OK",null).show()
             }
-            finally{busy=false;caption.isEnabled=true;topic.isEnabled=true;music.isEnabled=true
+            finally{busy=false;progress.visibility=View.GONE;caption.isEnabled=true;topic.isEnabled=true;music.isEnabled=true
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}
         }
     }
@@ -304,6 +480,7 @@ class VideoStudio:AppCompatActivity() {
     private fun show(i:Int){
         selected=i
         val s=scenes[i]
+        waveform.update(voice,scenes,i,accents[mode])
         state.text="Scene ${i+1}/${scenes.size}   •   ${scenes.sumOf { it.ms }/1000}s   •   Tap to play"
         caption.setText(s.caption)
         preview.stopPlayback()
@@ -346,7 +523,7 @@ class VideoStudio:AppCompatActivity() {
             scenes[selected]=items.first().copy(ms=old.ms,caption=old.caption)
             show(selected)
         }else{
-            require(items.isNotEmpty()){"Eight scene limit"}
+            require(items.isNotEmpty()){"30 scene limit"}
             val start=scenes.size
             scenes.addAll(items);show(start)
         }
@@ -357,7 +534,7 @@ class VideoStudio:AppCompatActivity() {
         runTask("Searching Commons…"){
             require(q.isNotEmpty()){"Enter a topic first"}
             val used=prefs.getStringSet("used", emptySet()).orEmpty()+scenes.map { it.source }
-            insert(ReelEngine.collect(this,q,if(swap)1 else minOf(5,8-scenes.size),used){ text->runOnUiThread{state.text=text} })
+            insert(ReelEngine.collect(this,q,if(swap)1 else minOf(5,30-scenes.size),used){ text->runOnUiThread{state.text=text} })
         }
     }
     private fun editScene(){
@@ -377,9 +554,9 @@ class VideoStudio:AppCompatActivity() {
     }
     private fun narrate(){
         val q=topic.text.toString().trim()
-        runTask("Generating Telugu narration…"){
+        runTask("Generating $language narration…"){
             require(q.isNotBlank() && scenes.isNotEmpty()){"Add topic and clips first"}
-            val n=ReelEngine.narrate(q,(scenes.sumOf {it.ms}/1200).toInt())
+            val n=ReelEngine.narrate(q,(scenes.sumOf {it.ms}/1200).toInt(),language)
             val next=ReelEngine.subtitles(scenes,n)
             scenes.clear();scenes.addAll(next);undo=null;voice=n.pcm;show(0)
         }
@@ -397,7 +574,7 @@ class VideoStudio:AppCompatActivity() {
     }
     private fun batch(){
         val terms=input("One English topic per line").apply { setText(topic.text);maxLines=6 }
-        AlertDialog.Builder(this).setTitle("Reels with Telugu narration").setView(terms)
+        AlertDialog.Builder(this).setTitle("Reels with $language narration").setView(terms)
             .setPositiveButton("Render"){_,_->
                 val topics=terms.text.lines().map{it.trim()}.filter { it.isNotEmpty() }.take(6)
                 runTask("Preparing reels"){
@@ -407,8 +584,8 @@ class VideoStudio:AppCompatActivity() {
                         try{
                             state.text="Reel ${done+1} • $q"
                             val items=ReelEngine.collect(this,q,5,prefs.getStringSet("used",emptySet()).orEmpty()){}
-                            val n=ReelEngine.narrate(q,(items.sumOf{it.ms}/1200).toInt())
-                            ReelEngine.export(this,ReelEngine.subtitles(items,n),n.pcm,music.isChecked,style)
+                            val n=ReelEngine.narrate(q,(items.sumOf{it.ms}/1200).toInt(),language)
+                            ReelWorker.submit(applicationContext,ReelEngine.subtitles(items,n),n.pcm,music.isChecked,style)
                             record(items);done++
                         }catch(e:CancellationException){throw e}catch(e:Exception){state.text="Saved $done • "+e.message?.take(80);return@runTask}
                     }

@@ -5,7 +5,7 @@ import android.text.*
 import android.text.style.ForegroundColorSpan
 import androidx.media3.effect.BitmapOverlay
 
-internal data class ReelStyle(val accent:Int=0xFF5DFFDF.toInt(),val pulse:Boolean=true,val brand:String="")
+internal data class ReelStyle(val accent:Int=0xFF5DFFDF.toInt(),val pulse:Boolean=true,val brand:String="",val uhd:Boolean=false,val fade:Boolean=false,val grade:Int=0)
 
 /** One reusable canvas for the entire composition, including cuts between videos. */
 internal class ReelOverlay(shots:List<Shot>,pcm:ByteArray?,private val style:ReelStyle):BitmapOverlay() {
@@ -18,7 +18,7 @@ internal class ReelOverlay(shots:List<Shot>,pcm:ByteArray?,private val style:Ree
             offset+=shot.ms
         }
     }
-    private val bitmap by lazy { Bitmap.createBitmap(1080,1920,Bitmap.Config.ARGB_8888) }
+    private val bitmap by lazy { Bitmap.createBitmap(if(style.uhd)2160 else 1080,if(style.uhd)3840 else 1920,Bitmap.Config.ARGB_8888) }
     private val pen=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface=Typeface.DEFAULT_BOLD
         textLocale=java.util.Locale("te","IN")
@@ -36,7 +36,7 @@ internal class ReelOverlay(shots:List<Shot>,pcm:ByteArray?,private val style:Ree
         if(last==key) return bitmap
         last=key
         bitmap.eraseColor(Color.TRANSPARENT)
-        val canvas=Canvas(bitmap)
+        val canvas=Canvas(bitmap).apply { if(style.uhd) scale(2f,2f) }
         if(words.isNotEmpty()) {
             val phrase=SpannableStringBuilder()
             words.forEachIndexed { i,w ->

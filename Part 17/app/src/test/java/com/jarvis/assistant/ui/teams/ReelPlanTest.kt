@@ -8,7 +8,9 @@ class ReelPlanTest {
         assertEquals(ReelPlan.Order("హనుమంతుడి",30),ReelPlan.parse("హనుమంతుడి మీద 30 సెకండ్ల తెలుగు రీల్ తయారు చేయి"))
         assertEquals(ReelPlan.Order("rain",15),ReelPlan.parse("create a 15-second Telugu reel about rain"))
         assertNull(ReelPlan.parse("నగరం మీద రీల్ చేయొద్దు"))
-        assertNull(ReelPlan.parse("create a 90 second reel about rain"))
+        assertEquals(180,ReelPlan.parse("create a 180 second reel about rain")?.seconds)
+        assertNull(ReelPlan.parse("create a 181 second reel about rain"))
+        assertEquals(180000L,ReelPlan.cuts(List(30){6000L},180000L).sum())
     }
     @Test fun routeLocalReelsBeforeWebTools(){
         assertTrue(ReelPlan.local("హే జార్విస్, వీడియో స్టూ డియో ఓపెన్ చెయ్"))
