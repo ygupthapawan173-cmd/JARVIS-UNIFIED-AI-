@@ -38,6 +38,8 @@ import org.vosk.android.RecognitionListener as VoskRecognitionListener
 import org.vosk.android.SpeechService
 import com.jarvis.assistant.audio.AudioPlayer
 import com.jarvis.assistant.audio.AudioRecorder
+import com.jarvis.assistant.ui.teams.TeamRoom
+import com.jarvis.assistant.ui.teams.TeamRoster
 import com.jarvis.assistant.data.model.ConversationState
 import com.jarvis.assistant.network.GeminiLiveWebSocket
 import com.jarvis.assistant.network.LiveStreamGuard
@@ -234,6 +236,17 @@ class JarvisConversationService : Service() {
 
         /** True while a foreground instance of this service exists in any mode. */
         fun isServiceRunning(): Boolean = activeInstance != null
+
+        fun tryMeetingTurn(seat: TeamRoster.Seat): Boolean {
+            val service = activeInstance ?: return false
+            if (!liveWebSocketReady(service) || service.isAutonomousTaskRunning ||
+                service.pendingFinalization.get() || service.modelOutputInProgress ||
+                service.audioPlayer?.isPlaying() == true || service.hasSpeechInCurrentUtterance ||
+                liveUserTranscript.value.isNotBlank() || liveAssistantResponse.value.isNotBlank()) return false
+            val socket = service.liveWebSocket ?: return false
+            socket.sendClientContent(seat.prompt())
+            return true
+        }
 
         fun sendTextMessage(text: String) {
             val instance = activeInstance ?: return
@@ -718,7 +731,7 @@ class JarvisConversationService : Service() {
                 personality = preferences.personality,
                 userName = preferences.userName,
                 memoryContext = memoryContext + Evolution.voice(app) +
-                    "\nWhen asked to check JARVIS for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
+                    "\nFor a direct team meeting start or end request, simply acknowledge briefly. The app handles the meeting UI. Never invoke tools for meetings. When asked to check JARVIS for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
                 favoriteSong = favSong,
                 userBirthday = preferences.userBirthday,
                 userLocation = preferences.userLocation,
@@ -1166,6 +1179,11 @@ class JarvisConversationService : Service() {
                             }
 
                             val userUtterance = currentTurnUserText.toString().trim()
+                            val meeting = TeamRoster.command(userUtterance)
+                            if (meeting != null && !isAutonomousTaskRunning) {
+                                hasExecutedCommandInCurrentTurn = true
+                                TeamRoom.route(this@JarvisConversationService, meeting, JarvisApp.isAppForeground.value)
+                            }
                             val assistantText = currentTurnAssistantText.toString().lowercase(Locale.ROOT)
                             val isConfused = assistantText.contains("not understand") ||
                                     assistantText.contains("didn't understand") ||
@@ -2963,6 +2981,7 @@ class JarvisConversationService : Service() {
         val rawReply = currentTurnAssistantText.toString().trim()
         val reply = rawReply.replace(Regex("\\s+"), " ")
         val rawQuery = currentTurnUserText.toString().trim()
+        TeamRoom.finishedTurn(rawQuery, reply)
         val query = rawQuery.replace(Regex("\\s+"), " ")
         val app = application as? JarvisApp
 

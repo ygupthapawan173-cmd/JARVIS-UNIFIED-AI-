@@ -216,6 +216,8 @@
         <activity android:name=".ui.part12.CallAssistantActivity" android:exported="false" />
         <receiver android:name=".routine.RoutineReceiver" android:exported="false" />
         <activity android:name=".ui.part12.RoutinesActivity" android:exported="false" />
+        <activity android:name=".ui.teams.TeamRoom" android:exported="false"
+            android:launchMode="singleTop" />
         <activity android:name=".ui.part12.PluginStoreActivity" android:exported="false" />
         <activity android:name=".ui.part12.QuantTerminalActivity" android:exported="false" />
         <service android:name="androidx.work.impl.foreground.SystemForegroundService"
