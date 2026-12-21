@@ -80,6 +80,19 @@ class TeamRuntimeTest {
         } finally { c.contentResolver.delete(uri,null,null);file.delete() }
     }
 
+    @Test fun photoMotionWithoutGemini(){
+        val c=instrumentation.targetContext
+        val file=java.io.File(c.cacheDir,"test-still.jpg")
+        val image=android.graphics.Bitmap.createBitmap(540,960,android.graphics.Bitmap.Config.ARGB_8888)
+        image.eraseColor(android.graphics.Color.BLUE)
+        file.outputStream().use { assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,it)) }
+        image.recycle()
+        val photo=Shot(android.net.Uri.fromFile(file),"హనుమంతుడు","Test",1800L,true)
+        val uri=kotlinx.coroutines.runBlocking { ReelEngine.export(c,listOf(photo,photo.copy(caption="తెలుగు")),null,true) }
+        try {assertTrue(ReelEngine.length(c,uri) in 3200L..4100L)}
+        finally { c.contentResolver.delete(uri,null,null);file.delete() }
+    }
+
     @Test fun editorLoads() {
         ActivityScenario.launch(VideoStudio::class.java).use { scenario ->
             scenario.onActivity { a ->

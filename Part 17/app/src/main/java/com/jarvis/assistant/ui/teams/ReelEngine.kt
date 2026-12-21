@@ -22,7 +22,7 @@ import okhttp3.*
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-internal data class Shot(val uri:Uri,val caption:String,val source:String,val ms:Long)
+internal data class Shot(val uri:Uri,val caption:String,val source:String,val ms:Long,val photo:Boolean=false)
 internal object ReelEngine {
     private val client=OkHttpClient.Builder().callTimeout(90,TimeUnit.SECONDS).followRedirects(false).build()
     fun length(c:Context,uri:Uri):Long {
@@ -39,6 +39,7 @@ internal object ReelEngine {
         .header("User-Agent","JarvisReels/1.0 (https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-)").build()).execute()
 
     private fun searchTerm(topic:String):String {
+        if(topic.trim() in setOf("హనుమంతుడి","హనుమంతుడు","హనుమాన్","హనుమంతుని","ఆంజనేయుడు","ఆంజనేయుడి")) return "Hanuman"
         if(topic.none { it in '\u0C00'..'\u0C7F' }) return topic
         val url="https://te.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1&prop=langlinks&lllang=en&titles="+Uri.encode(topic.take(100).replace(Regex("ుడి$"),"ుడు"))
         return try {
@@ -52,14 +53,20 @@ internal object ReelEngine {
 
     suspend fun collect(c:Context,topic:String,count:Int,exclude:Set<String>,targetMs:Long=Long.MAX_VALUE,status:(String)->Unit):List<Shot> = withContext(Dispatchers.IO) {
         require(count>0){"Eight scene limit"}
-        val q=Uri.encode(searchTerm(topic).take(100)+" filetype:video")
+        val term=searchTerm(topic).take(100)
+        val out=mutableListOf<Shot>()
+        var lastError:String?=null
+        for(photo in listOf(false,true)) {
+        if(out.size>=count || out.sumOf { it.ms }>=targetMs) break
+        if(photo && targetMs==Long.MAX_VALUE && out.isNotEmpty()) break
+        status(if(photo) "Searching public-domain photos • $term" else "Searching open videos • $term")
+        val q=Uri.encode(term+if(photo) " filetype:bitmap" else " filetype:video")
         val url="https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch="+q+
             "&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiextmetadatafilter=LicenseShortName%7CLicenseUrl%7CAttributionRequired"
-        val pages=request(url).use {
+        val pages=try { request(url).use {
             check(it.isSuccessful) { "Commons HTTP ${it.code}" }
             JSONObject(it.body!!.string()).optJSONObject("query")?.optJSONArray("pages")
-        } ?: error("No matches. Try an English topic or pick clips.")
-        val out=mutableListOf<Shot>()
+        } }catch(e:CancellationException){throw e}catch(e:Exception){lastError=e.message;null} ?: continue
         val dir=File(c.cacheDir,"reelSources").apply { mkdirs() }
         dir.listFiles()?.filter { System.currentTimeMillis()-it.lastModified()>86400000L }?.forEach { it.delete() }
         for(i in 0 until pages.length()) {
@@ -72,7 +79,7 @@ internal object ReelEngine {
             if(meta.optJSONObject("AttributionRequired")?.optString("value")=="true") continue
             val remote=info.optString("url")
             if(!remote.startsWith("https://upload.wikimedia.org/wikipedia/commons/") ||
-                info.optString("mime") !in setOf("video/webm","video/mp4") ||
+                info.optString("mime") !in (if(photo) setOf("image/jpeg","image/png") else setOf("video/webm","video/mp4")) ||
                 info.optLong("size") !in 10000L..90000000L || info.optInt("height")<480) continue
             val source=info.optString("descriptionurl",remote)
             if(source in exclude || out.any { it.source==source }) continue
@@ -85,18 +92,51 @@ internal object ReelEngine {
                         request(remote).use { res->
                             check(res.isSuccessful)
                             val body=res.body!!
-                            check(body.contentLength() in 1..90000000L)
-                            tmp.outputStream().use { body.byteStream().copyTo(it) }
+                            val limit=info.optLong("size")
+                            tmp.outputStream().use { output ->
+                                val input=body.byteStream()
+                                val block=ByteArray(32768)
+                                var written=0L
+                                while(true){
+                                    ensureActive()
+                                    val n=input.read(block)
+                                    if(n<0) break
+                                    written+=n
+                                    check(written<=limit)
+                                    output.write(block,0,n)
+                                }
+                            }
                         }
                         check(tmp.length()==info.optLong("size"))
                         check(tmp.renameTo(file))
                     } finally { tmp.delete() }
                 }
+                if(photo){
+                    val image=File(dir,file.name+".portrait.jpg")
+                    if(!image.exists()){
+                        val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+                        BitmapFactory.decodeFile(file.path,bounds)
+                        require(bounds.outWidth>0 && bounds.outHeight>0)
+                        val opts=BitmapFactory.Options().apply {
+                            inSampleSize=1
+                            while(maxOf(bounds.outWidth,bounds.outHeight)/inSampleSize>2400) inSampleSize*=2
+                        }
+                        val bitmap=requireNotNull(BitmapFactory.decodeFile(file.path,opts))
+                        val tmp=File.createTempFile("still",".part",dir)
+                        try {
+                            tmp.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG,92,it)) }
+                            check(tmp.renameTo(image))
+                        }finally{ bitmap.recycle();tmp.delete() }
+                    }
+                    out.add(Shot(Uri.fromFile(image),"",source,6000L,true))
+                    continue
+                }
                 val uri=Uri.fromFile(file)
                 out.add(Shot(uri,"",source,length(c,uri)))
             } catch(e:CancellationException){throw e} catch(_:Exception){continue}
         }
-        check(out.isNotEmpty()) { "No usable CC0 / public-domain clips. Try a broader topic." }
+        }
+        check(out.isNotEmpty()) { lastError ?: "No open media for $term • try another topic or + Device" }
         out
     }
 
@@ -179,11 +219,18 @@ internal object ReelEngine {
     }
 
     private fun item(s:Shot):EditedMediaItem {
-        val media=MediaItem.Builder().setUri(s.uri).setClippingConfiguration(
+        val media=if(s.photo) MediaItem.Builder().setUri(s.uri).setMimeType("image/jpeg").setImageDurationMs(s.ms).build()
+            else MediaItem.Builder().setUri(s.uri).setClippingConfiguration(
             MediaItem.ClippingConfiguration.Builder().setEndPositionMs(s.ms).build()).build()
         val fx=mutableListOf<androidx.media3.common.Effect>(
             Presentation.createForWidthAndHeight(1080,1920,Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
-        return EditedMediaItem.Builder(media).setRemoveAudio(true).setEffects(Effects(emptyList(),fx)).build()
+        if(s.photo) fx.add(MatrixTransformation { us ->
+            val scale=1f+.09f*(us/(s.ms*1000f)).coerceIn(0f,1f)
+            Matrix().apply {setScale(scale,scale)}
+        })
+        return EditedMediaItem.Builder(media).apply {
+            if(s.photo) setFrameRate(24)
+        }.setRemoveAudio(true).setEffects(Effects(emptyList(),fx)).build()
     }
     suspend fun export(c:Context,shots:List<Shot>,pcm:ByteArray?,music:Boolean,style:ReelStyle=ReelStyle()):Uri=withContext(Dispatchers.IO) {
         require(shots.size in 1..8 && shots.all { it.ms in 1500L..6000L }){"Check scene lengths"}

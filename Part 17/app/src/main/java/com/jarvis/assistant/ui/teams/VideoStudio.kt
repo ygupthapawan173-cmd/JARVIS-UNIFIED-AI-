@@ -59,6 +59,7 @@ class VideoStudio:AppCompatActivity() {
     private var selected=0
     private var busy=false
     private var undo:Pair<Int,Shot>?=null
+    private lateinit var still:ImageView
     private lateinit var preview:VideoView
     private lateinit var strip:LinearLayout
     private lateinit var state:TextView
@@ -135,6 +136,8 @@ class VideoStudio:AppCompatActivity() {
         root.addView(stage,LinearLayout.LayoutParams(-1,dp(300)))
         preview=VideoView(this)
         stage.addView(preview,FrameLayout.LayoutParams(dp(169),-1,Gravity.CENTER))
+        still=ImageView(this).apply { visibility=View.GONE;scaleType=ImageView.ScaleType.CENTER_CROP }
+        stage.addView(still,FrameLayout.LayoutParams(dp(169),-1,Gravity.CENTER))
         val agents=column()
         stage.addView(agents,FrameLayout.LayoutParams(dp(62),-1,Gravity.END))
         listOf(0,3,11).forEach { i->
@@ -167,6 +170,7 @@ class VideoStudio:AppCompatActivity() {
             AlertDialog.Builder(this).setMessage("Clear the current timeline? Saved videos stay in Movies.")
                 .setPositiveButton("Clear"){_,_->
                     preview.stopPlayback()
+                    still.visibility=View.GONE;still.setImageDrawable(null)
                     scenes.clear();strip.removeAllViews();selected=0;voice=null;output=null;undo=null;replace=false
                     caption.setText("");topic.setText("");state.text="Ready for a new reel"
                 }.setNegativeButton("Cancel",null).show()
@@ -210,14 +214,27 @@ class VideoStudio:AppCompatActivity() {
                 val clips=ReelEngine.collect(this,q,8,prefs.getStringSet("used",emptySet()).orEmpty(),seconds*1000L){ msg->runOnUiThread { state.text=msg } }
                 insert(clips)
             }
-            val durations=ReelPlan.cuts(scenes.map {it.ms},seconds*1000L)
+            val duration=minOf(seconds*1000L,scenes.sumOf {it.ms})
+            val durations=ReelPlan.cuts(scenes.map {it.ms},duration)
             val cut=durations.mapIndexed { i,ms->scenes[i].copy(ms=ms) }
             state.text="Writing hook & Telugu voice…"
-            val n=ReelEngine.narrate(q,maxOf(2,seconds*5/6))
-            val ready=ReelEngine.subtitles(cut,n)
-            scenes.clear();scenes.addAll(ready);undo=null;voice=n.pcm
+            var draft=""
+            val ready=try {
+                val n=ReelEngine.narrate(q,maxOf(1,(duration/1200).toInt()))
+                val timed=ReelEngine.subtitles(cut,n)
+                voice=n.pcm
+                timed
+            } catch(e:Exception) {
+                currentCoroutineContext().ensureActive()
+                draft="No voice • "
+                voice=null
+                cut.mapIndexed { i,shot -> if(i==0) shot.copy(caption=q.take(60)) else shot }
+            }
+            scenes.clear();scenes.addAll(ready);undo=null
             show(0)
             render(bed)
+            val kind=if(cut.any { it.photo }) "Photo motion • " else ""
+            state.text="Saved • "+draft+kind+(duration/1000)+"s • Movies/JARVIS"
         }
     }
     private suspend fun render(bed:Boolean) {
@@ -226,6 +243,7 @@ class VideoStudio:AppCompatActivity() {
         output=ReelEngine.export(this,scenes.toList(),voice,bed,style)
         record(scenes)
         state.text="Saved • Tap to replay"
+        still.visibility=View.GONE
         preview.setOnPreparedListener { it.start() }
         preview.setVideoURI(output)
     }
@@ -239,7 +257,12 @@ class VideoStudio:AppCompatActivity() {
             try{block()}
             catch(e:TimeoutCancellationException){state.text="Timed out • Retry"}
             catch(e:CancellationException){throw e}
-            catch(e:Exception){state.text=(e.message ?: "Failed • Retry").take(130)}
+            catch(e:Exception){
+                val failedAt=state.text.toString()
+                state.text=failedAt.take(48)+" • "+(e.message ?: e.javaClass.simpleName).take(150)
+                if(!isFinishing && !isDestroyed) AlertDialog.Builder(this@VideoStudio)
+                    .setTitle("Video Studio").setMessage(state.text).setPositiveButton("OK",null).show()
+            }
             finally{busy=false;caption.isEnabled=true;topic.isEnabled=true;music.isEnabled=true
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}
         }
@@ -253,8 +276,14 @@ class VideoStudio:AppCompatActivity() {
         state.text="Scene ${i+1}/${scenes.size}   •   ${scenes.sumOf { it.ms }/1000}s   •   Tap to play"
         caption.setText(s.caption)
         preview.stopPlayback()
-        preview.setOnPreparedListener { it.seekTo(100) }
-        preview.setVideoURI(s.uri)
+        still.visibility=if(s.photo) View.VISIBLE else View.GONE
+        if(s.photo){
+            still.setImageURI(s.uri)
+            state.text="Photo • "+(i+1)+" / "+scenes.size+" • Motion on export"
+        }else{
+            preview.setOnPreparedListener { it.seekTo(100) }
+            preview.setVideoURI(s.uri)
+        }
         strip.removeAllViews()
         scenes.forEachIndexed { n,item->
             val frame=ImageView(this).apply {
@@ -266,6 +295,7 @@ class VideoStudio:AppCompatActivity() {
             strip.addView(frame,LinearLayout.LayoutParams(dp(84),dp(70)))
             lifecycleScope.launch {
                 val bmp=withContext(Dispatchers.IO) {
+                    if(item.photo) return@withContext BitmapFactory.decodeFile(item.uri.path,BitmapFactory.Options().apply {inSampleSize=4})
                     val m=MediaMetadataRetriever()
                     try { m.setDataSource(this@VideoStudio,item.uri)
                         if(android.os.Build.VERSION.SDK_INT>=27)m.getScaledFrameAtTime(100000,2,200,160) else m.getFrameAtTime()
@@ -306,7 +336,10 @@ class VideoStudio:AppCompatActivity() {
                 when(which){
                     0->find(true)
                     1->{replace=true;picker.launch(arrayOf("video/*"))}
-                    2->undo?.takeIf { it.first==selected }?.let { preview.setVideoURI(it.second.uri);preview.start() }
+                    2->undo?.takeIf { it.first==selected }?.let {
+                        still.visibility=if(it.second.photo) View.VISIBLE else View.GONE
+                        if(it.second.photo) still.setImageURI(it.second.uri) else {preview.setVideoURI(it.second.uri);preview.start()}
+                    }
                     3->show(selected)
                 }
             }.show()
