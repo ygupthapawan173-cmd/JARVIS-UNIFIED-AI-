@@ -30,7 +30,7 @@ jobs:
           chmod +x gradlew
           command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
           mkdir -p app/src/androidTest/assets
-          ffmpeg -loglevel error -f lavfi -i color=c=blue:s=360x640:r=15 -t 2 -c:v libx264 -pix_fmt yuv420p -y app/src/androidTest/assets/reel-test.mp4
+          ffmpeg -loglevel error -f lavfi -i color=c=blue:s=360x640:r=15 -f lavfi -i sine=frequency=400:sample_rate=48000 -t 2 -c:a aac -c:v libx264 -pix_fmt yuv420p -y app/src/androidTest/assets/reel-test.mp4
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
           ./gradlew --stop
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d

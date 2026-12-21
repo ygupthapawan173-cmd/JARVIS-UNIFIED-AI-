@@ -40,7 +40,7 @@ internal object ReelEngine {
 
     private fun searchTerm(topic:String):String {
         if(topic.none { it in '\u0C00'..'\u0C7F' }) return topic
-        val url="https://te.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1&prop=langlinks&lllang=en&titles="+Uri.encode(topic.take(100))
+        val url="https://te.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1&prop=langlinks&lllang=en&titles="+Uri.encode(topic.take(100).replace(Regex("ుడి$"),"ుడు"))
         return try {
             request(url).use { res ->
                 if(!res.isSuccessful) return topic
@@ -140,9 +140,9 @@ internal object ReelEngine {
         val words=ReelPlan.words(n.text,0L,length,levels)
         var from=0L
         return shots.map { shot ->
-            val until=from+shot.ms
-            val caption=words.filter { it.start in from until until }.joinToString(" "){ it.text }
-            from=until
+            val boundary=from+shot.ms
+            val caption=words.filter { it.start in from until boundary }.joinToString(" "){ it.text }
+            from=boundary
             shot.copy(caption=caption)
         }
     }
@@ -189,7 +189,8 @@ internal object ReelEngine {
         require(shots.size in 1..8 && shots.all { it.ms in 1500L..6000L }){"Check scene lengths"}
         val duration=shots.sumOf { it.ms }
         require((pcm?.size ?: 0)<=duration*48){"Voice exceeds the timeline"}
-        require(shots.all { it.caption.length<=500 && it.caption.trim().split(Regex("""\s+""")).size*120L<=it.ms }){"Captions too fast • shorten scene text"}
+        require(shots.all { it.caption.length<=500 }){"Shorten caption to 500 characters per scene"}
+        require(shots.all { it.caption.trim().split(Regex("""\s+""")).size*120L<=it.ms }){"Captions too fast • shorten scene text"}
         val dir=File(c.cacheDir,"render-"+java.util.UUID.randomUUID()).apply { mkdirs() }
         val out=File(dir,"final.mp4")
         try {

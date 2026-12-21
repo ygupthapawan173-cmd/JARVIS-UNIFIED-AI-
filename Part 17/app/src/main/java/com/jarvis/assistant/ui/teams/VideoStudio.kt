@@ -69,6 +69,26 @@ class VideoStudio:AppCompatActivity() {
     private var style=ReelStyle()
     private var replace=false
     private var output:Uri?=null
+    private val recording=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null && !busy && scenes.isNotEmpty()){
+            val script=input("Paste the spoken words for timed captions").apply { maxLines=7 }
+            AlertDialog.Builder(this).setTitle("Your recording • optional transcript").setView(script)
+                .setPositiveButton("Use audio"){_,_->
+                    saveCaption()
+                    runTask("Reading recording…"){
+                        val pcm=ReelVoice.read(this,uri,scenes.sumOf { it.ms })
+                        val text=script.text.toString().trim()
+                        require(text.length<=4000){"Transcript too long"}
+                        if(text.isNotEmpty()){
+                            val next=ReelEngine.subtitles(scenes,ReelEngine.Narration(pcm,text))
+                            scenes.clear();scenes.addAll(next)
+                        } else require((ReelPlan.levels(pcm).maxOrNull() ?: 0)>60){"Recording is silent"}
+                        voice=pcm;undo=null;show(0)
+                        state.text="Recording ready • Export MP4"
+                    }
+                }.setNegativeButton("Cancel",null).show()
+        }
+    }
     private val picker=registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris->
         if (uris.isNotEmpty()) runTask("Checking clips") {
             val added=withContext(Dispatchers.IO){
@@ -135,9 +155,23 @@ class VideoStudio:AppCompatActivity() {
         tools.label("Undo",14){undo?.let { (i,old)->scenes[i]=old;undo=null;show(i) }}
         tools.label("Telugu VO",14){narrate()}
         music=CheckBox(this).apply {text="Background music";setTextColor(Color.WHITE);isChecked=true}
-        root.addView(music)
+        val sound=LinearLayout(this);root.addView(sound)
+        sound.addView(music,LinearLayout.LayoutParams(0,-2,1f))
+        sound.label("My voice",14){
+            if(scenes.isEmpty()) state.text="Add clips before audio"
+            else recording.launch(arrayOf("audio/*"))
+        }
         root.label("Export MP4",18){export()}
-        root.label("Batch   •   Up to 6 reels",14){batch()}
+        val more=LinearLayout(this);root.addView(more)
+        more.label("Batch   •   Up to 6 reels",14){batch()}
+        more.label("New reel",14){
+            AlertDialog.Builder(this).setMessage("Clear the current timeline? Saved videos stay in Movies.")
+                .setPositiveButton("Clear"){_,_->
+                    preview.stopPlayback()
+                    scenes.clear();strip.removeAllViews();selected=0;voice=null;output=null;undo=null;replace=false
+                    caption.setText("");topic.setText("");state.text="Ready for a new reel"
+                }.setNegativeButton("Cancel",null).show()
+        }
         root.label("Sources & credits",14){
             AlertDialog.Builder(this).setTitle("Source pages").setMessage(scenes.joinToString("\n\n"){it.source}).setPositiveButton("OK",null).show()
         }
@@ -172,6 +206,7 @@ class VideoStudio:AppCompatActivity() {
         runTask("Finding clips…"){
             require(q.isNotBlank()){"Enter a topic first"}
             saveCaption()
+            require(voice==null && scenes.all {it.caption.isBlank()}){"Already edited • Export MP4 or start a new reel"}
             if(scenes.isEmpty()){
                 val clips=ReelEngine.collect(this,q,8,prefs.getStringSet("used",emptySet()).orEmpty(),seconds*1000L){ msg->runOnUiThread { state.text=msg } }
                 insert(clips)
@@ -191,7 +226,7 @@ class VideoStudio:AppCompatActivity() {
         preview.stopPlayback()
         output=ReelEngine.export(this,scenes.toList(),voice,bed,style)
         record(scenes)
-        state.text="Saved • Movies/JARVIS • Tap to replay"
+        state.text="Saved • Tap to replay"
         preview.setOnPreparedListener { it.start() }
         preview.setVideoURI(output)
     }
@@ -211,7 +246,7 @@ class VideoStudio:AppCompatActivity() {
         }
     }
     private fun saveCaption(){
-        if(selected in scenes.indices)scenes[selected]=scenes[selected].copy(caption=caption.text.toString().take(500))
+        if(selected in scenes.indices)scenes[selected]=scenes[selected].copy(caption=caption.text.toString())
     }
     private fun show(i:Int){
         selected=i

@@ -62,7 +62,9 @@ class TeamRuntimeTest {
         org.junit.Assume.assumeNotNull(fixture)
         requireNotNull(fixture).use { input -> file.outputStream().use { input.copyTo(it) } }
         val shot=Shot(android.net.Uri.fromFile(file),"తెలుగు మాట","Generated",1600L)
-        val pcm=ByteArray(48*3000) { if(it%2==0) 0 else (if(it%120<60) 9 else -9).toByte() }
+        val pcm=kotlinx.coroutines.runBlocking { ReelVoice.read(c,shot.uri,3200L) }
+        assertTrue(pcm.size in 85000..105000)
+        assertTrue(ReelPlan.levels(pcm).maxOrNull()!!>100)
         val clips=listOf(shot,shot.copy(caption="రెండో సీన్"))
         val overlay=ReelOverlay(clips,pcm,ReelStyle())
         val first=overlay.getBitmap(0).generationId
@@ -86,7 +88,8 @@ class TeamRuntimeTest {
                 label(root,"Export MP4")
                 label(root,"Replace")
                 label(root,"Create Telugu reel")
-                label(root,"Style")
+                label(root,"My voice")
+                label(root,"Style").performClick()
             }
         }
     }
