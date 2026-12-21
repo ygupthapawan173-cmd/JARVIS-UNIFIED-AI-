@@ -63,8 +63,24 @@ object TeamRoster {
         return matches.firstOrNull { it.name != "Jarvis" } ?: matches.firstOrNull()
     }
 
+    // Live audio can deliver half a word per packet. Match the whole request including
+    // the imperative, without trusting word boundaries introduced by the recognizer.
+    private val join = Regex("""^(?:(?:hey|హే|హాయ్)?(?:jarvis|జార్విస్ూ|జార్విసు|జార్విస్|జార్వీస్|జార్విస|జార్విసూ))?(?:please|ఇప్పుడు|నాకు|మన|ఒక|దయచేసి)*(?:(coding|కోడింగ్|కోడింగు|video|వీడియో|విడియో|all|అందరి)(?:team|టీమ్|టీం|టీము|డిపార్ట్మెంట్|department)?(?:తో|తోటి|కి|ను|ని)?)?(?:team|టీమ్|టీం)?(?:meeting|మీటింగ్|మీటింగు|మీటింగ్స్)(?:room|రూమ్|రూం|రూము|రూమ)?(?:నే|ని|ను|లోకి|కు|కి|లో)?(?:open|ఓపెన్|ఓపెన|ఓపన్|ఆన్|on|స్టార్ట్|start|రెడీ|ready|ఏర్పాటు|మొదలు|ప్రారంభించు|పెట్టు|పెట్టండి)(?:చేయి|చెయ్|చెయ్యి|చేయ్|చెయి|చేసేయి|చేసేయ్|చేసేయండి|చెయ్యండి|చేయండి|పెట్టు|పెట్టండి|chey|cheyi|cheyyi|cheyandi|cheya)?(?:ప్లీజ్|please)?$""")
+    private val englishJoin = Regex("""^(?:hey)?(?:jarvis)?(?:please)?(?:open|launch|start|join|enter|ఓపెన్|స్టార్ట్)(?:the|a|my)?(coding|video|all|కోడింగ్|వీడియో)?(?:team)?(?:meeting|మీటింగ్)(?:room|రూమ్|రూం)?(?:please)?$""")
+    private fun fromAudio(raw: String): String? {
+        if (raw.length !in 5..180) return null
+        val line = tokens(raw).joinToString("")
+        val m = join.matchEntire(line) ?: englishJoin.matchEntire(line) ?: return null
+        return when (m.groupValues[1]) {
+            "coding", "కోడింగ్", "కోడింగు" -> CODE
+            "video", "వీడియో", "విడియో" -> VIDEO
+            else -> ALL
+        }
+    }
+
     // Match entire requests. Do not trigger on questions, negations or scheduling.
     fun command(raw: String): String? {
+        fromAudio(raw)?.let { return it }
         val s = raw.lowercase(Locale.ROOT).replace("\u200C", "").replace("\u200D", "").replace(Regex("""[.,!?।…]+"""), " ")
             .trim().replace(Regex("""\s+"""), " ")
             .replaceFirst(Regex("""^(?:(?:hey |హే )?(?:jarvis|జార్విస్|జార్వీస్) )?(?:please |ఇప్పుడు )?"""), "")

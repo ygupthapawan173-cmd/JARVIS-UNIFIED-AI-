@@ -15,7 +15,8 @@ internal class MeetingSpeech(
     private val request: String,
     private val player: AudioPlayer,
     private val caption: (String) -> Unit,
-    private val failed: (String) -> Unit
+    private val failed: (String) -> Unit,
+    private val shared:Boolean=false
 ) : GeminiLiveWebSocket.Listener {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -29,7 +30,19 @@ internal class MeetingSpeech(
         prefs.apiKey.trim(), prefs.aiModel, seat.voice, seat.prompt(), this
     ).apply { discussionOnly = true }
 
-    fun begin() { socket.connect(scope) }
+    fun begin() {
+        if (shared) {
+            if(!Live.useMeetingVoice(this,seat.prompt()+"\n"+request)) {
+                failed("JARVIS Live busy • Resume or retry")
+                return
+            }
+        } else socket.connect(scope)
+        main.postDelayed({
+            if(active && !done && !received) failed("No audio received • Check Live connection")
+        },if(shared) 14000L else 8500L)
+    }
+
+    fun canSwitch() = !shared && !received
     private fun post(action: () -> Unit) {
         main.post { if (active && !done) action() }
     }
@@ -84,7 +97,7 @@ internal class MeetingSpeech(
     fun close() {
         active = false
         main.removeCallbacksAndMessages(null)
-        socket.disconnect()
+        if(shared) Live.detachMeetingVoice(this) else socket.disconnect()
         scope.cancel()
         if (received) {
             if (player.isPlaying()) player.flush()

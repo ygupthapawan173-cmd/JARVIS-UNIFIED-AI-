@@ -57,6 +57,17 @@ class TeamRosterTest {
         assertEquals(listOf("మన కొత్త","వీడియో ఇది"),parts)
         assertEquals(listOf("ఒకటి",""),ReelEngine.splitWords(listOf(1000L,2000L),"ఒకటి",900))
     }
+    @Test fun roomLaunchFromPartialAudio() {
+        val parts = listOf("జార్విస్", "కో", "డింగ్", "టీం", "తో", "మీ", "టింగ్", "రూమ్", "ని", "ఓపెన్", "చేయండి")
+        val text=StringBuilder()
+        parts.forEach { com.jarvis.assistant.network.LiveStreamGuard.append(text,it) }
+        assertEquals("Coding", TeamRoster.command(text.toString()))
+        assertEquals("Video", TeamRoster.command("హే జార్విస్ వీడియో టీం మీటింగ్ రూమ్ ని ఓపెన్ చేయండి"))
+        assertEquals("All", TeamRoster.command("జార్విస్ మీటింగ్ రూం లోకి ఓపెన్ చేయి"))
+        assertEquals("All", TeamRoster.command("Hey Jar vis, open the meet ing room"))
+        assertNull(TeamRoster.command("మీటింగ్ రూమ్ ఓపెన్ చేయొద్దు"))
+        assertNull(TeamRoster.command("మీటింగ్ రూమ్ ఓపెన్ అయిందా"))
+    }
     @Test fun explicitCommandsOnly() {
         assertEquals("All", TeamRoster.command("Hey Jarvis, start team meeting."))
         assertEquals("All", TeamRoster.command("జార్విస్, మీటింగ్ స్టార్ట్ చెయ్"))

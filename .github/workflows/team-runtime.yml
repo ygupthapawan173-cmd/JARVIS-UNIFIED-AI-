@@ -29,12 +29,18 @@ jobs:
           cd "Part 17"
           chmod +x gradlew
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+          ./gradlew --stop
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 34
           arch: x86_64
           disable-animations: true
-          script: cd "Part 17" && ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.jarvis.assistant.ui.teams.TeamRuntimeTest --stacktrace
+          script: |
+            adb install -r "Part 17/app/build/outputs/apk/debug/app-debug.apk"
+            adb install -r "Part 17/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+            timeout 150 adb shell am instrument -w -r -e class com.jarvis.assistant.ui.teams.TeamRuntimeTest com.jarvis.assistant.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/teams-result
+            adb logcat -b crash -d | tail -80
+            grep -F "OK (2 tests)" /tmp/teams-result
       - name: Report failing device tests
         if: failure()
         run: |

@@ -31,8 +31,19 @@ class TeamRuntimeTest {
                 val root=a.window.decorView
                 label(root,"Meeting   •   12")
                 assertTrue(views(root).filterIsInstance<SeatView>().count {it.width>0 && it.height>0}>=12)
-                label(root,"Tap to speak").performClick()
+                label(root,"Tap to speak")
+                TeamRoom.userSpeaking()
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { a ->
+                val root=a.window.decorView
                 label(root,"Your turn")
+                TeamRoom.question("మ్యాక్స్, డీబగ్గింగ్ గురించి చెప్పు")
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { a ->
+                val root=a.window.decorView
+                label(root,"Max   ·   Coding / Debug")
                 label(root,"End").performClick()
                 label(root,"Meet everyone").performClick()
                 label(root,"Meeting   •   31")

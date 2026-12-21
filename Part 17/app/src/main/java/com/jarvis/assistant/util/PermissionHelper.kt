@@ -101,6 +101,10 @@ object PermissionHelper {
         }
     }
 
+    /** The foreground conversation needs runtime grants, not an unrestricted battery policy. */
+    fun hasConversationPermissions(context: Context): Boolean =
+        hasRecordAudioPermission(context) && hasNotificationPermission(context)
+
     fun hasAllRequiredPermissions(context: Context): Boolean {
         return hasRecordAudioPermission(context) &&
                hasNotificationPermission(context) &&

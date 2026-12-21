@@ -237,8 +237,11 @@ class JarvisConversationService : Service() {
         /** True while a foreground instance of this service exists in any mode. */
         fun isServiceRunning(): Boolean = activeInstance != null
 
-        fun meetingReady(): Boolean {
+        fun meetingReady(question: Boolean = false): Boolean {
             val service = activeInstance ?: return false
+            if (question && TeamRoom.inMeeting() && service.sentQuestion.get() &&
+                liveWebSocketReady(service) && !service.isAutonomousTaskRunning &&
+                service.audioPlayer?.isPlaying() == false && !service.hasSpeechInCurrentUtterance) return true
             if (!liveWebSocketReady(service) || service.isAutonomousTaskRunning ||
                 service.speakerBargeInPending || service.speakerBargeInCapture ||
                 service.pendingFinalization.get() || service.modelOutputInProgress ||
@@ -248,6 +251,19 @@ class JarvisConversationService : Service() {
         }
 
         fun meetingPlayer() = activeInstance?.audioPlayer
+
+        fun useMeetingVoice(listener: GeminiLiveWebSocket.Listener, text:String): Boolean {
+            val service = activeInstance ?: return false
+            if (!TeamRoom.inMeeting() || !meetingReady(question=true) ||
+                !service.meetingDelegate.compareAndSet(null,listener)) return false
+            if (service.liveWebSocket?.sendMeetingText(text) == true) return true
+            service.meetingDelegate.compareAndSet(listener,null)
+            return false
+        }
+
+        fun detachMeetingVoice(listener: GeminiLiveWebSocket.Listener) {
+            activeInstance?.meetingDelegate?.compareAndSet(listener,null)
+        }
 
         fun sendTextMessage(text: String) {
             val instance = activeInstance ?: return
@@ -279,6 +295,8 @@ class JarvisConversationService : Service() {
     private var inactivityJob: Job? = null
     private val currentTurnAssistantText = StringBuilder()
     private val currentTurnUserText = StringBuilder()
+    private val meetingDelegate = java.util.concurrent.atomic.AtomicReference<GeminiLiveWebSocket.Listener?>(null)
+    private val sentQuestion = java.util.concurrent.atomic.AtomicBoolean(false)
     private val openedRoomForTurn = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var lastUserSpeechDetectedTime = 0L
     @Volatile private var lastPlaybackEndTime = 0L
@@ -821,7 +839,7 @@ class JarvisConversationService : Service() {
             return
         }
 
-        if (!PermissionHelper.hasAllRequiredPermissions(this)) {
+        if (!PermissionHelper.hasConversationPermissions(this)) {
             _liveError.value = JarvisLiveError(
                 title = "PERMISSIONS REQUIRED",
                 message = "Jarvis requires Microphone and Notification permissions to run. Please grant them in Authorizations.",
@@ -932,7 +950,10 @@ class JarvisConversationService : Service() {
                         private var audioChunksReceivedInTurn = 0
 
                         override fun onAudioDataReceived(pcmData: ByteArray) {
-                            if (TeamRoom.inMeeting()) return
+                            if (TeamRoom.inMeeting()) {
+                                meetingDelegate.get()?.onAudioDataReceived(pcmData)
+                                return
+                            }
                             if (waitingForInterruptedTurn() || loopSuppressed) return
                             speakerBargeInCapture = false
                             if (!modelOutputInProgress) audioPlayer?.notifyTurnStarted()
@@ -971,7 +992,10 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onAssistantTextReceived(textChunk: String) {
-                            if (TeamRoom.inMeeting()) return
+                            if (TeamRoom.inMeeting()) {
+                                meetingDelegate.get()?.onAssistantTextReceived(textChunk)
+                                return
+                            }
                             if (textChunk.isBlank() || waitingForInterruptedTurn() || loopSuppressed) return
                             speakerBargeInCapture = false
                             if (!modelOutputInProgress) audioPlayer?.notifyTurnStarted()
@@ -999,7 +1023,11 @@ class JarvisConversationService : Service() {
                             val trimmed = textChunk.trim()
                             if (trimmed.isNotEmpty()) {
                                 val startsNewUserTurn = currentTurnUserText.isEmpty()
-                                if (startsNewUserTurn) openedRoomForTurn.set(false)
+                                if (startsNewUserTurn) {
+                                    openedRoomForTurn.set(false)
+                                    sentQuestion.set(false)
+                                    meetingDelegate.set(null)
+                                }
                                 if (startsNewUserTurn && TeamRoom.inMeeting()) TeamRoom.userSpeaking()
                                 val answeringTaskBlocker = startsNewUserTurn && isAutonomousTaskRunning && autonomousWaitingForUser
                                 if (answeringTaskBlocker) {
@@ -1038,7 +1066,18 @@ class JarvisConversationService : Service() {
                                 LiveStreamGuard.append(currentTurnUserText, trimmed)
                                 _liveUserTranscript.value = currentTurnUserText.toString().trim()
                                 val utterance = _liveUserTranscript.value
+                                if (TeamRoom.inMeeting()) TeamRoom.heard(utterance)
                                 val route = TeamRoster.command(utterance)
+                                if (route == null && TeamRoom.inMeeting()) {
+                                    val stamp = lastUserSpeechDetectedTime
+                                    serviceScope.launch {
+                                        delay(1100)
+                                        if (stamp == lastUserSpeechDetectedTime && TeamRoom.inMeeting() &&
+                                            _isSessionOn.value && _liveUserTranscript.value == utterance &&
+                                            (!preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile() || isCurrentTurnOwnerVoiceVerified) &&
+                                            sentQuestion.compareAndSet(false,true)) TeamRoom.question(utterance)
+                                    }
+                                }
                                 if (route != null && route != TeamRoster.END && !TeamRoom.inMeeting()) {
                                     // A final turn may arrive first. Both paths share the same one-shot dispatch.
                                     val stamp = lastUserSpeechDetectedTime
@@ -1134,6 +1173,7 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onTurnCompleted() {
+                            meetingDelegate.getAndSet(null)?.onTurnCompleted()
                             loopSuppressed = false
                             modelOutputInProgress = false
                             if (speakerBargeInPending) {
@@ -1211,7 +1251,7 @@ class JarvisConversationService : Service() {
                             }
                             if (TeamRoom.inMeeting()) {
                                 hasExecutedCommandInCurrentTurn = true
-                                if (meeting == null && userUtterance.isNotBlank()) TeamRoom.question(userUtterance)
+                                if (meeting == null && userUtterance.isNotBlank() && sentQuestion.compareAndSet(false,true)) TeamRoom.question(userUtterance)
                             }
                             if (meeting != null) {
                                 hasExecutedCommandInCurrentTurn = true

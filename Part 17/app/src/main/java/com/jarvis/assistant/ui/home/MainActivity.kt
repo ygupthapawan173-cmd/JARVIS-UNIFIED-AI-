@@ -16,7 +16,6 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.jarvis.assistant.R
 import com.jarvis.assistant.background.JarvisConversationService
@@ -425,26 +424,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        if (!PermissionHelper.hasBatteryOptimizationPermission(this)) {
-            showBatteryPermissionDialog()
-            return
-        }
-
         viewModel.toggleSession()
-    }
-
-    private fun showBatteryPermissionDialog() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Unrestricted Battery Required")
-            .setMessage("Jarvis requires Unrestricted Battery access so it can stay active in the background and respond to wake words.\n\nPlease allow it or open Settings.")
-            .setPositiveButton("ALLOW") { _, _ ->
-                PermissionHelper.requestBatteryOptimization(this)
-            }
-            .setNeutralButton("OPEN SETTINGS") { _, _ ->
-                selectTab(TAB_SETTINGS)
-            }
-            .setNegativeButton("CANCEL", null)
-            .show()
     }
 
     private fun observeViewModel() {

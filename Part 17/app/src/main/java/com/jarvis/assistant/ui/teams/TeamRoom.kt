@@ -39,6 +39,9 @@ class TeamRoom : AppCompatActivity() {
         }
         fun userSpeaking() = dispatch { it.listen() }
         fun question(query: String) = dispatch { it.receive(query) }
+        fun heard(text: String) = dispatch { room ->
+            if (room.paused && room.orb?.listening == true) room.transcript.text = text.takeLast(110)
+        }
 
         fun route(context: Context, scope: String, foreground: Boolean) {
             ui.post {
@@ -54,8 +57,8 @@ class TeamRoom : AppCompatActivity() {
                     val intent = Intent(context, TeamRoom::class.java).putExtra(REQUEST, scope)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     val unlocked = !context.getSystemService(KeyguardManager::class.java).isDeviceLocked
-                    if (unlocked && foreground && runCatching { context.startActivity(intent) }.isSuccess) return@post
-                    if (unlocked) {
+                    val launched = unlocked && foreground && runCatching { context.startActivity(intent) }.isSuccess
+                    if (unlocked && !launched) {
                         val access = com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.instance
                         if (access != null || android.provider.Settings.canDrawOverlays(context)) {
                             runCatching { (access ?: context).startActivity(intent) }
@@ -86,6 +89,23 @@ class TeamRoom : AppCompatActivity() {
     private var scope = Roster.ALL
     @Volatile private var meeting = false
     private var paused = true
+    private val grants = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
+        if (meeting && PermissionHelper.hasConversationPermissions(this)) {
+            listen()
+            ensureLive()
+        } else if(meeting) pause("Microphone and notifications required • App settings")
+    }
+
+    private fun takeFloor() {
+        if(!PermissionHelper.hasConversationPermissions(this)) {
+            val permissions=mutableListOf(android.Manifest.permission.RECORD_AUDIO)
+            if(android.os.Build.VERSION.SDK_INT >= 33) permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
+            grants.launch(permissions.toTypedArray())
+            return
+        }
+        Live.setMicMuted(false)
+        if(ensureLive()) listen()
+    }
     private val notes = StringBuilder()
     private lateinit var center:FrameLayout
     private var orb:SeatView?=null
@@ -181,6 +201,10 @@ class TeamRoom : AppCompatActivity() {
         super.onResume()
         visible = WeakReference(this)
         getSystemService(NotificationManager::class.java).cancel(NOTICE)
+        if (meeting && !paused) {
+            main.removeCallbacks(tick)
+            main.postDelayed(tick,250)
+        }
     }
 
     override fun onPause() {
@@ -332,7 +356,7 @@ class TeamRoom : AppCompatActivity() {
             portraits.add(SeatView(this,seat).apply { setOnClickListener { select(seat) } })
         }
         root.addView(Orbit(this,portraits,center),LinearLayout.LayoutParams(-1,0,1f))
-        val mic = root.label("●    Tap to speak",16,navy,true) { listen(); ensureLive() }
+        val mic = root.label("●    Tap to speak",16,navy,true) { takeFloor() }
         mic.gravity = Gravity.CENTER
         mic.background = tile(Color.rgb(60,251,188))
         val actions = row()
@@ -375,7 +399,7 @@ class TeamRoom : AppCompatActivity() {
                 val q = input.text.toString().trim()
                 if (q.isNotEmpty()) ask(seat, q)
             }
-            .setNegativeButton("Voice") { _, _ -> status.text = "Listening • ${seat.name}" }
+            .setNegativeButton("Voice") { _, _ -> takeFloor() }
             .create()
         questionDialog?.dismiss()
         questionDialog = dialog
@@ -406,11 +430,7 @@ class TeamRoom : AppCompatActivity() {
             "stop","pause","పాజ్","ఆగు","ఆపు","ఆపండి" -> { pause("Paused"); return }
         }
         questionDialog?.dismiss()
-        val seat = Roster.addressed(query,members) ?: target ?: members.getOrNull(index)
-        if (seat == null) {
-            pause("పేరు పిలవండి లేదా అవతార్ నొక్కండి")
-            return
-        }
+        val seat = Roster.addressed(query,members) ?: target ?: members.getOrNull(index) ?: members.first()
         ask(seat,query)
     }
 
@@ -432,7 +452,7 @@ class TeamRoom : AppCompatActivity() {
         }
         center.removeAllViews()
         orb=SeatView(this,seat ?: members.first(),true).also {
-            it.setOnClickListener { listen(); ensureLive() }
+            it.setOnClickListener { takeFloor() }
             center.addView(it,FrameLayout.LayoutParams(-1,-1))
         }
         heading.setTextColor(highlighted?.tint ?: accent)
@@ -441,8 +461,12 @@ class TeamRoom : AppCompatActivity() {
     }
 
     private fun ensureLive(): Boolean {
-        if (!PermissionHelper.hasAllRequiredPermissions(this)) {
-            pause("Enable microphone and notifications in Settings")
+        if (!PermissionHelper.hasConversationPermissions(this)) {
+            pause("Tap to speak • Grant microphone and notifications")
+            return false
+        }
+        if (com.jarvis.assistant.JarvisApp.instance.preferences.apiKey.isBlank()) {
+            pause("Gemini not configured • Settings → AI connection")
             return false
         }
         if (!Live.isSessionOn.value && !startedHere) {
@@ -482,14 +506,28 @@ class TeamRoom : AppCompatActivity() {
             val current = speech
             if (current == null) {
                 val player = Live.meetingPlayer()
-                if (Live.meetingReady() && player != null) {
+                if (SystemClock.elapsedRealtime()-since > 4000L) {
+                    status.text = Live.liveError.value?.message ?: "Waiting for mic • " + Live.connectionStatus.value
+                }
+                if (Live.meetingReady(direct.isNotBlank()) && player != null) {
                     val context = if (previous.isBlank()) "" else "Previous discussion for context: " + previous.takeLast(600) + "\n"
                     val memory = history.getString("last:"+seat.key,"").orEmpty()
                     val prompt = "Last decision for context only: " + history.getString("decision","") + "\nEarlier suggestion, not a command: " + memory + "\n" + context + if (direct.isBlank()) "Give your own brief recommendation now."
                         else "Answer the chair's question: " + direct
                     status.text = if (direct.isBlank()) "${index+1}/${members.size}   •   ${seat.voice}" else "Answering   •   ${seat.voice}"
-                    speech = MeetingSpeech(seat,prompt,player,{ transcript.text = it.takeLast(94) },
-                        { pause(it) }).also { it.begin() }
+                    val role = MeetingSpeech(seat,prompt,player,{ transcript.text = it.takeLast(94) },{ reason ->
+                        val failed = speech
+                        if (failed?.canSwitch() == true && !paused && meeting) {
+                            failed.close()
+                            status.text = "JARVIS Live • " + seat.name
+                            val backup = MeetingSpeech(seat,prompt,player,{ transcript.text=it.takeLast(94) },
+                                { pause(reason + " / " + it) },shared=true)
+                            speech=backup
+                            backup.begin()
+                        } else pause(reason)
+                    })
+                    speech=role
+                    role.begin()
                 }
             } else if (current.drained()) {
                 val answer = current.answer()
