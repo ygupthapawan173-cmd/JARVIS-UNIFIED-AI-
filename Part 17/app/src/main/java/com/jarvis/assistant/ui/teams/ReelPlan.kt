@@ -3,9 +3,23 @@ package com.jarvis.assistant.ui.teams
 /** All times in milliseconds. PCM is mono 24 kHz little endian signed 16 bit. */
 internal object ReelPlan {
     data class Order(val topic:String,val seconds:Int)
-    private val order=Regex("""^(?:(?:నాకు|ఒక|please)\s+)*(.+?)\s+(?:మీద|గురించి|పై)\s+(?:ఒక\s+)?(?:(\d{1,2})\s*(?:సెకండ్ల|సెకన్ల|సెకనులు|seconds?|sec)\s+)?(?:తెలుగు\s+)?(?:రీల్|రీల్స్|reel)\s+(?:తయారు\s*|క్రియేట్\s*)?(?:చేయి|చేయండి|చెయ్|చేయ్|చెయ్యి|చేసేయ్|చెయ్యండి)$""")
+    fun clean(query:String):String = query.lowercase().replace(Regex("""[\u200c\u200d]"""),"")
+        .replace(Regex("""[.,!।…]+""")," ").trim().replace(Regex("""\s+""")," ")
+        .replaceFirst(Regex("""^(?:(?:hey|హే)\s*)?(?:jar\s*vis|జార్విస్|జార్వీస్|జార్విసూ|జార్విసు|జార్విస్స్)\s+"""),"")
+        .replaceFirst(Regex("""^(?:విక్రమ్|విక్రం|vikram) """),"")
+        .replace(Regex("""రీ\s+ల్"""),"రీల్").replace(Regex("""తయా\s+రు"""),"తయారు")
+        .replace(Regex("""స్టూ\s+డియో"""),"స్టూడియో")
+        .replace(Regex("""చే\s+యి"""),"చేయి")
+    private val studio=Regex("""(?:(?:open|launch|start) (?:the )?(?:video|reel) (?:studio|editor)|(?:వీడియో|విడియో|video|రీల్|reel) (?:స్టూడియో|studio|ఎడిటర్|editor) (?:ఓపెన్|open|ఓపన్|స్టార్ట్)\s*(?:చేయి|చెయ్యి|చెయ్|చేయ్|చేయండి|చేసేయ్|chey|cheyyi))""")
+    fun opensStudio(raw:String)=studio.matches(raw)
+    fun local(query:String):Boolean {
+        val raw=clean(query)
+        return opensStudio(raw) || parse(raw)!=null
+    }
+    private val order=Regex("""^(?:(?:నాకు|ఒక|please)\s+)*(.+?)\s+(?:మీద|గురించి|పై)\s+(?:ఒక\s+)?(?:(\d{1,2})\s*(?:సెకండ్ల|సెకన్ల|సెకనులు|సెకన్లలో|సెకండ్స్|సెకండ్లలో|సెకన్లు|seconds?|sec)\s+)?(?:(?:తెలుగు|telugu)\s+)?(?:రీల్|రీల్స్|reels?)\s+(?:తయారు\s*|క్రియేట్\s*|create\s*|మేక్\s*)?(?:చేయి|చేయండి|చెయ్|చేయ్|చెయ్యి|చేసేయ్|చెయ్యండి|చెయి|చేసేయి|చేసి ఇవ్వు|చేసి పెట్టు|chey|cheyyi)$""")
     fun parse(raw:String):Order? {
         val s=raw.trim().lowercase().replace(Regex("""\s+""")," ")
+        if(s.length !in 5..220 || '?' in s || Regex("""^(?:search|find|google|look up|గూగుల్|వెతుకు|సెర్చ్)\s""").containsMatchIn(s)) return null
         val m=order.matchEntire(s) ?: Regex("""^(?:make|create) (?:a )?(?:(\d{1,2})[ -](?:sec|seconds?) )?(?:telugu )?reel (?:on|about) (.+)$""").matchEntire(s)?.let {
             return request(it.groupValues[2],it.groupValues[1])
         } ?: return null

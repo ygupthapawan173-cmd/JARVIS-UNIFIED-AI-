@@ -10,6 +10,19 @@ class ReelPlanTest {
         assertNull(ReelPlan.parse("నగరం మీద రీల్ చేయొద్దు"))
         assertNull(ReelPlan.parse("create a 90 second reel about rain"))
     }
+    @Test fun routeLocalReelsBeforeWebTools(){
+        assertTrue(ReelPlan.local("హే జార్విస్, వీడియో స్టూ డియో ఓపెన్ చెయ్"))
+        assertTrue(ReelPlan.local("Jarvis open video studio"))
+        assertTrue(ReelPlan.local("జార్విస్, హనుమంతుడి మీద 30 సెకండ్స్ తెలుగు రీ ల్ తయా రు చే యి."))
+        assertTrue(ReelPlan.local("జార్విస్ నది మీద 15 seconds Telugu reel create చేయి"))
+        assertTrue(ReelPlan.local("Hey Jarvis, create a 15-second Telugu reel about rain"))
+    }
+    @Test fun leaveSearchQuestionsAndNegativeRequestsAlone(){
+        listOf("గూగుల్ లో రీల్స్ వెతుకు","హనుమంతుడి మీద రీల్ తయారు చేయొద్దు",
+            "వీడియో స్టూడియో ఓపెన్ చేయాలా?", "search Google for reels about rain",
+            "open Google", "google how to create a reel about rain", "open Instagram reels",
+            "వీడియో టీమ్ మీటింగ్ ఓపెన్ చేయి").forEach { assertFalse(it,ReelPlan.local(it)) }
+    }
     @Test fun teluguWordsSurvive(){
         val sentence="ఈ రోజు మనం రీల్స్ తయారు చేద్దాం"
         val cues=ReelPlan.words(sentence,0,3000,emptyList())

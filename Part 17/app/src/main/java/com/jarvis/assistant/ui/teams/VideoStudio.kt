@@ -18,10 +18,9 @@ class VideoStudio:AppCompatActivity() {
     companion object {
         @Volatile private var active:java.lang.ref.WeakReference<VideoStudio>?=null
         fun voice(context:android.content.Context,query:String):Boolean {
-            val raw=query.lowercase().replace(Regex("[.,!?]"),"").trim()
-                .replaceFirst(Regex("^(?:(?:hey |హే )?(?:jarvis|జార్విస్) )?"),"")
-                .replaceFirst(Regex("^(?:విక్రమ్|విక్రం|vikram) "),"")
-            if(raw in setOf("open video studio","వీడియో స్టూడియో ఓపెన్ చేయి","వీడియో స్టూడియో ఓపెన్ చెయ్","వీడియో ఎడిటర్ ఓపెన్ చేయి")) {
+            val raw=ReelPlan.clean(query)
+            if(ReelPlan.opensStudio(raw)) {
+                if(active?.get()!=null) return true
                 com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(context,Intent(context,VideoStudio::class.java))
                 return true
             }

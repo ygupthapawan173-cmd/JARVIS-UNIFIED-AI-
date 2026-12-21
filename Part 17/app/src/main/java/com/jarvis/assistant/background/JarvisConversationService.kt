@@ -40,6 +40,7 @@ import com.jarvis.assistant.audio.AudioPlayer
 import com.jarvis.assistant.audio.AudioRecorder
 import com.jarvis.assistant.ui.teams.TeamRoom
 import com.jarvis.assistant.ui.teams.TeamRoster
+import com.jarvis.assistant.ui.teams.ReelPlan
 import com.jarvis.assistant.data.model.ConversationState
 import com.jarvis.assistant.network.GeminiLiveWebSocket
 import com.jarvis.assistant.network.LiveStreamGuard
@@ -751,7 +752,7 @@ class JarvisConversationService : Service() {
                 personality = preferences.personality,
                 userName = preferences.userName,
                 memoryContext = memoryContext + Evolution.voice(app) +
-                    "\nFor a direct team meeting start or end request, simply acknowledge briefly. The app handles the meeting UI. Never invoke tools for meetings. When asked to check JARVIS for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
+                    "\nFor a direct team meeting start or end request, simply acknowledge briefly. The app handles the meeting UI. Never invoke tools for meetings. JARVIS handles video studio opening and creating Telugu reels locally. For those requests do not use Google, web search, Chrome, app launches or tools. Briefly acknowledge the request without claiming the reel is finished. When asked to check JARVIS for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
                 favoriteSong = favSong,
                 userBirthday = preferences.userBirthday,
                 userLocation = preferences.userLocation,
@@ -1245,7 +1246,7 @@ class JarvisConversationService : Service() {
 
                             val userUtterance = currentTurnUserText.toString().trim()
                             val meeting = TeamRoster.command(userUtterance)
-                            if (meeting == null && !TeamRoom.inMeeting() && JarvisApp.isAppForeground.value &&
+                            if (meeting == null && !TeamRoom.inMeeting() && (JarvisApp.isAppForeground.value || ReelPlan.local(userUtterance)) &&
                                 com.jarvis.assistant.ui.teams.VideoStudio.voice(this@JarvisConversationService,userUtterance)) {
                                 hasExecutedCommandInCurrentTurn=true
                             }
@@ -1491,6 +1492,10 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onToolCall(callId: String, name: String, args: JSONObject) {
+                            if (!TeamRoom.inMeeting() && ReelPlan.local(_liveUserTranscript.value)) {
+                                liveWebSocket?.sendToolResponse(callId,name,JSONObject().put("error","Handled locally by Video Studio. Do not invoke tools."))
+                                return
+                            }
                             if (TeamRoom.inMeeting() || TeamRoster.command(_liveUserTranscript.value) != null) {
                                 liveWebSocket?.sendToolResponse(callId, name, JSONObject().put("error", "Discussion only"))
                                 return
@@ -1849,6 +1854,15 @@ class JarvisConversationService : Service() {
             try {
                 toolExecutionMutex.withLock {
                     if (!isActive) return@withLock
+                    // The transcript may still be arriving when a search tool is requested.
+                    // Recheck after verification or a queue wait, before opening another app.
+                    if (name in setOf("web_search","open_app","open_website","search_in_chrome","plan_task") && !isAutonomousTaskRunning) {
+                        if (_liveUserTranscript.value.isBlank() || hasSpeechInCurrentUtterance) delay(400)
+                        if (!TeamRoom.inMeeting() && ReelPlan.local(_liveUserTranscript.value)) {
+                            liveWebSocket?.sendToolResponse(callId,name,JSONObject().put("error","Local Video Studio request. Stop tool calls."))
+                            return@withLock
+                        }
+                    }
                     isExecutingTool = true
                     try {
                         // Web search and visual math call Gemini over the network and may need longer.
