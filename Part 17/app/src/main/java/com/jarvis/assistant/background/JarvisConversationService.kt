@@ -279,7 +279,8 @@ class JarvisConversationService : Service() {
     private var inactivityJob: Job? = null
     private val currentTurnAssistantText = StringBuilder()
     private val currentTurnUserText = StringBuilder()
-    private var lastUserSpeechDetectedTime = 0L
+    private val openedRoomForTurn = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var lastUserSpeechDetectedTime = 0L
     @Volatile private var lastPlaybackEndTime = 0L
     private val speakerBargeInGate = com.jarvis.assistant.audio.SpeakerBargeInGate()
     @Volatile private var playbackReferenceLevel = 0f
@@ -998,6 +999,7 @@ class JarvisConversationService : Service() {
                             val trimmed = textChunk.trim()
                             if (trimmed.isNotEmpty()) {
                                 val startsNewUserTurn = currentTurnUserText.isEmpty()
+                                if (startsNewUserTurn) openedRoomForTurn.set(false)
                                 if (startsNewUserTurn && TeamRoom.inMeeting()) TeamRoom.userSpeaking()
                                 val answeringTaskBlocker = startsNewUserTurn && isAutonomousTaskRunning && autonomousWaitingForUser
                                 if (answeringTaskBlocker) {
@@ -1035,6 +1037,21 @@ class JarvisConversationService : Service() {
                                 }
                                 LiveStreamGuard.append(currentTurnUserText, trimmed)
                                 _liveUserTranscript.value = currentTurnUserText.toString().trim()
+                                val utterance = _liveUserTranscript.value
+                                val route = TeamRoster.command(utterance)
+                                if (route != null && route != TeamRoster.END && !TeamRoom.inMeeting()) {
+                                    // A final turn may arrive first. Both paths share the same one-shot dispatch.
+                                    val stamp = lastUserSpeechDetectedTime
+                                    serviceScope.launch {
+                                        delay(550)
+                                        if (_isSessionOn.value && stamp == lastUserSpeechDetectedTime &&
+                                            _liveUserTranscript.value == utterance &&
+                                            (!preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile() || isCurrentTurnOwnerVoiceVerified) &&
+                                            openedRoomForTurn.compareAndSet(false,true)) {
+                                            TeamRoom.route(this@JarvisConversationService,route,JarvisApp.isAppForeground.value)
+                                        }
+                                    }
+                                }
                                 if (_conversationState.value == ConversationState.IDLE) {
                                     setConversationState(ConversationState.LISTENING)
                                 }
@@ -1198,7 +1215,8 @@ class JarvisConversationService : Service() {
                             }
                             if (meeting != null) {
                                 hasExecutedCommandInCurrentTurn = true
-                                TeamRoom.route(this@JarvisConversationService, meeting, JarvisApp.isAppForeground.value)
+                                if (openedRoomForTurn.compareAndSet(false,true))
+                                    TeamRoom.route(this@JarvisConversationService, meeting, JarvisApp.isAppForeground.value)
                             }
                             val assistantText = currentTurnAssistantText.toString().lowercase(Locale.ROOT)
                             val isConfused = assistantText.contains("not understand") ||

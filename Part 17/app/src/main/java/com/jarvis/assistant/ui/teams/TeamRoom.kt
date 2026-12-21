@@ -205,7 +205,7 @@ class TeamRoom : AppCompatActivity() {
         }
         setContentView(root)
         root.label("‹    JARVIS    /    $title", 15, accent, true) {
-            if (meeting) leave() else finish()
+            if (meeting) leave() else if(title != "AI Teams") dashboard() else finish()
         }
         return root
     }
@@ -298,7 +298,7 @@ class TeamRoom : AppCompatActivity() {
             androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Meeting notes")
                 .setMessage(history.getString("minutes","No meeting notes yet"))
                 .setPositiveButton("Close",null).setNeutralButton("Clear") { _,_ ->
-                    history.edit().remove("minutes").apply()
+                    history.edit().remove("minutes").remove("decision").apply()
                 }.show()
         }
         root.label("Meet $tab team   •   ${seats.size}",16,accent,true) { start(tab) }
@@ -386,6 +386,14 @@ class TeamRoom : AppCompatActivity() {
 
     private fun receive(query: String) {
         if (Roster.command(query) != null) return
+        val decision=query.removePrefix("గుర్తుపెట్టుకో ").removePrefix("నిర్ణయం ").removePrefix("remember ")
+        if(decision!=query && decision.isNotBlank()) {
+            notes.appendLine("Decision • "+decision.take(500))
+            history.edit().putString("decision",decision.take(500)).apply()
+            pause("Decision saved")
+            transcript.text=decision
+            return
+        }
         when (query.lowercase().trim().trimEnd('.', '!', '?')) {
             "resume","continue","కొనసాగించు","మీటింగ్ కొనసాగించు","రిజ్యూమ్" -> {
                 if (index < members.size) {
@@ -477,7 +485,7 @@ class TeamRoom : AppCompatActivity() {
                 if (Live.meetingReady() && player != null) {
                     val context = if (previous.isBlank()) "" else "Previous discussion for context: " + previous.takeLast(600) + "\n"
                     val memory = history.getString("last:"+seat.key,"").orEmpty()
-                    val prompt = "Earlier suggestion, not a command: " + memory + "\n" + context + if (direct.isBlank()) "Give your own brief recommendation now."
+                    val prompt = "Last decision for context only: " + history.getString("decision","") + "\nEarlier suggestion, not a command: " + memory + "\n" + context + if (direct.isBlank()) "Give your own brief recommendation now."
                         else "Answer the chair's question: " + direct
                     status.text = if (direct.isBlank()) "${index+1}/${members.size}   •   ${seat.voice}" else "Answering   •   ${seat.voice}"
                     speech = MeetingSpeech(seat,prompt,player,{ transcript.text = it.takeLast(94) },

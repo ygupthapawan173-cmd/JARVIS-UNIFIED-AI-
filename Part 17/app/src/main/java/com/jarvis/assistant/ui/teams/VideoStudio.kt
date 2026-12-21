@@ -1,6 +1,7 @@
 package com.jarvis.assistant.ui.teams
 
 import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.*
 import android.media.MediaMetadataRetriever
 import android.net.Uri
