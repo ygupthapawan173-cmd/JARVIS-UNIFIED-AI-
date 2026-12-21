@@ -116,6 +116,9 @@ internal object SecureApkUpdater {
     }
 
     fun openInstaller(context: Context, apk: File) {
+        require(!(context.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isDeviceLocked) {
+            "Unlock before installing an update."
+        }
         require(context.packageManager.canRequestPackageInstalls()) { "Allow app installation in Android settings first" }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".updates", apk)
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")

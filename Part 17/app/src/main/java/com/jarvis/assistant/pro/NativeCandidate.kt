@@ -48,6 +48,13 @@ internal object NativeCandidate {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM).also { automationVault = it }
     }
 
+    internal fun buildSnapshot(context: Context): String? =
+        automationPrefs(context).getString("voice_build_v1", null)
+
+    internal fun writeBuildSnapshot(context: Context, json: String) {
+        check(automationPrefs(context).edit().putString("voice_build_v1",json).commit())
+    }
+
     internal fun validAutomationToken(token: String): Boolean =
         token.length in 20..4096 && Regex("github_pat_[A-Za-z0-9_]+").matches(token)
 
@@ -1401,7 +1408,7 @@ internal object NativeCandidate {
         isDecorativePaletteOnly(original, applyEdit(edit, original))
     }
 
-    suspend fun promotePalette(context: Context, draft: Draft, token: String): Promotion {
+    suspend fun promotePalette(context: Context, draft: Draft, token: String, beforePush: (Promotion) -> Unit = {}): Promotion {
         require(automaticPaletteReleaseEnabled(context) && savedAutomationToken(context) == token) {
             "Automatic palette release is disabled."
         }
@@ -1409,11 +1416,11 @@ internal object NativeCandidate {
         require(automaticPaletteReleaseEnabled(context) && savedAutomationToken(context) == token) {
             "Automatic palette release is disabled."
         }
-        return promote(draft, token)
+        return promote(draft, token, beforePush)
     }
 
     /** Owner-authorized, non-force fast-forward of exactly the reviewed/tested changes. */
-    suspend fun promote(draft: Draft, token: String): Promotion = withContext(Dispatchers.IO) {
+    suspend fun promote(draft: Draft, token: String, beforePush: (Promotion) -> Unit = {}): Promotion = withContext(Dispatchers.IO) {
         require(token.isNotBlank() && token.length <= 4096 && token.none { it.isWhitespace() }) { "Invalid token" }
         validateDraft(draft)
         val run = findRun(draft) ?: error("No matching candidate test")
@@ -1440,6 +1447,7 @@ internal object NativeCandidate {
         val commit = write("POST", "/git/commits", token, JSONObject().put("tree", tree)
             .put("parents", org.json.JSONArray().put(draft.base)).put("message", "Promote reviewed Green candidate " + draft.id)).getString("sha")
         require(currentHead() == draft.base) { "Main changed; no ref updated." }
+        beforePush(Promotion(commit, "v" + version, false))
         write("PATCH", "/git/refs/heads/main", token, JSONObject().put("sha", commit).put("force", false))
         // PAT pushes normally trigger the existing main workflow. Confirm the ref, never claim a release.
         val confirmed = currentHead() == commit

@@ -10,6 +10,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.jarvis.assistant.ai.CodingEngine
 import com.jarvis.assistant.pro.NativeCandidate
+import com.jarvis.assistant.pro.VoiceBuild
+import kotlinx.coroutines.flow.collectLatest
 import com.jarvis.assistant.pro.JvaPlugins
 import com.jarvis.assistant.updates.SecureApkUpdater
 import com.jarvis.assistant.util.ThemeManager
@@ -557,7 +559,8 @@ class PluginBuilderActivity : AppCompatActivity() {
         val errors = UiKit.input(this, "Reviewed compiler errors (no secrets)").apply { setSingleLine(false); minLines = 3 }
         val result = PluginUi.feedback(this)
         var monitorJob: Job? = null
-        var verifiedApk: java.io.File? = null
+        var readyRelease: NativeCandidate.Promotion? = null
+        var backgroundBusy = false
         var timing: NativeCandidate.DevelopmentTiming? = null
         val timingLabel = PluginUi.feedback(this)
         fun nowMs(): Long = android.os.SystemClock.elapsedRealtime()
@@ -566,56 +569,33 @@ class PluginBuilderActivity : AppCompatActivity() {
             timingLabel.text = timing?.report(nowMs()) ?: "No measured upgrade session yet."
         }
 
-        fun openVerifiedUpdate() {
-            val apk = verifiedApk ?: run { result.text = "No verified update downloaded in this session."; return }
-            if (!apk.isFile) { result.text = "Downloaded APK unavailable. Use Updates."; return }
-            val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || keyguard?.isDeviceLocked == true) {
-                result.text = "Verified APK ready. Unlock and return to install."
-                return
-            }
-            try {
-                SecureApkUpdater.openInstaller(this, apk)
-                result.text = "Verified APK ready. Confirm update in the Android installer."
-            } catch (_: Exception) {
-                result.text = "APK verified. Allow installs from JARVIS in Android settings, then use Updates or Install verified APK."
+        val backgroundStatus = PluginUi.feedback(this)
+        backgroundStatus.visibility = android.view.View.GONE
+        card.addView(backgroundStatus)
+        lifecycleScope.launch {
+            VoiceBuild.revision.collectLatest {
+                val snapshot = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { VoiceBuild.read(applicationContext) }.getOrNull()
+                }
+                backgroundBusy = VoiceBuild.running(snapshot)
+                backgroundStatus.visibility = if (snapshot == null) android.view.View.GONE else android.view.View.VISIBLE
+                backgroundStatus.text = snapshot?.optString("label").orEmpty()
+                readyRelease = if (snapshot?.optString("stage") == "ready") VoiceBuild.release(snapshot) else null
+                if (snapshot != null && snapshot.optString("stage") in setOf("green","review") && !busy) {
+                    candidate = runCatching { VoiceBuild.decode(snapshot.getString("draft")) }.getOrNull()
+                    candidateRequest = snapshot.optString("task")
+                    candidateReferences = emptyList()
+                }
             }
         }
 
         suspend fun trackPromotedRelease(promotion: NativeCandidate.Promotion) {
             if (!promotion.confirmed) return
-            val releaseStarted = nowMs()
-            val release = withTimeoutOrNull(40 * 60_000L) {
-                var finished: NativeCandidate.ReleaseStatus? = null
-                while (finished == null) {
-                    val check = NativeCandidate.releaseStatus(promotion)
-                    result.text = check.message
-                    if (check.finished) finished = check else delay(20_000L)
-                }
-                finished
+            val started = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                VoiceBuild.track(applicationContext,promotion)
             }
-            recordTiming("Signed release", releaseStarted)
-            if (release == null) {
-                result.text = "Release monitoring timed out. Check Updates; GitHub may still be building."
-                return
-            }
-            record(release.message)
-            if (!release.ready) return
-            result.text = "Signed release confirmed. Downloading and verifying the APK…"
-            val apkStarted = nowMs()
-            verifiedApk = SecureApkUpdater.downloadLatest(applicationContext, promotion.tag, promotion.commit)
-            recordTiming("APK verification", apkStarted)
-            if (verifiedApk == null) {
-                result.text = "No newer APK than the installed version."
-                return
-            }
-            result.text = "APK verified. Android installation confirmation required."
-            timingLabel.text = timing?.report(nowMs(), verifiedApk = true) ?: "No measured upgrade session yet."
-            record("Verified signed update " + promotion.tag)
-            val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && keyguard?.isDeviceLocked != true) {
-                openVerifiedUpdate()
-            }
+            result.text = if (started) "Release queued. Unlock after verification to install."
+                else "Background task already active. Use Updates when the build finishes."
         }
 
         fun runApprovedTest(draft: NativeCandidate.Draft, token: String, autoRepair: Boolean = false) {
@@ -833,7 +813,7 @@ class PluginBuilderActivity : AppCompatActivity() {
         }
 
         fun generateCandidate(queued: NativeCandidate.QueuedTask? = null) {
-            if (busy || (queued == null && task.text.isBlank())) return
+            if (busy || backgroundBusy || (queued == null && task.text.isBlank())) return
             if (queued != null) {
                 task.setText(queued.request)
                 chosen.clear(); chosen.addAll(queued.targets); chosen.addAll(queued.references); showTargets()
@@ -846,7 +826,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             candidate = null
             timing = NativeCandidate.DevelopmentTiming(nowMs())
             timingLabel.text = "Measuring current upgrade session…"
-            verifiedApk = null
+            readyRelease = null
             candidateRequest = request
             candidateReferences = queued?.references ?: NativeCandidate.referenceSelection(chosen.toList())
             repairAttempts = 0
@@ -997,6 +977,7 @@ class PluginBuilderActivity : AppCompatActivity() {
                 }.setNegativeButton("Cancel", null).show()
         })
         testing.addView(PluginUi.button(this, "Stop monitoring (GitHub runs continue)") {
+            if (backgroundBusy) VoiceBuild.stop(this)
             monitorJob?.let {
                 it.cancel()
                 result.text = "Monitoring stopped. Check candidate status later."
@@ -1061,7 +1042,7 @@ class PluginBuilderActivity : AppCompatActivity() {
             val confirm = androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Promote exact Green candidate?")
                 .setMessage("This changes main and increments the APK version only if the exact test job passed and the base is unchanged. Review the code first. " +
                     (if (saved != null) "Use the saved repository token." else "Enter a repository-scoped Contents write token.") +
-                    " No token is sent to AI. After promotion, JARVIS monitors the exact main build, downloads its verified signed release and opens Android installation when this screen is active. Android confirmation is required.")
+                    " No token is sent to AI. After promotion, JARVIS monitors the exact main build, downloads its verified signed release and waits for you to unlock and tap Install verified APK. Android confirmation is required.")
             val promotionContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             if (saved == null) promotionContent.addView(token)
             promotionContent.addView(UiKit.label(this, "Candidate " + draft.id + "\nBase: " + draft.base + "\n\n" +
@@ -1072,11 +1053,19 @@ class PluginBuilderActivity : AppCompatActivity() {
             confirm.setPositiveButton("Authorize promotion") { _, _ ->
                     val value = saved ?: token.text.toString().trim()
                     token.text.clear()
-                    if (value.isBlank() || busy) return@setPositiveButton
+                    if (value.isBlank() || busy || backgroundBusy || !VoiceBuild.unlocked(this)) return@setPositiveButton
                     busy = true
                     result.text = "Verifying Green candidate and promoting…"
                     monitorJob = lifecycleScope.launch {
                         try {
+                            if (saved != null) {
+                                val queued = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    VoiceBuild.authorize(applicationContext,draft)
+                                }
+                                result.text = if (queued) "Authorized. Build and download will continue in background."
+                                    else "A background task is already running."
+                                return@launch
+                            }
                             val promotionStarted = nowMs()
                             val promotion = NativeCandidate.promote(draft, value)
                             recordTiming("Promotion", promotionStarted)
@@ -1090,7 +1079,22 @@ class PluginBuilderActivity : AppCompatActivity() {
                 }.setNegativeButton("Cancel", null).show()
         })
         testing.addView(PluginUi.button(this, "Install verified APK") {
-            if (!busy) openVerifiedUpdate()
+            if (busy || backgroundBusy || !VoiceBuild.unlocked(this)) return@button
+            val release = readyRelease ?: run { result.text = "No verified download. Check Updates."; return@button }
+            busy = true
+            lifecycleScope.launch {
+                try {
+                    result.text = "Rechecking the signed APK…"
+                    val apk = SecureApkUpdater.downloadLatest(applicationContext,release.tag,release.commit)
+                    if (apk != null && VoiceBuild.canInstall(true,lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+                            VoiceBuild.unlocked(this@PluginBuilderActivity))) {
+                        SecureApkUpdater.openInstaller(this@PluginBuilderActivity,apk)
+                        result.text = "Confirm installation in Android."
+                    } else result.text = "Unlock and return to Updates."
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { result.text = "Check update availability and installation permission." }
+                finally { busy = false }
+            }
         })
         testing.addView(PluginUi.button(this, "Open candidate checks") {
             try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
@@ -1112,7 +1116,7 @@ class PluginBuilderActivity : AppCompatActivity() {
         col.addView(card)
 
         // Consume a voice launch once; never rerun a provider request on rotation.
-        if (allowAutoStart && voiceOperation != null && voiceRequest.isNotBlank()) {
+        if (!intent.getBooleanExtra(VoiceBuild.HANDLED,false) && allowAutoStart && voiceOperation != null && voiceRequest.isNotBlank()) {
             card.post {
                 if (isFinishing || isDestroyed) return@post
                 val keyguard = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager

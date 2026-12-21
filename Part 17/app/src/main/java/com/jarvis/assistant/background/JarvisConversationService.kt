@@ -1909,12 +1909,15 @@ class JarvisConversationService : Service() {
                                         .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_OPERATION, "add_feature")
                                         .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_REQUEST, request)
                                         .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_FEATURE_IDS, selected.ids.joinToString(","))
+                                    val queued = com.jarvis.assistant.pro.VoiceBuild.accept(applicationContext, intent)
                                     val launched = withContext(Dispatchers.Main) {
                                         com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(this@JarvisConversationService, intent)
                                     }
-                                    result.put("success", launched)
+                                    result.put("success", queued || (launched && !intent.getBooleanExtra(com.jarvis.assistant.pro.VoiceBuild.HANDLED,false)))
                                     result.put("verified", false)
-                                    result.put("message", if (launched)
+                                    result.put("message", if (queued) "Voice coding queued in the background. You can lock now. Review and installation require unlock."
+                                        else if (intent.getBooleanExtra(com.jarvis.assistant.pro.VoiceBuild.HANDLED,false)) "A build is already running. This new request was not queued."
+                                        else if (launched)
                                         "Selected features sent to the reviewed builder. With configured keys and automatic testing enabled, a supported candidate can be generated, reviewed twice and tested. No release verified."
                                     else "Could not open the reviewed builder.")
                                     result.put("system_directive", "Do not click approval buttons, type tokens or claim a successful release. Feature selection authorizes preparation only.")
@@ -1937,12 +1940,15 @@ class JarvisConversationService : Service() {
                                 .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_OPERATION, operation)
                                 .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_REQUEST, request)
                             if (path != null) intent.putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_PATH, path)
+                            val queued = com.jarvis.assistant.pro.VoiceBuild.accept(applicationContext, intent)
                             val launched = withContext(Dispatchers.Main) {
                                 com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(this@JarvisConversationService, intent)
                             }
-                            result.put("success", launched)
+                            result.put("success", queued || (launched && !intent.getBooleanExtra(com.jarvis.assistant.pro.VoiceBuild.HANDLED,false)))
                             result.put("verified", false)
-                            result.put("message", if (launched) {
+                            result.put("message", if (queued) "Voice coding queued in the background. You can lock now. Review and installation require unlock."
+                                else if (intent.getBooleanExtra(com.jarvis.assistant.pro.VoiceBuild.HANDLED,false)) "A build is already running. This new request was not queued."
+                                else if (launched) {
                                 "Native development screen launch requested. " +
                                     (if (path == null) "Suggested source files and your spoken request are filled in; review them. " else "Review the source selection; read-only source may open automatically. ") +
                                     "No source change, test, promotion or release has been verified. Wait for the user's review."
