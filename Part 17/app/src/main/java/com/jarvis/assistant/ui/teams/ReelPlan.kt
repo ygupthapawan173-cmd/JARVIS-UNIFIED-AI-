@@ -12,15 +12,34 @@ internal object ReelPlan {
         .replace(Regex("""చే\s+యి"""),"చేయి")
     private val studio=Regex("""(?:(?:open|launch|start) (?:the )?(?:video|reel) (?:studio|editor)|(?:వీడియో|విడియో|video|రీల్|reel) (?:స్టూడియో|studio|ఎడిటర్|editor) (?:ఓపెన్|open|ఓపన్|స్టార్ట్)\s*(?:చేయి|చెయ్యి|చెయ్|చేయ్|చేయండి|చేసేయ్|chey|cheyyi))""")
     fun opensStudio(raw:String)=studio.matches(raw)
+    private val flow=Regex("""(?i)(?:google[\s+.]*flow|flow\.google|labs\.google[^\s]*?/flow|గూగుల్\s*ఫ్లో|(?:^|[^\p{L}])flow\s+(?:ai|website)|ఫ్లో\s*ఏఐ)""")
+    fun flowTarget(target:String):Boolean {
+        val value=target.lowercase().replace("\\/","/").replace("%2f","/").replace("%20"," ")
+        return flow.containsMatchIn(value) || value.trim()=="flow" || value.contains("\"flow\"")
+    }
+    fun explicitFlow(spoken:String):Boolean {
+        val raw=clean(spoken)
+        if(Regex("""వద్దు|వొద్దు|చేయొద్దు|without|don't|do not|instead of""").containsMatchIn(raw)) return false
+        return flow.containsMatchIn(spoken) || raw in setOf("open flow","launch flow","ఫ్లో ఓపెన్ చేయి","ఫ్లో ఓపెన్ చెయ్")
+    }
+    fun blockFlow(spoken:String,target:String)=flowTarget(target) && !explicitFlow(spoken)
+    private val simple=Regex("""^(?:నాకు\s+)?(?:ఒక\s+)?(?:(?:తెలుగు|telugu)\s+)?(?:రీల్స్|రీల్|వీడియో|విడియో|video|reels?)\s+(?:(?:తయారు|క్రియేట్|create|generate|జనరేట్)\s*)?(?:చేయి|చెయ్|చేయ్|చేయండి|చెయ్యి|చేసేయ్|chey|cheyyi)$|^(?:create|make|generate) (?:a )?(?:telugu )?(?:video|reel)$""")
+    fun needsTopic(raw:String)=simple.matches(raw)
     fun local(query:String):Boolean {
         val raw=clean(query)
-        return opensStudio(raw) || parse(raw)!=null
+        return opensStudio(raw) || needsTopic(raw) || parse(raw)!=null
     }
-    private val order=Regex("""^(?:(?:నాకు|ఒక|please)\s+)*(.+?)\s+(?:మీద|గురించి|పై)\s+(?:ఒక\s+)?(?:(\d{1,2})\s*(?:సెకండ్ల|సెకన్ల|సెకనులు|సెకన్లలో|సెకండ్స్|సెకండ్లలో|సెకన్లు|seconds?|sec)\s+)?(?:(?:తెలుగు|telugu)\s+)?(?:రీల్|రీల్స్|reels?)\s+(?:తయారు\s*|క్రియేట్\s*|create\s*|మేక్\s*)?(?:చేయి|చేయండి|చెయ్|చేయ్|చెయ్యి|చేసేయ్|చెయ్యండి|చెయి|చేసేయి|చేసి ఇవ్వు|చేసి పెట్టు|chey|cheyyi)$""")
+    private val order=Regex("""^(?:(?:నాకు|ఒక|please)\s+)*(.+?)\s+(?:మీద|గురించి|పై)\s+(?:ఒక\s+)?(?:(\d{1,2})\s*(?:సెకండ్ల|సెకన్ల|సెకనులు|సెకన్లలో|సెకండ్స్|సెకండ్లలో|సెకన్లు|seconds?|sec)\s+)?(?:(?:తెలుగు|telugu)\s+)?(?:రీల్|రీల్స్|reels?|వీడియో|విడియో|video)\s+(?:తయారు\s*|క్రియేట్\s*|create\s*|మేక్\s*|జనరేట్\s*|generate\s*)?(?:చేయి|చేయండి|చెయ్|చేయ్|చెయ్యి|చేసేయ్|చెయ్యండి|చెయి|చేసేయి|చేసి ఇవ్వు|చేసి పెట్టు|chey|cheyyi)$""")
     fun parse(raw:String):Order? {
         val s=raw.trim().lowercase().replace(Regex("""\s+""")," ")
         if(s.length !in 5..220 || '?' in s || Regex("""^(?:search|find|google|look up|గూగుల్|వెతుకు|సెర్చ్)\s""").containsMatchIn(s)) return null
-        val m=order.matchEntire(s) ?: Regex("""^(?:make|create) (?:a )?(?:(\d{1,2})[ -](?:sec|seconds?) )?(?:telugu )?reel (?:on|about) (.+)$""").matchEntire(s)?.let {
+        if(explicitFlow(s) || Regex("""(?:runway|pika|canva|youtube|యూట్యూబ్|వద్దు|చేయొద్దు)""").containsMatchIn(s)) return null
+        val line=s.replace(Regex("""(?:ముప్పై|ముప్పయి)\s+సెక"""),"30 సెక")
+            .replace(Regex("""(\d+)\s*సెకండ్స్\s*(?:ది|లో)\s+"""),"$1 సెకండ్స్ ")
+            .replace(Regex("""\s+(మీద|గురించి|పై)\s+ఒక్క\s+""")," $1 ")
+            .replace(Regex("""\s+(meeda|mida|gurinchi)\s+""")," మీద ")
+            .replace(Regex("""\s+రీలు\s+""")," రీల్ ")
+        val m=order.matchEntire(line) ?: Regex("""^(?:make|create|generate) (?:a )?(?:(\d{1,2})[ -](?:sec|seconds?) )?(?:telugu )?(?:reel|video) (?:on|about|of) (.+)$""").matchEntire(s)?.let {
             return request(it.groupValues[2],it.groupValues[1])
         } ?: return null
         return request(m.groupValues[1],m.groupValues[2])

@@ -19,7 +19,7 @@ class VideoStudio:AppCompatActivity() {
         @Volatile private var active:java.lang.ref.WeakReference<VideoStudio>?=null
         fun voice(context:android.content.Context,query:String):Boolean {
             val raw=ReelPlan.clean(query)
-            if(ReelPlan.opensStudio(raw)) {
+            if(ReelPlan.opensStudio(raw) || ReelPlan.needsTopic(raw)) {
                 if(active?.get()!=null) return true
                 com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(context,Intent(context,VideoStudio::class.java))
                 return true

@@ -23,6 +23,23 @@ class ReelPlanTest {
             "open Google", "google how to create a reel about rain", "open Instagram reels",
             "వీడియో టీమ్ మీటింగ్ ఓపెన్ చేయి").forEach { assertFalse(it,ReelPlan.local(it)) }
     }
+    @Test fun doNotLetToolArgumentsAuthorizeFlow(){
+        val raw="జార్విస్ హనుమంతుడి మీద ముప్పై సెకండ్ల తెలుగు వీడియో తయారు చేయి"
+        assertTrue(ReelPlan.local(raw))
+        assertTrue(ReelPlan.local("నాకు ఒక వీడియో క్రియేట్ చేయి"))
+        assertTrue(ReelPlan.local("generate a video of waterfalls"))
+        assertTrue(ReelPlan.local("rain meeda reel create chey"))
+        for(target in listOf("Google Flow","https://flow.google.com","https://labs.google/fx/tools/flow",
+                """{"app_name":"Flow"}""","""{"urls":["https:\/\/labs.google\/fx\/tools\/flow"]}""")){
+            assertTrue(target,ReelPlan.blockFlow(raw,target))
+            assertTrue(ReelPlan.blockFlow("",target))
+            assertFalse(ReelPlan.blockFlow("open Google Flow",target))
+            assertFalse(ReelPlan.blockFlow("గూగుల్ ఫ్లో ఓపెన్ చేయి",target))
+        }
+        assertFalse(ReelPlan.blockFlow(raw,"river flow in India"))
+        assertFalse(ReelPlan.local("open Google Flow"))
+        assertFalse(ReelPlan.local("play video on youtube"))
+    }
     @Test fun teluguWordsSurvive(){
         val sentence="ఈ రోజు మనం రీల్స్ తయారు చేద్దాం"
         val cues=ReelPlan.words(sentence,0,3000,emptyList())

@@ -777,7 +777,7 @@ class JarvisConversationService : Service() {
                 personality = preferences.personality,
                 userName = preferences.userName,
                 memoryContext = memoryContext + Evolution.voice(app) +
-                    "\nFor a direct team meeting start or end request, simply acknowledge briefly. The app handles the meeting UI. Never invoke tools for meetings. JARVIS handles video studio opening and creating Telugu reels locally. For those requests do not use Google, web search, Chrome, app launches or tools. Briefly acknowledge the request without claiming the reel is finished. When asked to check JARVIS for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
+                    "\nFor a direct team meeting start or end request, simply acknowledge briefly. The app handles the meeting UI. Never invoke tools for meetings. JARVIS handles video studio opening and video or reel creation locally. Never choose Google Flow unless explicitly requested. For those requests do not use Google, web search, Chrome, app launches or tools. Briefly acknowledge the request without claiming the reel is finished. When asked to check JARVIS for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
                 favoriteSong = favSong,
                 userBirthday = preferences.userBirthday,
                 userLocation = preferences.userLocation,
@@ -1885,8 +1885,14 @@ class JarvisConversationService : Service() {
                     if (!isActive) return@withLock
                     // The transcript may still be arriving when a search tool is requested.
                     // Recheck after verification or a queue wait, before opening another app.
-                    if (name in setOf("web_search","open_app","open_website","search_in_chrome","plan_task") && !isAutonomousTaskRunning) {
-                        if (_liveUserTranscript.value.isBlank() || hasSpeechInCurrentUtterance) delay(400)
+                    if (name in setOf("web_search","open_app","open_website","search_in_chrome","plan_task","click_ui_element","type_text")) {
+                        if (!isAutonomousTaskRunning && (_liveUserTranscript.value.isBlank() || hasSpeechInCurrentUtterance)) delay(400)
+                        val spoken = _liveUserTranscript.value.ifBlank { if(isAutonomousTaskRunning) autonomousTaskGoal else "" }
+                        if (ReelPlan.blockFlow(spoken,args.toString())) {
+                            liveWebSocket?.sendToolResponse(callId,name,JSONObject().put("success",false)
+                                .put("error","Flow was not requested. Stop web automation. Leave video creation to JARVIS Video Studio."))
+                            return@withLock
+                        }
                         if (!TeamRoom.inMeeting() && ReelPlan.local(_liveUserTranscript.value)) {
                             liveWebSocket?.sendToolResponse(callId,name,JSONObject().put("error","Local Video Studio request. Stop tool calls."))
                             return@withLock
@@ -1902,6 +1908,13 @@ class JarvisConversationService : Service() {
                         val toolTimeoutMs = if (needsLongTimeout) 50_000L else automationToolTimeoutMs()
                         withTimeout(toolTimeoutMs) {
                             val app = application as? JarvisApp ?: return@withTimeout
+                            fun rejectUnrequestedFlow(target:String):Boolean {
+                                val heard=_liveUserTranscript.value.ifBlank { autonomousTaskGoal }
+                                if (!ReelPlan.blockFlow(heard,target)) return false
+                                liveWebSocket?.sendToolResponse(callId,name,JSONObject().put("success",false)
+                                    .put("error","Google Flow not requested. Do not open Chrome."))
+                                return true
+                            }
 
                 val isAutomationTool = name in setOf(
                     "open_app", "open_website", "search_in_chrome",
@@ -2118,6 +2131,7 @@ class JarvisConversationService : Service() {
 
                         // 1. FAST PATH: Web platform tools (Google Flow, Runway, etc.) -> open directly in Chrome without scanning apps!
                         val directWebUrl = app.phoneControlManager.parseTargetUrl(appName)
+                        if (directWebUrl!=null && rejectUnrequestedFlow(directWebUrl)) return@withTimeout
                         if (directWebUrl != null) {
                             if (directWebUrl.contains("flow.google", ignoreCase = true) && isFlowCreationIntent(autonomousTaskGoal)) {
                                 isGoogleFlowCreationTask = true
@@ -2227,6 +2241,7 @@ class JarvisConversationService : Service() {
                             targetUrls.add("https://www.google.com/search?q=${Uri.encode(query)}")
                         }
                         val primaryUrl = targetUrls.firstOrNull() ?: ""
+                        if (targetUrls.any { rejectUnrequestedFlow(it) }) return@withTimeout
                         if (targetUrls.any { it.contains("flow.google", ignoreCase = true) } && isFlowCreationIntent(autonomousTaskGoal)) {
                             isGoogleFlowCreationTask = true
                         }
@@ -2272,6 +2287,7 @@ class JarvisConversationService : Service() {
                     "search_in_chrome" -> {
                         val query = args.optString("query", "").trim()
                         val extracted = app.phoneControlManager.extractUrlsFromText(query)
+                        if(extracted.any { rejectUnrequestedFlow(it) }) return@withTimeout
                         if (extracted.isNotEmpty()) {
                             val ok = executeSerializedTaskMutation("open-search-results") {
                                 app.phoneControlManager.openUrlsInChromeTabs(extracted)
@@ -2286,6 +2302,7 @@ class JarvisConversationService : Service() {
                             }
                         } else {
                             val targetUrl = app.phoneControlManager.parseTargetUrl(query)
+                        if (targetUrl!=null && rejectUnrequestedFlow(targetUrl)) return@withTimeout
                             val searchUrl = targetUrl ?: "https://www.google.com/search?q=${Uri.encode(query)}"
                             val ok = executeSerializedTaskMutation("open-search-url") {
                                 app.phoneControlManager.openUrlsInChromeTabs(listOf(searchUrl))
