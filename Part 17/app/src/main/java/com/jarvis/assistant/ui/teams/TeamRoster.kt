@@ -8,41 +8,59 @@ object TeamRoster {
     const val ALL = "All"
     const val END = "End"
 
-    data class Seat(val team: String, val role: String, val brief: String) {
+    data class Person(val name: String, val aliases: String, val voice: String, val role: String, val brief: String)
+    data class Seat(val team: String, val person: Person) {
+        val name get() = person.name
+        val role get() = person.role
+        val brief get() = person.brief
         val key get() = "$team / $role"
-        fun prompt() = "For this one reply only, speak as the $key adviser at our JARVIS meeting. " +
-            "Say your role then give ONE short natural Telugu recommendation about $brief. " +
-            "Use the latest discussion topic if available. No invented progress, no actions or tool calls. " +
-            "Videos are for manual posting. Stop after your sentence."
+        val voice get() = person.voice
+        val pitch get() = if (name == "Jarvis") 0.84f else 1f
+        fun prompt() = "You are $name, the $key adviser at a JARVIS meeting. Your focus is $brief. " +
+            "Respond only as yourself, in natural conversational Telugu. If given a question answer it directly in up to two sentences. " +
+            "Otherwise give one specific suggestion in one sentence. Never invent progress or statistics. " +
+            "Discussion only, no device actions, no tools. Videos are posted manually."
     }
 
-    private fun group(team: String, vararg items: Pair<String,String>) =
-        items.map { Seat(team, it.first, it.second) }
+    private fun group(team: String, vararg items: Person) = items.map { Seat(team, it) }
 
     val chairs = group("Management",
-        "Master" to "టీమ్ లక్ష్యం", "Meeting" to "చర్చించాల్సిన అంశం",
-        "Memory" to "గుర్తుంచుకోవాల్సిన నిర్ణయాలు", "Planning" to "తదుపరి పని")
+        Person("Jarvis", "జార్విస్|జార్వీస్", "Charon", "Master", "టీమ్ లక్ష్యం"), Person("Lia", "లియా|లియ", "Kore", "Meeting", "చర్చించాల్సిన అంశం"),
+        Person("Maya", "మాయ|మాయా", "Achernar", "Memory", "గుర్తుంచుకోవాల్సిన నిర్ణయాలు"), Person("Arjun", "అర్జున్|అర్జున", "Iapetus", "Planning", "తదుపరి పని"))
     val video = group(VIDEO,
-        "Director" to "రీల్ కాన్సెప్ట్", "Trend" to "ట్రెండ్ ఎంపిక",
-        "Research" to "వాస్తవాల తనిఖీ", "Script" to "తెలుగు స్క్రిప్ట్",
-        "Hook" to "మొదటి మూడు సెకన్లు", "Collector" to "ఓపెన్ వీడియోల సేకరణ",
-        "License" to "లైసెన్స్, క్రెడిట్స్", "Vision" to "దృశ్యాల విశ్లేషణ",
-        "Selection" to "క్లిప్స్ ఎంపిక", "Voice" to "వాయిస్ ఓవర్",
-        "Music" to "నేపథ్య సంగీతం", "Editor" to "కట్స్, ట్రాన్సిషన్స్",
-        "Subtitle" to "తెలుగు సబ్‌టైటిల్స్", "Quality" to "వీడియో నాణ్యత",
-        "Marketing" to "క్యాప్షన్, హ్యాష్‌ట్యాగ్స్")
+        Person("Vikram", "విక్రమ్|విక్రం", "Algenib", "Director", "రీల్ కాన్సెప్ట్"), Person("Tara", "తార|తారా", "Zephyr", "Trend", "ట్రెండ్ ఎంపిక"),
+        Person("Aditya", "ఆదిత్య|ఆదిత్యా", "Charon", "Research", "వాస్తవాల తనిఖీ"), Person("Ananya", "అనన్య|అనన్యా", "Aoede", "Script", "తెలుగు స్క్రిప్ట్"),
+        Person("Kiran", "కిరణ్|కిరణ", "Puck", "Hook", "మొదటి మూడు సెకన్లు"), Person("Ravi", "రవి", "Achird", "Collector", "ఓపెన్ వీడియోల సేకరణ"),
+        Person("Meera", "మీరా|మీర", "Gacrux", "License", "లైసెన్స్, క్రెడిట్స్"), Person("Isha", "ఈషా|ఇషా|ఈశ", "Autonoe", "Vision", "దృశ్యాల విశ్లేషణ"),
+        Person("Dev", "దేవ్|దేవ", "Umbriel", "Selection", "క్లిప్స్ ఎంపిక"), Person("Siri", "సిరి", "Despina", "Voice", "వాయిస్ ఓవర్"),
+        Person("Rohan", "రోహన్|రోహన", "Algieba", "Music", "నేపథ్య సంగీతం"), Person("Ryan", "రయాన్|రాయన్|ర్యాన్", "Sadachbia", "Editor", "కట్స్, ట్రాన్సిషన్స్"),
+        Person("Kavya", "కావ్య|కావ్యా", "Erinome", "Subtitle", "తెలుగు సబ్‌టైటిల్స్"), Person("Neel", "నీల్", "Schedar", "Quality", "వీడియో నాణ్యత"),
+        Person("Riya", "రియా|రియ", "Laomedeia", "Marketing", "క్యాప్షన్, హ్యాష్‌ట్యాగ్స్"))
     val code = group(CODE,
-        "Coding" to "కోడ్ మార్పులు", "Debug" to "లోపాల కారణం",
-        "Testing" to "టెస్ట్ కేసులు", "Plugin" to "ప్లగిన్ అనుసంధానం",
-        "Device" to "ఫోన్‌లో పరీక్షలు", "Research" to "ఓపెన్ సోర్స్ ప్రత్యామ్నాయాలు",
-        "Architecture" to "యాప్ నిర్మాణం", "GitHub" to "కమిట్ తనిఖీ",
-        "Build" to "APK బిల్డ్", "Code Review" to "కోడ్ సమీక్ష",
-        "UI/UX" to "స్క్రీన్ డిజైన్", "Release" to "రిలీజ్ తనిఖీలు")
+        Person("Alex", "అలెక్స్|ఎలెక్స్|అలెక్స", "Orus", "Coding", "కోడ్ మార్పులు"), Person("Max", "మాక్స్|మ్యాక్స్", "Fenrir", "Debug", "లోపాల కారణం"),
+        Person("Nisha", "నిషా|నిశా", "Leda", "Testing", "టెస్ట్ కేసులు"), Person("Ira", "ఇరా|ఐరా", "Callirrhoe", "Plugin", "ప్లగిన్ అనుసంధానం"),
+        Person("Surya", "సూర్య|సూర్యా", "Enceladus", "Device", "ఫోన్‌లో పరీక్షలు"), Person("Sana", "సనా|సన", "Vindemiatrix", "Research", "ఓపెన్ సోర్స్ ప్రత్యామ్నాయాలు"),
+        Person("Varun", "వరుణ్|వరుణ", "Sadaltager", "Architecture", "యాప్ నిర్మాణం"), Person("Ethan", "ఈథన్|ఈతన్|ఇథన్", "Zubenelgenubi", "GitHub", "కమిట్ తనిఖీ"),
+        Person("Jay", "జే|జయ్", "Rasalgethi", "Build", "APK బిల్డ్"), Person("Rudra", "రుద్ర|రుద్రా", "Alnilam", "Code Review", "కోడ్ సమీక్ష"),
+        Person("Diya", "దియా|దియ", "Pulcherrima", "UI/UX", "స్క్రీన్ డిజైన్"), Person("Sara", "సారా|సార", "Sulafat", "Release", "రిలీజ్ తనిఖీలు"))
 
     fun seats(scope: String) = when (scope) {
         VIDEO -> video
         CODE -> code
         else -> chairs + video + code
+    }
+
+    private fun tokens(text: String) = text.lowercase(Locale.ROOT)
+        .replace("\u200C","").replace("\u200D","")
+        .split(Regex("""[^\p{L}\p{M}\p{N}]+""")).filter { it.isNotBlank() }
+
+    fun addressed(text: String, members: List<Seat>): Seat? {
+        val words = tokens(text)
+        // A wake word before another participant is not a request to the chair.
+        val candidates = members.associateBy { it.name.lowercase(Locale.ROOT) }.toMutableMap()
+        for (seat in members) seat.person.aliases.split('|').forEach { candidates[it] = seat }
+        val matches = words.mapNotNull { candidates[it] }
+        return matches.firstOrNull { it.name != "Jarvis" } ?: matches.firstOrNull()
     }
 
     // Match entire requests. Do not trigger on questions, negations or scheduling.
@@ -55,7 +73,9 @@ object TeamRoster {
             .replace("టీం", "team").replace("స్టార్ట్", "start")
         if (s in setOf("end meeting","end the meeting","stop meeting","close meeting",
                 "meeting ఆపు","meeting ముగించు","meeting ముగించండి","meeting end చేయి")) return END
-        if (s in setOf("assemble everyone","call all agents",
+        if (s in setOf("meeting on","meeting ఆన్","meeting ఆన్ చేయ్","meeting ఆన్ చేయి","meeting ఆన్ చెయ్","meeting ఆన్ చెయ్యి",
+                "meeting మొదలు పెట్టు","meeting స్టార్ట్ చేయ్","meeting start చేయ్","start the meeting",
+                "assemble everyone","call all agents",
                 "అందరినీ meeting కి పిలువు","అందరినీ meetingకి పిలువు","meeting కి అందరినీ పిలువు",
                 "meetingకి రమ్మను","meeting కి రమ్మను","meetingకి అందరినీ పిలువు","meetingకి అందరూ రండి","meeting కి అందరూ రండి","meeting కి అందరినీ రమ్మను","meetingకి అందరినీ రమ్మను","meeting కి అందరినీ పిలవండి","meetingకి రమ్మని చెప్పు","meeting కి రండి","meetingకి రండి","మీటింగ్కి అందరినీ పిలువు",
                 "అందరూ అసెంబుల్ అవ్వండి")) return ALL

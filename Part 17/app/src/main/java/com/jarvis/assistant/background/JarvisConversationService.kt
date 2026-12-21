@@ -237,17 +237,17 @@ class JarvisConversationService : Service() {
         /** True while a foreground instance of this service exists in any mode. */
         fun isServiceRunning(): Boolean = activeInstance != null
 
-        fun tryMeetingTurn(seat: TeamRoster.Seat): Boolean {
+        fun meetingReady(): Boolean {
             val service = activeInstance ?: return false
             if (!liveWebSocketReady(service) || service.isAutonomousTaskRunning ||
                 service.speakerBargeInPending || service.speakerBargeInCapture ||
                 service.pendingFinalization.get() || service.modelOutputInProgress ||
                 service.audioPlayer?.isPlaying() == true || service.hasSpeechInCurrentUtterance ||
                 liveUserTranscript.value.isNotBlank() || liveAssistantResponse.value.isNotBlank()) return false
-            val socket = service.liveWebSocket ?: return false
-            socket.sendClientContent(seat.prompt())
-            return true
+            return service.audioPlayer != null
         }
+
+        fun meetingPlayer() = activeInstance?.audioPlayer
 
         fun sendTextMessage(text: String) {
             val instance = activeInstance ?: return
@@ -867,6 +867,10 @@ class JarvisConversationService : Service() {
                 } else {
                     lastPlaybackEndTime = android.os.SystemClock.elapsedRealtime()
                     finishAfterPlayback()
+                    if (audioPlayer?.meetingPitch != null && _conversationState.value == ConversationState.SPEAKING &&
+                        !modelOutputInProgress && !hasSpeechInCurrentUtterance) {
+                        setConversationState(ConversationState.IDLE)
+                    }
                 }
             },
             onPlaybackAmplitude = { amp ->
@@ -927,6 +931,7 @@ class JarvisConversationService : Service() {
                         private var audioChunksReceivedInTurn = 0
 
                         override fun onAudioDataReceived(pcmData: ByteArray) {
+                            if (TeamRoom.inMeeting()) return
                             if (waitingForInterruptedTurn() || loopSuppressed) return
                             speakerBargeInCapture = false
                             if (!modelOutputInProgress) audioPlayer?.notifyTurnStarted()
@@ -965,6 +970,7 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onAssistantTextReceived(textChunk: String) {
+                            if (TeamRoom.inMeeting()) return
                             if (textChunk.isBlank() || waitingForInterruptedTurn() || loopSuppressed) return
                             speakerBargeInCapture = false
                             if (!modelOutputInProgress) audioPlayer?.notifyTurnStarted()
@@ -992,6 +998,7 @@ class JarvisConversationService : Service() {
                             val trimmed = textChunk.trim()
                             if (trimmed.isNotEmpty()) {
                                 val startsNewUserTurn = currentTurnUserText.isEmpty()
+                                if (startsNewUserTurn && TeamRoom.inMeeting()) TeamRoom.userSpeaking()
                                 val answeringTaskBlocker = startsNewUserTurn && isAutonomousTaskRunning && autonomousWaitingForUser
                                 if (answeringTaskBlocker) {
                                     autonomousWaitingForUser = false
@@ -1181,6 +1188,7 @@ class JarvisConversationService : Service() {
 
                             val userUtterance = currentTurnUserText.toString().trim()
                             val meeting = TeamRoster.command(userUtterance)
+                            if (TeamRoom.inMeeting()) hasExecutedCommandInCurrentTurn = true
                             if (meeting != null && !isAutonomousTaskRunning) {
                                 hasExecutedCommandInCurrentTurn = true
                                 TeamRoom.route(this@JarvisConversationService, meeting, JarvisApp.isAppForeground.value)
@@ -1418,6 +1426,10 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onToolCall(callId: String, name: String, args: JSONObject) {
+                            if (TeamRoom.inMeeting()) {
+                                liveWebSocket?.sendToolResponse(callId, name, JSONObject().put("error", "Discussion only"))
+                                return
+                            }
                             if (waitingForInterruptedTurn()) return
                             hasExecutedCommandInCurrentTurn = true
                             val isLeaseActive = (System.currentTimeMillis() - lastOwnerVerifiedTimestamp) < 120_000L
@@ -1495,6 +1507,7 @@ class JarvisConversationService : Service() {
                             ready && audioRecorder?.hasActiveEchoCancellation() == true)
                     }
                     if (onset != null && ws != null && ws.isSessionReady()) {
+                        if (TeamRoom.inMeeting()) TeamRoom.userSpeaking()
                         beginInterruption()
                         cancelAllActiveTools()
                         autonomousTaskGoal = ""
@@ -2982,7 +2995,7 @@ class JarvisConversationService : Service() {
         val rawReply = currentTurnAssistantText.toString().trim()
         val reply = rawReply.replace(Regex("\\s+"), " ")
         val rawQuery = currentTurnUserText.toString().trim()
-        TeamRoom.finishedTurn(rawQuery, reply)
+        if (TeamRoom.inMeeting() && rawQuery.isNotBlank()) TeamRoom.question(rawQuery)
         val query = rawQuery.replace(Regex("\\s+"), " ")
         val app = application as? JarvisApp
 

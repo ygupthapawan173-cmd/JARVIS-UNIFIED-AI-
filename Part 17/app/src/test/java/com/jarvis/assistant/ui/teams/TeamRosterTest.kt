@@ -12,6 +12,26 @@ class TeamRosterTest {
         assertTrue(all.all { it.prompt().contains(it.key) })
     }
 
+    @Test fun individualProfiles() {
+        val all = TeamRoster.seats("All")
+        assertEquals(31, all.map { it.name }.distinct().size)
+        assertEquals(31, all.map { it.voice to it.pitch }.distinct().size)
+        assertEquals(27, (TeamRoster.video + TeamRoster.code).map { it.voice }.distinct().size)
+        all.forEach {
+            assertEquals(it, TeamRoster.addressed(it.name + ", what next?", all))
+            assertEquals(it, TeamRoster.addressed(it.person.aliases.substringBefore('|') + " చెప్పు", all))
+        }
+    }
+
+    @Test fun floorByName() {
+        val all = TeamRoster.seats("All")
+        assertEquals("All", TeamRoster.command("హే జార్విస్ మీటింగ్ ఆన్ చేయి"))
+        assertEquals("Vikram", TeamRoster.addressed("జార్విస్, విక్రమ్ ఈ రోజు రీల్ ఏంటి?",all)?.name)
+        assertEquals("Alex", TeamRoster.addressed("Hey Jarvis, ALEX: any suggestions?",all)?.name)
+        assertNull(TeamRoster.addressed("Maximize this",all))
+        assertNull(TeamRoster.addressed("Vikram",TeamRoster.code))
+    }
+
     @Test fun explicitCommandsOnly() {
         assertEquals("All", TeamRoster.command("Hey Jarvis, start team meeting."))
         assertEquals("All", TeamRoster.command("జార్విస్, మీటింగ్ స్టార్ట్ చెయ్"))

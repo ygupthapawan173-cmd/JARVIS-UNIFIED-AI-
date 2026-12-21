@@ -26,12 +26,13 @@ class TeamRoom : AppCompatActivity() {
         private val ui = Handler(Looper.getMainLooper())
         @Volatile private var visible: WeakReference<TeamRoom>? = null
 
-        fun finishedTurn(query: String, reply: String) {
+        fun inMeeting() = visible?.get()?.meeting == true
+        private fun dispatch(action: (TeamRoom) -> Unit) {
             val room = visible?.get() ?: return
-            ui.post {
-                if (room === visible?.get()) room.complete(query, reply)
-            }
+            ui.post { if (room === visible?.get() && room.meeting) action(room) }
         }
+        fun userSpeaking() = dispatch { it.pause("Listening…") }
+        fun question(query: String) = dispatch { it.receive(query) }
 
         fun route(context: Context, scope: String, foreground: Boolean) {
             ui.post {
@@ -68,15 +69,19 @@ class TeamRoom : AppCompatActivity() {
     private val history by lazy { getSharedPreferences("team_rounds", MODE_PRIVATE) }
     private var tab = Roster.VIDEO
     private var scope = Roster.ALL
-    private var meeting = false
+    @Volatile private var meeting = false
     private var paused = true
-    private var waiting = false
+    private var speech: MeetingSpeech? = null
+    private var target: Roster.Seat? = null
+    private var highlighted: SeatView? = null
+    private var direct = ""
+    private val spoken = mutableSetOf<String>()
     private var index = 0
     private var since = 0L
     private var startedHere = false
     private var previous = ""
     private var members = Roster.seats(scope)
-    private val labels = mutableListOf<TextView>()
+    private val portraits = mutableListOf<SeatView>()
     private lateinit var status: TextView
     private lateinit var transcript: TextView
     private lateinit var control: TextView
@@ -194,66 +199,150 @@ class TeamRoom : AppCompatActivity() {
         val body = root.listBody()
         body.label("$tab agents", 26, ink, true)
         body.label("${seats.size} roles   •   $heard heard in meetings", 14, accent)
-        seats.forEachIndexed { i, seat ->
+        seats.forEach { seat ->
             val stamp = history.getLong(seat.key,0L)
             val last = if (stamp > 0L) "   •   " + android.text.format.DateUtils.getRelativeTimeSpanString(stamp) else ""
-            body.label("%02d".format(i+1) + "    " + seat.role + "\n" + seat.brief + last, 15)
+            body.label("${seat.name}   •   ${seat.role}\n${seat.brief}   ·   ${seat.voice}" + last, 15, ink, false) { start(tab, seat) }
                 .background = tile(navy)
         }
         root.label("Meet $tab team   •   ${seats.size}",16,accent,true) { start(tab) }
         root.label("Meet everyone   •   31",16,navy,true) { start(Roster.ALL) }.background = tile(accent)
     }
 
-    private fun start(group: String) {
+    private fun start(group: String, invite: Roster.Seat? = null) {
         if (meeting) return
         scope = group
         members = Roster.seats(group)
         meeting = true
         index = 0
+        target = null
+        direct = ""
         previous = ""
-        val root = page("Meeting Room")
-        heading = root.label("",19,accent,true)
-        status = root.label("",14,muted)
-        transcript = root.label("",16).apply {
+        spoken.clear()
+        val root = page("Meeting   •   ${members.size}")
+        heading = root.label("",17,accent,true)
+        status = root.label("",13,muted)
+        transcript = root.label("పేరు పిలవండి లేదా అవతార్ నొక్కండి",15).apply {
             minLines = 2
-            maxLines = 4
+            maxLines = 2
             background = tile(navy)
-            isVerticalScrollBarEnabled = true
             movementMethod = android.text.method.ScrollingMovementMethod.getInstance()
         }
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+        val grid = column()
+        scroll.addView(grid,ScrollView.LayoutParams(-1,-2))
+        portraits.clear()
+        val cols = if (resources.configuration.screenWidthDp >= 560) 8 else if (members.size > 15) 5 else 4
+        members.chunked(cols).forEach { seats ->
+            val line = row()
+            grid.addView(line,LinearLayout.LayoutParams(-1,dp(50),1f))
+            line.minimumHeight = dp(50)
+            seats.forEach { seat ->
+                val view = SeatView(this,seat)
+                portraits.add(view)
+                view.setOnClickListener { select(seat) }
+                line.addView(view,LinearLayout.LayoutParams(0,-1,1f))
+            }
+            repeat(cols-seats.size) { line.addView(View(this),LinearLayout.LayoutParams(0,-1,1f)) }
+        }
+        grid.minimumHeight = dp(50) * grid.childCount
         val actions = row()
         root.addView(actions)
-        control = actions.label("Pause",15,accent,true) {
-            if (paused) {
-                if (index == members.size) index = 0
+        control = actions.label("Pause",14,accent,true) {
+            if (!paused) pause("Paused • Call a name or resume")
+            else {
+                if (index >= members.size) { index = 0; spoken.clear() }
+                target = null
+                direct = ""
                 resumeRound()
-            } else pause("Paused • Ask JARVIS a question or resume")
+            }
         }
-        actions.label("End",15,Color.rgb(255,157,162),true) { leave() }
-        val body = root.listBody()
-        labels.clear()
-        members.forEach { seat ->
-            labels.add(body.label(seat.key,15,muted))
+        actions.label("Ask",14,ink,true) { select(target ?: members.getOrNull(index) ?: members.first()) }
+        actions.label("Skip",14,ink,true) {
+            pause("Skipped")
+            if (direct.isEmpty() && index < members.size) index++
+            direct = ""
+            target = null
+            if (index < members.size) resumeRound() else finishRound()
         }
-        resumeRound()
-    }
- 
-    private fun showSeat() {
-        val seat = members.getOrNull(index)
-        heading.text = if (seat == null) "Round complete  •  ${members.size}" else
-            "${index+1}/${members.size}   ${seat.key}"
-        labels.forEachIndexed { i, label ->
-            label.text = (if (i < index) "✓   " else if (i == index) "›   " else "     ") + members[i].key
-            label.setTextColor(if (i == index) accent else if (i < index) ink else muted)
-            label.background = if (i == index) tile(navy) else null
-        }
+        actions.label("End",14,Color.rgb(255,157,162),true) { leave() }
+        if (invite == null) resumeRound() else select(invite)
     }
 
-    private fun resumeRound() {
+    private fun select(seat: Roster.Seat) {
+        pause("Ask ${seat.name} • Speak or type")
+        target = seat
+        direct = ""
         showSeat()
+        ensureLive()
+        val input = EditText(this).apply {
+            hint = "మీ ప్రశ్న…"
+            maxLines = 3
+        }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("${seat.name} • ${seat.role}")
+            .setView(input)
+            .setPositiveButton("Ask") { _, _ ->
+                val q = input.text.toString().trim()
+                if (q.isNotEmpty()) ask(seat, q)
+            }
+            .setNegativeButton("Voice") { _, _ -> status.text = "Listening • ${seat.name}" }
+            .create()
+        questionDialog?.dismiss()
+        questionDialog = dialog
+        dialog.show()
+    }
+
+    private var questionDialog: androidx.appcompat.app.AlertDialog? = null
+
+    private fun receive(query: String) {
+        if (Roster.command(query) != null) return
+        when (query.lowercase().trim().trimEnd('.', '!', '?')) {
+            "resume","continue","కొనసాగించు","మీటింగ్ కొనసాగించు","రిజ్యూమ్" -> {
+                if (index < members.size) {
+                    target = null
+                    direct = ""
+                    resumeRound()
+                }
+                return
+            }
+            "pause","పాజ్","ఆగు","ఆపండి" -> { pause("Paused"); return }
+        }
+        questionDialog?.dismiss()
+        val seat = Roster.addressed(query,members) ?: target ?: members.getOrNull(index)
+        if (seat == null) {
+            pause("పేరు పిలవండి లేదా అవతార్ నొక్కండి")
+            return
+        }
+        ask(seat,query)
+    }
+
+    private fun ask(seat: Roster.Seat, question: String) {
+        pause("Question")
+        target = seat
+        direct = question.take(1200)
+        transcript.text = direct
+        resumeRound()
+    }
+
+    private fun showSeat() {
+        val seat = target ?: members.getOrNull(index)
+        highlighted = portraits.firstOrNull { it.seat == seat }
+        portraits.forEach {
+            it.focusSeat = it === highlighted
+            it.heard = it.seat.key in spoken
+            it.level = 0f
+        }
+        heading.setTextColor(highlighted?.tint ?: accent)
+        heading.text = if (seat == null) "Round complete • ${spoken.size} heard" else
+            "${seat.name}   ·   ${seat.team} / ${seat.role}"
+    }
+
+    private fun ensureLive(): Boolean {
         if (!PermissionHelper.hasAllRequiredPermissions(this)) {
             pause("Enable microphone and notifications in Settings")
-            return
+            return false
         }
         if (!Live.isSessionOn.value && !startedHere) {
             val ok = runCatching {
@@ -261,79 +350,82 @@ class TeamRoom : AppCompatActivity() {
             }.getOrNull()
             if (ok == null) {
                 pause("Start JARVIS from Home and retry")
-                return
+                return false
             }
             startedHere = true
         }
-        paused = false
-        control.text = "Pause"
-        queueNext()
+        return true
     }
 
-    private fun queueNext() {
-        since = SystemClock.elapsedRealtime()
+    private fun resumeRound() {
         showSeat()
-        status.text = "Connecting to JARVIS Live…"
+        if (!ensureLive()) return
+        paused = false
+        control.text = "Pause"
+        since = SystemClock.elapsedRealtime()
+        status.text = "Connecting • JARVIS Live"
         main.removeCallbacks(tick)
-        main.postDelayed(tick, 650)
+        main.postDelayed(tick,500)
     }
 
     private val tick = object : Runnable {
         override fun run() {
             if (!meeting || paused || visible?.get() !== this@TeamRoom) return
-            val error = Live.liveError.value
-            if (error != null && !Live.isSessionOn.value) {
-                startedHere = false
-                pause(error.message)
-                return
-            }
-            if (SystemClock.elapsedRealtime() - since > 45000L) {
-                pause("No reply • Check Live connection and retry")
+            val seat = target ?: members.getOrNull(index) ?: return
+            if (SystemClock.elapsedRealtime()-since > 45000L ||
+                (!Live.isSessionOn.value && Live.liveError.value != null)) {
                 if (!Live.isSessionOn.value) startedHere = false
+                pause(Live.liveError.value?.message ?: "Voice timeout • Try again or skip")
                 return
             }
-            if (waiting) {
-                val text = Live.liveAssistantResponse.value
-                if (text.isNotBlank()) transcript.text = text
-                if (Live.liveUserTranscript.value.isNotBlank()) {
-                    waiting = false
-                    pause("Your turn • Resume after the discussion")
-                    return
+            val current = speech
+            if (current == null) {
+                val player = Live.meetingPlayer()
+                if (Live.meetingReady() && player != null) {
+                    val context = if (previous.isBlank()) "" else "Previous discussion for context: " + previous.takeLast(600) + "\n"
+                    val prompt = context + if (direct.isBlank()) "Give your own brief recommendation now."
+                        else "Answer the chair's question: " + direct
+                    status.text = if (direct.isBlank()) "${index+1}/${members.size}   •   ${seat.voice}" else "Answering   •   ${seat.voice}"
+                    speech = MeetingSpeech(seat,prompt,player,{ transcript.text = it.takeLast(94) },
+                        { pause(it) }).also { it.begin() }
                 }
-            } else if (Live.tryMeetingTurn(members[index])) {
-                waiting = true
-                since = SystemClock.elapsedRealtime()
-                status.text = "JARVIS Live   •   Telugu roundtable"
-                transcript.text = previous.ifBlank { members[index].brief }
+            } else if (current.drained()) {
+                val answer = current.answer()
+                spoken.add(seat.key)
+                history.edit().putLong(seat.key,System.currentTimeMillis()).apply()
+                previous = seat.name + " • " + answer
+                transcript.text = previous
+                transcript.scrollTo(0,0)
+                current.close()
+                speech = null
+                if (direct.isNotBlank()) {
+                    direct = ""
+                    showSeat()
+                    pause("Ask a follow-up or resume the round")
+                } else {
+                    index++
+                    if (index == members.size) finishRound() else resumeRound()
+                }
+                return
+            } else {
+                highlighted?.level = if (current.playing()) (.1f+Live.audioLevel.value*3f).coerceAtMost(1f) else 0f
             }
-            main.postDelayed(this,250)
+            main.postDelayed(this, if (current == null) 160L else 50L)
         }
     }
 
-    private fun complete(query: String, reply: String) {
-        if (!meeting || paused || !waiting) return
-        waiting = false
-        if (query.isNotBlank() || reply.isBlank()) {
-            pause(if (query.isNotBlank()) "Your turn • Resume when ready" else "No transcript • Retry")
-            return
-        }
-        val seat = members[index]
-        history.edit().putLong(seat.key,System.currentTimeMillis()).apply()
-        previous = seat.role + "  ·  " + reply
-        transcript.text = previous
-        index++
-        if (index == members.size) {
-            showSeat()
-            pause("All roles heard • Ask JARVIS or end the meeting")
-            control.text = "Repeat"
-        } else queueNext()
+    private fun finishRound() {
+        showSeat()
+        pause("Round finished • Call any name")
+        control.text = "Repeat"
     }
 
     private fun pause(reason: String) {
         main.removeCallbacks(tick)
         paused = true
-        if (waiting) Live.interruptPlayback()
-        waiting = false
+        speech?.close()
+        speech = null
+        highlighted?.level = 0f
         status.text = reason
         control.text = "Resume"
     }
@@ -347,6 +439,7 @@ class TeamRoom : AppCompatActivity() {
 
     private fun leave() {
         if (!meeting) return
+        questionDialog?.dismiss()
         pause("Ended")
         meeting = false
         if (startedHere) stopOwnSession()

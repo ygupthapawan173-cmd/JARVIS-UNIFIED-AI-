@@ -41,6 +41,7 @@ class GeminiLiveWebSocket(
             .build()
     }
 
+    var discussionOnly = false
     private val client = sharedClient
 
     @Volatile private var activeModel: String = when (model) {
@@ -257,7 +258,7 @@ class GeminiLiveWebSocket(
                         })
                     }
                 })
-                put("tools", JSONArray().put(JSONObject().apply {
+                if (!discussionOnly) put("tools", JSONArray().put(JSONObject().apply {
                     put("functionDeclarations", JSONArray().apply {
                         // Native development only opens a reviewed workflow; never authorizes GitHub writes.
                         put(JSONObject().apply {
@@ -980,7 +981,7 @@ class GeminiLiveWebSocket(
                 })
             }
             webSocket?.send(msg.toString())
-            Log.d(TAG, "Sent client_content: $text")
+            if (!discussionOnly) Log.d(TAG, "Sent client_content: $text")
         } catch (e: Exception) {
             Log.e(TAG, "sendClientContent failed: ${e.message}", e)
         }
