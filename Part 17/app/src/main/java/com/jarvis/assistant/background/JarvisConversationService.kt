@@ -240,6 +240,7 @@ class JarvisConversationService : Service() {
         fun tryMeetingTurn(seat: TeamRoster.Seat): Boolean {
             val service = activeInstance ?: return false
             if (!liveWebSocketReady(service) || service.isAutonomousTaskRunning ||
+                service.speakerBargeInPending || service.speakerBargeInCapture ||
                 service.pendingFinalization.get() || service.modelOutputInProgress ||
                 service.audioPlayer?.isPlaying() == true || service.hasSpeechInCurrentUtterance ||
                 liveUserTranscript.value.isNotBlank() || liveAssistantResponse.value.isNotBlank()) return false
