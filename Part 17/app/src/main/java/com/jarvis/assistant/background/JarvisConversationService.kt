@@ -1047,7 +1047,7 @@ class JarvisConversationService : Service() {
                                 shutdownCompletely()
                                 return
                             }
-                            if (isStopCommand(userText)) {
+                            if (!TeamRoom.inMeeting() && isStopCommand(userText)) {
                                 Log.i("JarvisService", "Detected explicit stop/cancel in user speech: '$userText'. Aborting all tasks.")
                                 cancelAllActiveTools()
                                 // Part 16: "stop" also cuts the spoken answer right now
@@ -1188,7 +1188,10 @@ class JarvisConversationService : Service() {
 
                             val userUtterance = currentTurnUserText.toString().trim()
                             val meeting = TeamRoster.command(userUtterance)
-                            if (TeamRoom.inMeeting()) hasExecutedCommandInCurrentTurn = true
+                            if (TeamRoom.inMeeting()) {
+                                hasExecutedCommandInCurrentTurn = true
+                                if (meeting == null && userUtterance.isNotBlank()) TeamRoom.question(userUtterance)
+                            }
                             if (meeting != null && !isAutonomousTaskRunning) {
                                 hasExecutedCommandInCurrentTurn = true
                                 TeamRoom.route(this@JarvisConversationService, meeting, JarvisApp.isAppForeground.value)
@@ -2995,7 +2998,6 @@ class JarvisConversationService : Service() {
         val rawReply = currentTurnAssistantText.toString().trim()
         val reply = rawReply.replace(Regex("\\s+"), " ")
         val rawQuery = currentTurnUserText.toString().trim()
-        if (TeamRoom.inMeeting() && rawQuery.isNotBlank()) TeamRoom.question(rawQuery)
         val query = rawQuery.replace(Regex("\\s+"), " ")
         val app = application as? JarvisApp
 

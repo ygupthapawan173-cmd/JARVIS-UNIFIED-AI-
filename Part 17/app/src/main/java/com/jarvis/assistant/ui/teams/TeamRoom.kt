@@ -231,7 +231,7 @@ class TeamRoom : AppCompatActivity() {
         val scroll = ScrollView(this).apply { isFillViewport = true }
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val grid = column()
-        scroll.addView(grid,ScrollView.LayoutParams(-1,-2))
+        scroll.addView(grid,FrameLayout.LayoutParams(-1,-2))
         portraits.clear()
         val cols = if (resources.configuration.screenWidthDp >= 560) 8 else if (members.size > 15) 5 else 4
         members.chunked(cols).forEach { seats ->
@@ -307,7 +307,7 @@ class TeamRoom : AppCompatActivity() {
                 }
                 return
             }
-            "pause","పాజ్","ఆగు","ఆపండి" -> { pause("Paused"); return }
+            "stop","pause","పాజ్","ఆగు","ఆపు","ఆపండి" -> { pause("Paused"); return }
         }
         questionDialog?.dismiss()
         val seat = Roster.addressed(query,members) ?: target ?: members.getOrNull(index)
