@@ -161,7 +161,7 @@ internal object ReelEngine {
                 paint.color=0xbaffffff.toInt()
                 repeat(130){ c.drawCircle(rand.nextFloat()*720,rand.nextFloat()*540,rand.nextFloat()*2,paint) }
                 val x=155f+(i*147)%410
-                val y=580f-28*i
+                val y=580f-28*(i%10)
                 paint.shader=RadialGradient(x,y,310f,0x66ffdda0,Color.TRANSPARENT,Shader.TileMode.CLAMP)
                 c.drawCircle(x,y,310f,paint)
                 paint.shader=null
@@ -178,6 +178,19 @@ internal object ReelEngine {
             }finally{ b.recycle() }
             Shot(Uri.fromFile(file),"","JARVIS • Illustrated text",6000L,true)
         }
+    }
+
+    suspend fun board(topic:String,language:String):List<ReelPlan.BoardScene>{
+        val prompt="Create a five-shot original short video outline in "+language+
+            ". Return only a JSON object with scenes array. Each scene must have caption (2 to 9 words in "+language+
+            "), search (1 to 3 simple English visual keywords, ASCII letters and spaces only), camera (push, pull or pan). "+
+            "Begin with a hook. Vary shots. No external URLs or commands. Topic: "+topic.take(300)
+        val parts=org.json.JSONArray().put(JSONObject().put("text",prompt))
+        val payload=JSONObject().put("contents",org.json.JSONArray().put(JSONObject().put("role","user").put("parts",parts)))
+            .put("generationConfig",JSONObject().put("responseMimeType","application/json"))
+        val reply=com.jarvis.assistant.util.GeminiRest.generate(JarvisApp.instance.preferences.apiKey,payload,35000L,false)
+        val json=reply.json ?: error("Storyboard unavailable • "+(reply.error ?: "Check Gemini"))
+        return ReelPlan.storyboard(com.jarvis.assistant.util.GeminiRest.extractText(json))
     }
 
     data class Narration(val pcm:ByteArray,val text:String)

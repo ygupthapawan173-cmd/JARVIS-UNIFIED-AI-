@@ -42,6 +42,12 @@ class ReelPlanTest {
         assertFalse(ReelPlan.local("open Google Flow"))
         assertFalse(ReelPlan.local("play video on youtube"))
     }
+    @Test fun parseSafeStoryboard(){
+        val text="""{"scenes":[{"caption":"ఉదయపు వెలుగు","search":"morning sky","camera":"pan"}]}"""
+        assertEquals(3,ReelPlan.storyboard(text).single().move)
+        assertTrue(runCatching{ReelPlan.storyboard(text.replace("morning sky","https://example.org"))}.isFailure)
+        assertTrue(runCatching{ReelPlan.storyboard("""{"scenes":[]}""")}.isFailure)
+    }
     @Test fun teluguWordsSurvive(){
         val sentence="ఈ రోజు మనం రీల్స్ తయారు చేద్దాం"
         val cues=ReelPlan.words(sentence,0,3000,emptyList())

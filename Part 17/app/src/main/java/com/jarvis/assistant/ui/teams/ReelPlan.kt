@@ -2,6 +2,19 @@ package com.jarvis.assistant.ui.teams
 
 /** All times in milliseconds. PCM is mono 24 kHz little endian signed 16 bit. */
 internal object ReelPlan {
+    data class BoardScene(val line:String,val search:String,val move:Int)
+    fun storyboard(json:String):List<BoardScene>{
+        val scenes=org.json.JSONObject(json).getJSONArray("scenes")
+        require(scenes.length() in 1..5){"Expected 1–5 storyboard scenes"}
+        return List(scenes.length()){i->
+            val scene=scenes.getJSONObject(i)
+            val line=scene.getString("caption").trim()
+            val search=scene.getString("search").trim()
+            require(line.length in 1..140 && line.split(Regex("""\s+""")).size<=18 &&
+                Regex("""[a-zA-Z0-9][a-zA-Z0-9 -]{0,64}""").matches(search)){"Invalid storyboard scene"}
+            BoardScene(line,search,when(scene.optString("camera")){"pull"->2;"pan"->3;else->1})
+        }
+    }
     data class Order(val topic:String,val seconds:Int)
     fun clean(query:String):String = query.lowercase().replace(Regex("""[\u200c\u200d]"""),"")
         .replace(Regex("""[.,!।…]+""")," ").trim().replace(Regex("""\s+""")," ")

@@ -196,6 +196,7 @@ class VideoStudio:AppCompatActivity() {
         keyframes.label("+ Photo",14){photoPicker.launch(arrayOf("image/*"))}
         keyframes.label("Camera path",14){camera()}
         keyframes.label("Light",14){grade()}
+        ai.label("Gemini • Generate storyboard",16){generateBoard()}
         ai.label("Text → illustrated reel",16){promptReel()}
         ai.label("Regenerate scene",14){if(scenes.isNotEmpty()){saveCaption();find(true)} else state.text="Choose a scene first"}
         modePanels=listOf(director,scenePanel,ai)
@@ -219,7 +220,7 @@ class VideoStudio:AppCompatActivity() {
             if(scenes.isEmpty()) state.text="Add clips before audio"
             else recording.launch(arrayOf("audio/*"))
         }
-        root.label("Export MP4",18){export()}
+        root.label("Export MP4",18){export()}.apply {setTextColor(Color.rgb(4,23,30));background=android.graphics.drawable.GradientDrawable().apply {cornerRadius=dp(18).toFloat();setColor(accents[1])}}
         watchExport()
         val more=LinearLayout(this);root.addView(more)
         more.label("Batch   •   Up to 6 reels",14){batch()}
@@ -250,6 +251,13 @@ class VideoStudio:AppCompatActivity() {
             panel.visibility=if(index==i) View.VISIBLE else View.GONE
             modeButtons[index].setTextColor(if(index==i) accents[i] else Color.LTGRAY)
             modeButtons[index].isSelected=index==i
+            modeButtons[index].background=android.graphics.drawable.GradientDrawable().apply{
+                cornerRadius=dp(16).toFloat()
+                setColor(if(index==i) (accents[i] and 0xffffff) or 0x27000000 else 0xff131e30.toInt())
+                if(index==i) setStroke(dp(1),accents[i])
+            }
+            val primary=panel as LinearLayout
+            if(index==2 && primary.childCount>=3) (primary.getChildAt(2) as? TextView)?.setTextColor(accents[i])
         }
         waveform.update(voice,scenes,selected,accents[i])
     }
@@ -316,6 +324,29 @@ class VideoStudio:AppCompatActivity() {
                 f
             }
             replace=false;insert(listOf(Shot(Uri.fromFile(file),"","Device photo",6000,true)))
+        }
+    }
+    private fun generateBoard(){
+        val subject=topic.text.toString().trim()
+        if(subject.isBlank()){topic.error="Enter a topic";return}
+        if(scenes.isNotEmpty()){state.text="Start a New reel first";return}
+        runTask("Gemini • Storyboard…"){
+            val plan=ReelEngine.board(subject,language)
+            val media=mutableListOf<Shot>()
+            val fallback=ReelEngine.cards(this,plan.size*6)
+            for((i,entry) in plan.withIndex()){
+                state.text="Scene "+(i+1)+" / "+plan.size+" • "+entry.search
+                val clip=try{
+                    withTimeout(30000L){
+                        ReelEngine.collect(this@VideoStudio,entry.search,1,media.map{it.source}.toSet()){}.first()
+                    }
+                }catch(e:Exception){currentCoroutineContext().ensureActive();fallback[i]}
+                media.add(clip.copy(caption=entry.line,motion=entry.move,startX=-1f,endX=1f))
+            }
+            replace=false
+            insert(media)
+            switchMode(1)
+            state.text="Storyboard ready • Review, then Export MP4"
         }
     }
     private fun promptReel(){
@@ -412,7 +443,10 @@ class VideoStudio:AppCompatActivity() {
                     state.text="No stock media • Creating illustrated text reel"
                     ReelEngine.cards(this,seconds)
                 }
-                insert(clips)
+                replace=false
+                val missing=seconds*1000L-clips.sumOf {it.ms}
+                val extra=if(missing>0 && clips.size<30) ReelEngine.cards(this,((missing+999)/1000).toInt()).take(30-clips.size) else emptyList()
+                insert(clips+extra)
             }
             val duration=minOf(seconds*1000L,scenes.sumOf {it.ms})
             val durations=ReelPlan.cuts(scenes.map {it.ms},duration)
@@ -429,10 +463,10 @@ class VideoStudio:AppCompatActivity() {
                 draft="No voice • "
                 voice=null
                 val hanuman=listOf("హనుమ","ఆంజనేయ","hanuman").any { q.contains(it,true) }
-                val lines=if(hanuman) listOf("హనుమంతుడి బలం ఎక్కడుంది?", "సముద్రం దాటిన ధైర్యంలో",
+                val lines=if(hanuman && language=="Telugu") listOf("హనుమంతుడి బలం ఎక్కడుంది?", "సముద్రం దాటిన ధైర్యంలో",
                     "సీతమ్మకు అందించిన ఓదార్పులో", "సంజీవని కోసం కొండను మోసిన సేవలో",
                     "ఆ బలానికి మూలం రామభక్తి", "సేవలో వినయం", "సంకటంలో ధైర్యం", "జై హనుమాన్") else listOf(q.take(60))
-                if(!hanuman && cut.all {it.source=="JARVIS • Illustrated text"})
+                if((!hanuman || language!="Telugu") && cut.all {it.source=="JARVIS • Illustrated text"})
                     error("No stock media or voice • Add clips or My voice, then Export MP4")
                 cut.mapIndexed { i,shot -> shot.copy(caption=lines.getOrNull(i).orEmpty()) }
             }
@@ -500,7 +534,13 @@ class VideoStudio:AppCompatActivity() {
                 contentDescription="Scene ${n+1}"
                 setOnClickListener { if(!busy) {saveCaption();show(n)} }
             }
-            strip.addView(frame,LinearLayout.LayoutParams(dp(84),dp(70)))
+            val cell=FrameLayout(this)
+            cell.addView(frame,FrameLayout.LayoutParams(-1,-1))
+            cell.addView(TextView(this).apply{
+                text=" "+(n+1)+"  ·  "+(item.ms/1000f)+"s "
+                textSize=11f;setTextColor(Color.WHITE);setBackgroundColor(0xbb07111c.toInt())
+            },FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.START))
+            strip.addView(cell,LinearLayout.LayoutParams(dp(84),dp(70)))
             lifecycleScope.launch {
                 val bmp=withContext(Dispatchers.IO) {
                     if(item.photo) return@withContext BitmapFactory.decodeFile(item.uri.path,BitmapFactory.Options().apply {inSampleSize=4})
