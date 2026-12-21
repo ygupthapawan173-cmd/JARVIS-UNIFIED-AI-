@@ -140,6 +140,46 @@ internal object ReelEngine {
         out
     }
 
+    // Original illustrated backgrounds for a narrated text reel when Commons is empty.
+    suspend fun cards(context:Context,seconds:Int):List<Shot> = withContext(Dispatchers.IO) {
+        val dir=File(context.cacheDir,"reelSources").apply {mkdirs()}
+        val count=(seconds+5)/6
+        List(count){ i ->
+            ensureActive()
+            val b=Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
+            val file=File.createTempFile("sky",".jpg",dir)
+            try{
+                val c=Canvas(b)
+                val paint=Paint(Paint.ANTI_ALIAS_FLAG)
+                val dusk= i%2==0
+                paint.shader=LinearGradient(0f,0f,0f,1090f,
+                    intArrayOf(0xff091430.toInt(), if(dusk) 0xff984663.toInt() else 0xff226879.toInt(),
+                    if(dusk) 0xffffb357.toInt() else 0xff7de8d0.toInt()),null,Shader.TileMode.CLAMP)
+                c.drawPaint(paint)
+                paint.shader=null
+                val rand=kotlin.random.Random(i+17)
+                paint.color=0xbaffffff.toInt()
+                repeat(130){ c.drawCircle(rand.nextFloat()*720,rand.nextFloat()*540,rand.nextFloat()*2,paint) }
+                val x=155f+(i*147)%410
+                val y=580f-28*i
+                paint.shader=RadialGradient(x,y,310f,0x66ffdda0,Color.TRANSPARENT,Shader.TileMode.CLAMP)
+                c.drawCircle(x,y,310f,paint)
+                paint.shader=null
+                paint.color=0xffffedbd.toInt()
+                c.drawCircle(x,y,100f,paint)
+                repeat(5){ row ->
+                    paint.color=Color.rgb(58-row*12,48-row*7,83-row*11)
+                    val path=Path().apply { moveTo(0f,1280f)
+                        for(step in 0..24) lineTo(step*30f,670f+row*88+rand.nextFloat()*48+sin(step*.28+row+i).toFloat()*80)
+                        lineTo(720f,1280f);close() }
+                    c.drawPath(path,paint)
+                }
+                file.outputStream().use { check(b.compress(Bitmap.CompressFormat.JPEG,94,it)) }
+            }finally{ b.recycle() }
+            Shot(Uri.fromFile(file),"","JARVIS • Illustrated text",6000L,true)
+        }
+    }
+
     data class Narration(val pcm:ByteArray,val text:String)
     suspend fun narrate(topic:String,seconds:Int):Narration=withTimeout(55000L) {
         val result=CompletableDeferred<Narration>()
@@ -229,7 +269,7 @@ internal object ReelEngine {
             Matrix().apply {setScale(scale,scale)}
         })
         return EditedMediaItem.Builder(media).apply {
-            if(s.photo) setFrameRate(24)
+            if(s.photo) setDurationUs(s.ms*1000L).setFrameRate(24)
         }.setRemoveAudio(true).setEffects(Effects(emptyList(),fx)).build()
     }
     suspend fun export(c:Context,shots:List<Shot>,pcm:ByteArray?,music:Boolean,style:ReelStyle=ReelStyle()):Uri=withContext(Dispatchers.IO) {

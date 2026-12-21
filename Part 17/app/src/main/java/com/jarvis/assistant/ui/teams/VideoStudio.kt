@@ -20,8 +20,15 @@ class VideoStudio:AppCompatActivity() {
         fun voice(context:android.content.Context,query:String):Boolean {
             val raw=ReelPlan.clean(query)
             if(ReelPlan.opensStudio(raw) || ReelPlan.needsTopic(raw)) {
-                if(active?.get()!=null) return true
-                com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(context,Intent(context,VideoStudio::class.java))
+                val current=active?.get()
+                if(current!=null){
+                    if(ReelPlan.needsTopic(raw)) current.runOnUiThread {
+                        if(!current.busy) current.make(30)
+                    }
+                    return true
+                }
+                com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(context,
+                    Intent(context,VideoStudio::class.java).putExtra("askTopic",ReelPlan.needsTopic(raw)))
                 return true
             }
             ReelPlan.parse(raw)?.let { order ->
@@ -182,8 +189,8 @@ class VideoStudio:AppCompatActivity() {
         if(!request.isNullOrBlank() && savedInstanceState==null){
             topic.setText(request)
             val seconds=intent.getIntExtra("seconds",0)
-            if(seconds in 3..48) make(seconds) else find(false)
-        }
+            make(if(seconds in 3..48) seconds else 30)
+        } else if(savedInstanceState==null && intent.getBooleanExtra("askTopic",false)) make(30)
     }
     private fun chooseStyle(){
         val panel=column().apply { setPadding(dp(20),dp(12),dp(20),dp(8));setBackgroundColor(Color.rgb(5,17,38)) }
@@ -205,13 +212,31 @@ class VideoStudio:AppCompatActivity() {
     }
     private fun make(seconds:Int){
         val q=topic.text.toString().trim()
+        if(q.isBlank()){
+            val field=input("ఉదా. హనుమంతుడు").apply { setTextColor(Color.WHITE);setBackgroundColor(Color.rgb(5,17,38)) }
+            val dialog=AlertDialog.Builder(this).setTitle("ఏ అంశంపై వీడియో కావాలి?")
+                .setView(field).setPositiveButton("Create • "+seconds+"s",null)
+                .setNegativeButton("Cancel",null).show()
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if(field.text.isNullOrBlank()) field.error="టాపిక్ ఇవ్వండి"
+                else {topic.setText(field.text.toString().trim());dialog.dismiss();make(seconds)}
+            }
+            return
+        }
         val bed=music.isChecked
         runTask("Finding clips…"){
-            require(q.isNotBlank()){"Enter a topic first"}
             saveCaption()
             require(voice==null && scenes.all {it.caption.isBlank()}){"Already edited • Export MP4 or start a new reel"}
             if(scenes.isEmpty()){
-                val clips=ReelEngine.collect(this,q,8,prefs.getStringSet("used",emptySet()).orEmpty(),seconds*1000L){ msg->runOnUiThread { state.text=msg } }
+                val clips=try {
+                    withTimeout(60000L) {
+                        ReelEngine.collect(this@VideoStudio,q,8,prefs.getStringSet("used",emptySet()).orEmpty(),seconds*1000L){ msg->runOnUiThread { if(busy) state.text=msg } }
+                    }
+                }catch(e:Exception){
+                    currentCoroutineContext().ensureActive()
+                    state.text="No stock media • Creating illustrated text reel"
+                    ReelEngine.cards(this,seconds)
+                }
                 insert(clips)
             }
             val duration=minOf(seconds*1000L,scenes.sumOf {it.ms})
@@ -228,12 +253,18 @@ class VideoStudio:AppCompatActivity() {
                 currentCoroutineContext().ensureActive()
                 draft="No voice • "
                 voice=null
-                cut.mapIndexed { i,shot -> if(i==0) shot.copy(caption=q.take(60)) else shot }
+                val hanuman=listOf("హనుమ","ఆంజనేయ","hanuman").any { q.contains(it,true) }
+                val lines=if(hanuman) listOf("హనుమంతుడి బలం ఎక్కడుంది?", "సముద్రం దాటిన ధైర్యంలో",
+                    "సీతమ్మకు అందించిన ఓదార్పులో", "సంజీవని కోసం కొండను మోసిన సేవలో",
+                    "ఆ బలానికి మూలం రామభక్తి", "సేవలో వినయం", "సంకటంలో ధైర్యం", "జై హనుమాన్") else listOf(q.take(60))
+                if(!hanuman && cut.all {it.source=="JARVIS • Illustrated text"})
+                    error("No stock media or voice • Add clips or My voice, then Export MP4")
+                cut.mapIndexed { i,shot -> shot.copy(caption=lines.getOrNull(i).orEmpty()) }
             }
             scenes.clear();scenes.addAll(ready);undo=null
             show(0)
             render(bed)
-            val kind=if(cut.any { it.photo }) "Photo motion • " else ""
+            val kind=if(cut.all { it.source=="JARVIS • Illustrated text" }) "Illustrated text • " else if(cut.any { it.photo }) "Photo motion • " else ""
             state.text="Saved • "+draft+kind+(duration/1000)+"s • Movies/JARVIS"
         }
     }
