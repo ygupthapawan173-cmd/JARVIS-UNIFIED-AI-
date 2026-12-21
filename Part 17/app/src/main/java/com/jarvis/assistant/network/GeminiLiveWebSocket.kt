@@ -62,6 +62,8 @@ class GeminiLiveWebSocket(
 
     private var sessionRenewalJob: Job? = null
     private var reconnectJob: Job? = null
+    private val recovery=LiveRecovery()
+    fun retryTransport() = !isManuallyStopped.get() && recovery.expedite()
     @Volatile var promptProvider: (() -> String)? = null
 
     fun isSessionReady(): Boolean = isConnected.get() && isSetupComplete.get()
@@ -73,7 +75,8 @@ class GeminiLiveWebSocket(
         initiateConnection()
     }
 
-    private fun initiateConnection() {
+    @Synchronized private fun initiateConnection() {
+        if(isManuallyStopped.get()) return
         if (apiKey.isBlank()) {
             Log.e(TAG, "Gemini API Key is empty. Aborting connection.")
             listener.onError("Gemini API Key is missing. Please configure it in Settings.", isFatal = true, errorCode = "API_KEY_MISSING")
@@ -216,8 +219,11 @@ class GeminiLiveWebSocket(
                     }
 
                     if (!isManuallyStopped.get()) {
-                        listener.onError("Connection lost: $errorMsg. Retrying...", isFatal = false, errorCode = "CONNECTION_ERROR")
+                        val dns = t is java.net.UnknownHostException || errorMsg.contains("Unable to resolve host",true)
                         scheduleReconnect()
+                        listener.onConnectionStateChanged("RECONNECTING...")
+                        listener.onError(if(dns) "Gemini address unavailable. Check Wi-Fi or mobile data. Retrying automatically."
+                            else "Connection lost. Retrying automatically.", false, if(dns) "DNS_ERROR" else "CONNECTION_ERROR")
                     } else {
                         listener.onConnectionStateChanged("OFFLINE")
                     }
@@ -749,6 +755,7 @@ class GeminiLiveWebSocket(
             if (json.has("setupComplete")) {
                 Log.i(TAG, "Server acknowledged setup: setupComplete received. Session is now LIVE!")
                 if (!isSetupComplete.getAndSet(true)) {
+                    recovery.reset()
                     listener.onConnectionStateChanged("LIVE")
                     startSessionRenewal()
                 }
@@ -758,6 +765,7 @@ class GeminiLiveWebSocket(
             // Ensure session is marked ready if server sends content before explicit setupComplete
             if (!isSetupComplete.get() && (json.has("serverContent") || json.has("toolCall"))) {
                 isSetupComplete.set(true)
+                recovery.reset()
                 listener.onConnectionStateChanged("LIVE")
                 startSessionRenewal()
             }
@@ -1010,10 +1018,16 @@ class GeminiLiveWebSocket(
         }
     }
 
-    private fun scheduleReconnect(waitMs: Long = 500L, discoverAlternative: Boolean = false) {
+    @Synchronized private fun scheduleReconnect(waitMs: Long = 500L, discoverAlternative: Boolean = false) {
+        if(isManuallyStopped.get()) return
         reconnectJob?.cancel()
+        val epoch=connectionEpoch.get()
+        val ticket=if(!discoverAlternative && waitMs==500L) recovery.arm() else null
         reconnectJob = coroutineScope?.launch(Dispatchers.IO) {
-            delay(waitMs)
+            if(ticket==null) delay(waitMs) else {
+                withTimeoutOrNull(ticket.first){ ticket.second.await() }
+                if(!recovery.claim(ticket.second)) return@launch
+            }
             if (!isManuallyStopped.get()) {
                 if (discoverAlternative) {
                     val alternate = discoverLiveAlternative()
@@ -1027,7 +1041,9 @@ class GeminiLiveWebSocket(
                 }
                 if (!isActive || isManuallyStopped.get()) return@launch
                 Log.d(TAG, "Attempting auto-reconnect...")
-                initiateConnection()
+                synchronized(this@GeminiLiveWebSocket) {
+                    if(isActive && connectionEpoch.get()==epoch && !isSessionReady()) initiateConnection()
+                }
             }
         }
     }
@@ -1060,7 +1076,8 @@ class GeminiLiveWebSocket(
         sessionRenewalJob = null
     }
 
-    fun disconnect() {
+    @Synchronized fun disconnect() {
+        recovery.reset()
         isManuallyStopped.set(true)
         connectionEpoch.incrementAndGet()
         turnBoundary.reset()

@@ -384,6 +384,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    fun retryLiveConnection() {
+        if (JarvisConversationService.isSessionOn.value) JarvisConversationService.retryLiveConnection()
+        else checkPermissionsAndStart()
+    }
+
     fun handleMicOrOrbClick() {
         if (!JarvisConversationService.isSessionOn.value) {
             checkPermissionsAndStart()

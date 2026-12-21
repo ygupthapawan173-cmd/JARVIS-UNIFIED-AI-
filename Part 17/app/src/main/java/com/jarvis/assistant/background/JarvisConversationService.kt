@@ -166,6 +166,13 @@ class JarvisConversationService : Service() {
             }
         }
 
+        fun retryLiveConnection() {
+            val service=activeInstance ?: return
+            if (!_isSessionOn.value || _isStandby.value) return
+            if(service.liveWebSocket?.retryTransport()==true) return
+            if(_connectionStatus.value=="OFFLINE" && _liveError.value!=null) restartSession()
+        }
+
         fun restartSession() {
             activeInstance?.let { service ->
                 if (_isSessionOn.value) {
@@ -552,8 +559,26 @@ class JarvisConversationService : Service() {
     private var isPendingWakeGreeting = false
     private var headsetAudioRouter: com.jarvis.assistant.audio.HeadsetAudioRouter? = null
 
+    private val defaultNetwork=object:android.net.ConnectivityManager.NetworkCallback(){
+        private var validated:android.net.Network?=null
+        override fun onLost(network:android.net.Network){
+            if(validated==network) validated=null
+        }
+        override fun onCapabilitiesChanged(network:android.net.Network,caps:android.net.NetworkCapabilities){
+            if(!caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)){
+                if(validated==network) validated=null
+                return
+            }
+            if(validated==network) return
+            validated=network
+            if(activeInstance===this@JarvisConversationService && _isSessionOn.value && !_isStandby.value)
+                liveWebSocket?.retryTransport()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(defaultNetwork) }
         activeInstance = this
         createChannel()
         initTts()
@@ -1445,8 +1470,12 @@ class JarvisConversationService : Service() {
                             Evolution.record(applicationContext, Area.VOICE, Outcome.CONNECTION)
                             Log.e("JarvisService", "GeminiLive onError: fatal=$isFatal, code=$errorCode, msg=$message")
                             updateNotification()
-                            serviceScope.launch { _events.emit(message) }
+                            if(errorCode!="DNS_ERROR" && errorCode!="CONNECTION_ERROR") serviceScope.launch { _events.emit(message) }
                             when (errorCode) {
+                                "DNS_ERROR" -> {
+                                    _liveError.value=JarvisLiveError(title="NETWORK • DNS",message=message,
+                                        errorCode="DNS_ERROR",actionText="RECONNECT")
+                                }
                                 "API_KEY_INVALID" -> {
                                     _liveError.value = JarvisLiveError(
                                         title = "API KEY INVALID",
@@ -3631,6 +3660,7 @@ class JarvisConversationService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(defaultNetwork) }
         taskProgressOverlayJob?.cancel()
         taskProgressOverlayJob = null
         taskProgressOverlay?.remove()

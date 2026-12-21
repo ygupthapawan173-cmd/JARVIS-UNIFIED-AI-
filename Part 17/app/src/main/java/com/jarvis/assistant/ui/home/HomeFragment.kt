@@ -442,9 +442,10 @@ class HomeFragment : Fragment() {
                         viewModel.isSessionOn,
                         viewModel.isMicMuted,
                         viewModel.conversationState,
-                        com.jarvis.assistant.background.JarvisConversationService.isStandby
-                    ) { isOn, isMuted, state, isStandby ->
-                        HomeStatusState(isOn, isMuted, state, isStandby)
+                        com.jarvis.assistant.background.JarvisConversationService.isStandby,
+                        viewModel.connectionStatus
+                    ) { isOn, isMuted, state, isStandby, link ->
+                        HomeStatusState(isOn, isMuted, state, isStandby, link)
                     }.collect { status ->
                         if (!status.isOn) {
                             setOrbState("idle")
@@ -455,6 +456,16 @@ class HomeFragment : Fragment() {
                             binding.dotStatusGlow.backgroundTintList = ColorStateList.valueOf(
                                 Color.parseColor("#64748B")
                             )
+                        } else if (!status.isStandby && status.link!="LIVE") {
+                            setOrbState("idle")
+                            binding.tvListeningStatus.text=when(status.link) {
+                                "READY","STANDBY" -> "CONNECTING..."
+                                else -> status.link
+                            }
+                            binding.tvListeningStatus.setTextColor(Color.parseColor("#D97706"))
+                            binding.dotStatusGlow.backgroundTintList=ColorStateList.valueOf(Color.parseColor("#D97706"))
+                            binding.tvHoldHint.visibility=View.VISIBLE
+                            binding.tvHoldHint.text=if(status.isMuted) "Microphone muted" else "Wait for Live before speaking"
                         } else if (status.isMuted) {
                             setOrbState("idle")
                             binding.tvListeningStatus.text = "MIC MUTED (OFF) • TAP TO TALK"
@@ -534,6 +545,7 @@ class HomeFragment : Fragment() {
                             showLiveErrorOverlay()
                             binding.tvLiveErrorTitle.text = error.title
                             binding.tvLiveErrorMessage.text = error.message
+                            binding.tvLiveErrorMessage.setTextColor(Color.WHITE)
                             binding.btnFixLiveError.text = error.actionText
 
                             when (error.errorCode) {
@@ -566,21 +578,10 @@ class HomeFragment : Fragment() {
                                     binding.ivLiveErrorIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#EF4444"))
                                     binding.tvLiveErrorTitle.setTextColor(Color.parseColor("#EF4444"))
                                     binding.btnFixLiveError.setOnClickListener {
-                                        (activity as? MainActivity)?.handleMicOrOrbClick()
+                                        (activity as? MainActivity)?.retryLiveConnection()
                                     }
                                 }
                             }
-                        }
-                    }
-                }
-
-                launch {
-                    viewModel.connectionStatus.collect { status ->
-                        if (status.startsWith("ERROR")) {
-                            binding.tvListeningStatus.text = status
-                            binding.dotStatusGlow.backgroundTintList = ColorStateList.valueOf(
-                                Color.parseColor("#EF4444")
-                            )
                         }
                     }
                 }
@@ -722,5 +723,6 @@ private data class HomeStatusState(
     val isOn: Boolean,
     val isMuted: Boolean,
     val state: ConversationState,
-    val isStandby: Boolean
+    val isStandby: Boolean,
+    val link: String
 )
