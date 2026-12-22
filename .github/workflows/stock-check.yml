@@ -13,18 +13,22 @@ jobs:
       - name: Check Commons results and sample a real WebM
         run: |
           python3 - <<'PY'
-          import json, urllib.parse, urllib.request, urllib.error
+          import time, json, urllib.parse, urllib.request, urllib.error
           headers = {'User-Agent':'JarvisReels/1.0 (https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-)'}
           def get(url, extra=None):
               return urllib.request.urlopen(urllib.request.Request(url,headers={**headers,**(extra or {})}),timeout=25)
           valid = 0
-          for term in ('mountain temple India','temple India','sunrise'):
+          for term in ('mountain temple India','temple India','Indian temple','sunrise'):
               query=dict(action='query',format='json',formatversion=2,generator='search',gsrnamespace=6,gsrlimit=40,
                          gsrsearch=term+' filetype:video haslicense:unrestricted',prop='imageinfo',
                          iiprop='url|size|mime|extmetadata',iiextmetadatafilter='LicenseShortName|LicenseUrl|AttributionRequired')
-              with get('https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode(query)) as res:
-                  data=json.load(res)
-              assert 'error' not in data, data.get('error')
+              for wait in (2,4,8):
+                  time.sleep(wait)
+                  with get('https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode(query)) as res:
+                      data=json.load(res)
+                  if 'error' not in data: break
+                  print(term,data['error']['code'])
+              if 'error' in data: continue
               pages=data.get('query',{}).get('pages',[])
               print(term,len(pages),'results',data.get('warnings',{}))
               for page in sorted(pages,key=lambda p:p.get('index',999)):
