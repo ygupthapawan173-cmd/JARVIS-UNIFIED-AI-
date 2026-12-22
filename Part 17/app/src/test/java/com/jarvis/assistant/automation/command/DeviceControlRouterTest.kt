@@ -22,12 +22,14 @@ class DeviceControlRouterTest {
             assertTrue(CommandParser.controlVerified(it))
         }
         listOf("Navigation requested.", "Flashlight on requested; state not verified.",
-            "Launch requested for WhatsApp; foreground not verified.").forEach {
+            "Flashlight off requested; state not verified.", "Flashlight turned on.", "Flashlight turned off.").forEach {
             assertTrue(CommandParser.controlSucceeded(it))
             assertFalse(CommandParser.controlVerified(it))
         }
         listOf("Could not verify the requested media volume.", "Could not verify the requested screen brightness setting.",
-            "Already requested this turn. Do not repeat.").forEach {
+            "Launch requested for WhatsApp; foreground not verified.",
+            "Launch requested for WhatsApp, but not verified. Check the unlocked screen.",
+            "Launch requested for WhatsApp.", "Already requested this turn. Do not repeat.").forEach {
             assertFalse(CommandParser.controlSucceeded(it))
             assertFalse(CommandParser.controlVerified(it))
         }

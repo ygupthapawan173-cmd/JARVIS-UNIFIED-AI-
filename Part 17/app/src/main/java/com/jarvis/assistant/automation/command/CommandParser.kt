@@ -609,8 +609,9 @@ object CommandParser {
         listOf("Volume set ", "Media volume muted.", "Screen brightness set ", "Opened ").any(message::startsWith)
 
     internal fun controlSucceeded(message: String): Boolean = controlVerified(message) ||
-        listOf("Flashlight on requested;", "Flashlight off requested;", "Navigation requested.",
-            "Launch requested ").any(message::startsWith)
+        // App launches require foreground evidence. Legacy torch replies carry no readback.
+        message == "Flashlight turned on." || message == "Flashlight turned off." ||
+        listOf("Flashlight on requested;", "Flashlight off requested;", "Navigation requested.").any(message::startsWith)
 
     private fun parseNumericLevel(token: String): Int? {
         val clean = token.lowercase(Locale.ROOT).trim()
