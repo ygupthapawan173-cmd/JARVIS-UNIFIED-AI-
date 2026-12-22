@@ -26,8 +26,8 @@ jobs:
                       if "gen" in k or "infer" in k or "predict" in k:
                           print(name,host,k,[(p.get('parameter_name'),str(p.get('parameter_default'))[:32]) for p in entry["parameters"]])
               except Exception as e: print(name,str(e)[:85])
-          names=["zerogpu-aoti/wan2-2-fp8da-aoti-faster","zerogpu-aoti/wan2-2-fp8da-aoti","multimodalart/wan2-2-first-last-frame"]
-          for term in ['wan2.2','wan-2.2-5b','wan2-2-t2v','wan2-2-fp8da-aoti']:
+          names=["black-forest-labs/FLUX.1-schnell","Tongyi-MAI/Z-Image-Turbo","multimodalart/FLUX.1-schnell"]
+          for term in ['ltx-video','text-to-video','wan-t2v','wan2.2-t2v','ltx-2-distilled','z-image-turbo']:
               try:
                   for s in get('https://huggingface.co/api/spaces?search='+term+'&sort=likes&direction=-1&limit=6'):
                       names.append(s["id"])
