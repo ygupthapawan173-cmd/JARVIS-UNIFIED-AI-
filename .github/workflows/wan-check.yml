@@ -1,0 +1,36 @@
+name: Video model availability
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/wan-check.yml']
+permissions: {}
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check public Space metadata and parameter names
+        run: |
+          python3 - <<'PY'
+          import urllib.request as u,json,concurrent.futures
+          def get(url): return json.load(u.urlopen(url,timeout=15))
+          def info(name):
+              try:
+                  data=get("https://huggingface.co/api/spaces/"+name)
+                  host=data.get("host","")
+                  state=data.get("runtime",{}).get("stage")
+                  if state!="RUNNING" or not host.endswith(".hf.space"):
+                      print(name,state,host);return
+                  api=get(host+"/gradio_api/info")
+                  for k,entry in api["named_endpoints"].items():
+                      if "gen" in k or "infer" in k or "predict" in k:
+                          print(name,host,k,[(p.get('parameter_name'),str(p.get('parameter_default'))[:32]) for p in entry["parameters"]])
+              except Exception as e: print(name,str(e)[:85])
+          names=["zerogpu-aoti/wan2-2-fp8da-aoti-faster","zerogpu-aoti/wan2-2-fp8da-aoti","multimodalart/wan2-2-first-last-frame"]
+          for term in ['wan2.2','wan-2.2-5b','wan2-2-t2v','wan2-2-fp8da-aoti']:
+              try:
+                  for s in get('https://huggingface.co/api/spaces?search='+term+'&sort=likes&direction=-1&limit=6'):
+                      names.append(s["id"])
+              except Exception as e: print(e)
+          with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(info,dict.fromkeys(names)))
+          PY
