@@ -2,6 +2,7 @@ package com.jarvis.assistant.ai
 
 import android.content.Context
 import com.jarvis.assistant.JarvisApp
+import com.jarvis.assistant.automation.appfunctions.AppFunctionsStatus
 import com.jarvis.assistant.call.CallAssistantStore
 import com.jarvis.assistant.pro.JvaPlugins
 import com.jarvis.assistant.pro.PhoneLink
@@ -36,6 +37,7 @@ Commands (type them in chat):
 /summarize <web address>
 /pc lock | sleep | mute | volup | voldown | clip
 /plugins              list installed plugins
+/appfunctions         check native AppFunctions availability (read-only)
 /plugin-create <request>  create a documented HTTPS tool plugin draft
 /tool-search <keywords>  discover public tools, APIs and libraries
 /source <file>        open read-only source
@@ -52,6 +54,7 @@ Commands (type them in chat):
         return try {
             when (cmd) {
                 "help", "?" -> HELP
+                "appfunctions" -> if (arg.isBlank()) AppFunctionsStatus.report(c) else "Usage: /appfunctions"
                 "remember" -> if (arg.isBlank()) "Usage: /remember <fact>" else JarvisApp.instance.memoryManager.rememberFact(arg)
                 "memory" -> { val all = JarvisApp.instance.memoryManager.getSystemPromptContext(); val hits = all.lines().filter { arg.isBlank() || it.contains(arg, true) }.take(20); if (hits.isEmpty()) "Nothing found." else hits.joinToString("\n") }
                 "status" -> {
