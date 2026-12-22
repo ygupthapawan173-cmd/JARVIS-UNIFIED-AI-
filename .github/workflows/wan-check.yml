@@ -13,14 +13,23 @@ jobs:
         run: |
           python3 -u - <<'PY'
           import urllib.request as u, json,urllib.error
-          for name in ["powolnik-wan-ai-wan2-2-t2v-a14b-zero","zerogpu-aoti-wan2-2-fp8da-aoti-faster","r3gm-wan2-2-fp8da-aoti-preview2"]:
+          for name in ["black-forest-labs-flux-1-schnell","zerogpu-aoti-wan2-2-fp8da-aoti-faster"]:
               try:
                   root='https://'+name+'.hf.space/gradio_api/'
-                  info=json.load(u.urlopen(root+'info',timeout=15))["named_endpoints"]["/generate_video"]
-                  print(name,[(r.get("component"),r.get("label")) for r in info["returns"]])
-                  if not name.startswith('powolnik'): continue
-                  endpoint=root+'call/generate_video'
-                  req=u.Request(endpoint,data=json.dumps({"data":["A blue ocean wave breaking over rocks at sunset."]}).encode(),headers={"Content-Type":"application/json"})
+                  text=name.startswith("black")
+                  prompt="Ocean waves under a warm sunset, realistic water, slow camera motion"
+                  endpoint=root+'call/'+('infer' if text else 'generate_video')
+                  if text: args=[prompt,42,True,576,1024,4]
+                  else:
+                      import struct,zlib
+                      def chunk(t,d):return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
+                      raw=b''.join(b'\0'+bytes((y//5,80+y//9,155))*576 for y in range(1024))
+                      png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',576,1024,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+                      data=b'--test123\r\nContent-Disposition: form-data; name="files"; filename="test.png"\r\nContent-Type: image/png\r\n\r\n'+png+b'\r\n--test123--\r\n'
+                      path=json.load(u.urlopen(u.Request(root+"upload",data=data,headers={"Content-Type":"multipart/form-data; boundary=test123"}),timeout=30))[0]
+                      args=[{"path":path,"meta":{"_type":"gradio.FileData"}},prompt,6,"blurry",3.5,1,1,42,True]
+                  print(name)
+                  req=u.Request(endpoint,data=json.dumps({"data":args}).encode(),headers={"Content-Type":"application/json"})
                   key=json.load(u.urlopen(req,timeout=30))["event_id"]
                   print("Queue accepted")
                   for line in u.urlopen(endpoint+'/'+key,timeout=280):
