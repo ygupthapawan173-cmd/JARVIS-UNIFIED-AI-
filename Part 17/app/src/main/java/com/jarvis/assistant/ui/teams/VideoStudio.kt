@@ -292,8 +292,22 @@ class VideoStudio:AppCompatActivity() {
         undo=null;music.isChecked=true;show(selected);state.text="100 BPM • cuts snapped to 600 ms"
     }
     private fun format(){
-        val choices=arrayOf("1080p • cut","1080p • fade","4K • cut","4K • fade")
-        AlertDialog.Builder(this).setTitle("Vertical MP4 • 9:16").setItems(choices){_,i->
+        val codec=ReelEngine.uhdCodec()
+        val choices=if(codec!=null) arrayOf("1080p • cut","1080p • fade","4K • cut","4K • fade","Test 4K • 3s")
+            else arrayOf("1080p • cut","1080p • fade")
+        AlertDialog.Builder(this).setTitle(if(codec==null)"1080p • No 4K encoder" else "9:16 • 4K "+codec.substringAfter('/')).setItems(choices){_,i->
+            if(i==4){
+                runTask("Checking 4K encoder…"){
+                    val shots=ReelEngine.cards(this,3).map { it.copy(ms=3000L,caption="JARVIS 4K") }
+                    try{
+                        val uri=ReelEngine.export(this,shots,null,true,ReelStyle(uhd=true))
+                        if(uri.scheme=="content") contentResolver.delete(uri,null,null)
+                        else uri.path?.let{File(it).delete()}
+                        state.text="4K verified • 2160 × 3840"
+                    }finally{ shots.forEach { it.uri.path?.let{p->File(p).delete()} } }
+                }
+                return@setItems
+            }
             style=style.copy(uhd=i>=2,fade=i%2==1)
             state.text=choices[i]
         }.show()

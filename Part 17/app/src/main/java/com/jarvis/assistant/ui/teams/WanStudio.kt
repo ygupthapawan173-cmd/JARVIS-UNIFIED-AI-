@@ -103,6 +103,9 @@ internal object WanStudio {
             if(frames.isEmpty()){
                 status("1 / 2 • FLUX portrait")
                 runModel(IMAGE,JSONArray(listOf(prompt,42,true,576,1024,4)),scratch)
+                val size=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+                android.graphics.BitmapFactory.decodeFile(scratch.path,size)
+                require(size.outWidth in 1..2048 && size.outHeight in 1..2048){"Invalid image size"}
                 val bmp=requireNotNull(android.graphics.BitmapFactory.decodeFile(scratch.path)){"No generated image"}
                 try { scratch.outputStream().use {check(bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG,94,it))} }
                 finally{bmp.recycle()}

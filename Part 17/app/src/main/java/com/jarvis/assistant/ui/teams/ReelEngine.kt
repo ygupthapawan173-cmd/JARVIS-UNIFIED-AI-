@@ -289,6 +289,20 @@ internal object ReelEngine {
         file.writeBytes(data.array())
     }
 
+    fun uhdCodec():String? {
+        val encoders=runCatching { android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos }
+            .getOrNull() ?: return null
+        return listOf(MimeTypes.VIDEO_H264,MimeTypes.VIDEO_H265).firstOrNull { mime ->
+            encoders.any { codec ->
+                codec.isEncoder && codec.supportedTypes.any { it.equals(mime,true) } && runCatching {
+                    val caps=codec.getCapabilitiesForType(mime)
+                    caps.colorFormats.contains(android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) &&
+                        caps.videoCapabilities?.areSizeAndRateSupported(3840,2160,24.0)==true
+                }.getOrDefault(false)
+            }
+        }
+    }
+
     private fun item(s:Shot,style:ReelStyle):EditedMediaItem {
         val media=if(s.photo) MediaItem.Builder().setUri(s.uri).setMimeType("image/jpeg").setImageDurationMs(s.ms).build()
             else MediaItem.Builder().setUri(s.uri).setClippingConfiguration(
@@ -312,6 +326,7 @@ internal object ReelEngine {
         }.setRemoveAudio(true).setEffects(Effects(emptyList(),fx)).build()
     }
     suspend fun export(c:Context,shots:List<Shot>,pcm:ByteArray?,music:Boolean,style:ReelStyle=ReelStyle(),progress:(Int)->Unit={}):Uri=withContext(Dispatchers.IO) {
+        val codec=if(style.uhd) uhdCodec() ?: error("4K encoder unavailable • select 1080p") else MimeTypes.VIDEO_H264
         require(shots.size in 1..30 && shots.all { it.ms in 1500L..6000L }){"Check scene lengths"}
         val duration=shots.sumOf { it.ms }
         require((pcm?.size ?: 0)<=duration*48){"Voice exceeds the timeline"}
@@ -334,7 +349,7 @@ internal object ReelEngine {
             }.build()
             withContext(Dispatchers.Main) {
                 val done=CompletableDeferred<Unit>()
-                val transformer=Transformer.Builder(c).setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+                val transformer=Transformer.Builder(c).setVideoMimeType(codec).setAudioMimeType(MimeTypes.AUDIO_AAC)
                     .addListener(object:Transformer.Listener {
                         override fun onCompleted(composition:Composition,exportResult:ExportResult){done.complete(Unit)}
                         override fun onError(composition:Composition,exportResult:ExportResult,exportException:ExportException){
@@ -363,7 +378,7 @@ internal object ReelEngine {
                 val w=meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
                 val h=meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
                 val rotated=meta(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)%180!=0
-                if(style.uhd) check(maxOf(w,h)>=3840 && minOf(w,h)>=2160){"4K unsupported • choose 1080p"}
+                if(style.uhd) check(maxOf(w,h)>=3840 && minOf(w,h)>=2160){"4K unavailable • encoder returned "+w+"×"+h+" • select 1080p"}
                 check(if(rotated) w>h else h>w){"Portrait export failed"}
                 check(abs(meta(MediaMetadataRetriever.METADATA_KEY_DURATION)-duration)<650L){"Incomplete MP4 • check clips"}
                 if(pcm!=null || music) check(checkFile.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)=="yes"){"Audio missing from MP4"}
