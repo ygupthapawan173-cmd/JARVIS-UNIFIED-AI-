@@ -2,6 +2,9 @@ package com.jarvis.assistant.network
 
 import android.util.Base64
 import android.util.Log
+import android.os.Trace
+import android.os.SystemClock
+import com.jarvis.assistant.util.CoreDiagnostics
 import com.jarvis.assistant.data.model.*
 import kotlinx.coroutines.*
 import okhttp3.*
@@ -60,6 +63,7 @@ class GeminiLiveWebSocket(
     private var coroutineScope: CoroutineScope? = null
 
     private var sessionRenewalJob: Job? = null
+    private var sessionRenewalDeadline = Long.MAX_VALUE
     private var reconnectJob: Job? = null
     private val recovery=LiveRecovery()
     fun retryTransport() = !isManuallyStopped.get() && recovery.expedite()
@@ -92,6 +96,7 @@ class GeminiLiveWebSocket(
                 .build()
 
             val epoch = connectionEpoch.incrementAndGet()
+            val setupStarted = CoreDiagnostics.start()
             turnBoundary.reset()
             toolCalls.reset()
             webSocket = client.newWebSocket(request, object : WebSocketListener() {
@@ -108,12 +113,12 @@ class GeminiLiveWebSocket(
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     if (!current()) return
-                    handleIncomingMessage(text)
+                    handleIncomingMessage(text, epoch, setupStarted)
                 }
 
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                     if (!current()) return
-                    handleIncomingMessage(bytes.utf8())
+                    handleIncomingMessage(bytes.utf8(), epoch, setupStarted)
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -146,6 +151,12 @@ class GeminiLiveWebSocket(
                         Log.w(TAG, "Gemini rate-limited or connection collision (code=$code, reason=$reason). Retrying in cooldown...")
                         listener.onConnectionStateChanged("COOLDOWN • RETRYING")
                         scheduleReconnect(60_000L)
+                        return
+                    }
+
+                    if (LiveMaintenance.isInactivityClose(code, reason)) {
+                        listener.onConnectionStateChanged("RECONNECTING...")
+                        scheduleReconnect()
                         return
                     }
 
@@ -722,9 +733,16 @@ class GeminiLiveWebSocket(
         ws.send(json)
     }
 
-    private fun handleIncomingMessage(jsonText: String) {
+    private fun handleIncomingMessage(jsonText: String, epoch: Long, setupStarted: Long) {
+        if (connectionEpoch.get() != epoch || isManuallyStopped.get()) return
+        val started = CoreDiagnostics.start()
+        Trace.beginSection("JarvisLiveMessage")
         try {
             val json = JSONObject(jsonText)
+            json.optJSONObject("goAway")?.let { goAway ->
+                val delayMs = LiveMaintenance.goAwayDelayMillis(goAway.optString("timeLeft"), GeminiConstants.SESSION_RENEWAL_MS)
+                if (delayMs >= 0L) startSessionRenewal(epoch, delayMs)
+            }
 
             // Check if server returned an error payload
             if (json.has("error")) {
@@ -756,7 +774,8 @@ class GeminiLiveWebSocket(
                 if (!isSetupComplete.getAndSet(true)) {
                     recovery.reset()
                     listener.onConnectionStateChanged("LIVE")
-                    startSessionRenewal()
+                    CoreDiagnostics.finish(CoreDiagnostics.Metric.LIVE_SETUP, setupStarted)
+                    startSessionRenewal(epoch)
                 }
                 return
             }
@@ -766,7 +785,8 @@ class GeminiLiveWebSocket(
                 isSetupComplete.set(true)
                 recovery.reset()
                 listener.onConnectionStateChanged("LIVE")
-                startSessionRenewal()
+                CoreDiagnostics.finish(CoreDiagnostics.Metric.LIVE_SETUP, setupStarted)
+                startSessionRenewal(epoch)
             }
 
             // 1. Top-level toolCall
@@ -900,6 +920,9 @@ class GeminiLiveWebSocket(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error parsing incoming server JSON: ${e.message}", e)
+        } finally {
+            Trace.endSection()
+            CoreDiagnostics.finish(CoreDiagnostics.Metric.LIVE_MESSAGE, started)
         }
     }
 
@@ -994,13 +1017,20 @@ class GeminiLiveWebSocket(
         }
     }
 
-    private fun startSessionRenewal() {
+    @Synchronized private fun startSessionRenewal(epoch: Long, waitMs: Long = GeminiConstants.SESSION_RENEWAL_MS) {
+        if (connectionEpoch.get() != epoch || isManuallyStopped.get()) return
+        val deadline = SystemClock.elapsedRealtime() + waitMs
+        // A provider GoAway may shorten the existing deadline, never extend it.
+        if (sessionRenewalJob?.isActive == true && sessionRenewalDeadline <= deadline) return
         sessionRenewalJob?.cancel()
+        sessionRenewalDeadline = deadline
         sessionRenewalJob = coroutineScope?.launch(Dispatchers.IO) {
-            delay(GeminiConstants.SESSION_RENEWAL_MS)
-            if (isActive && !isManuallyStopped.get()) {
-                Log.d(TAG, "9-minute session threshold reached. Seamlessly renewing session...")
-                webSocket?.close(1000, "Session renewal")
+            delay(waitMs)
+            synchronized(this@GeminiLiveWebSocket) {
+                if (isActive && !isManuallyStopped.get() && connectionEpoch.get() == epoch) {
+                    Log.d(TAG, "Live session renewal deadline reached")
+                    webSocket?.close(1000, "Session renewal")
+                }
             }
         }
     }
@@ -1058,9 +1088,10 @@ class GeminiLiveWebSocket(
         return allowed.firstOrNull { available == null || it in available }
     }
 
-    private fun stopTimers() {
+    @Synchronized private fun stopTimers() {
         sessionRenewalJob?.cancel()
         sessionRenewalJob = null
+        sessionRenewalDeadline = Long.MAX_VALUE
     }
 
     @Synchronized fun disconnect() {

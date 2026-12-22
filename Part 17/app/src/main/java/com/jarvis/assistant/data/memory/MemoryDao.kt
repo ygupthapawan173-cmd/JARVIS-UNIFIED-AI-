@@ -21,10 +21,10 @@ interface MemoryDao {
     @Query("SELECT * FROM memories WHERE category = :category ORDER BY timestamp DESC")
     fun getMemoriesByCategoryFlow(category: String): Flow<List<MemoryEntity>>
 
-    @Query("SELECT * FROM memories WHERE rawText LIKE '%' || :query || '%' OR `key` LIKE '%' || :query || '%' OR `value` LIKE '%' || :query || '%' ORDER BY timestamp DESC")
+    @Query("SELECT * FROM memories WHERE instr(lower(rawText), lower(:query)) > 0 OR instr(lower(`key`), lower(:query)) > 0 OR instr(lower(`value`), lower(:query)) > 0 ORDER BY timestamp DESC")
     fun searchMemoriesFlow(query: String): Flow<List<MemoryEntity>>
 
-    @Query("SELECT * FROM memories WHERE rawText LIKE '%' || :query || '%' OR `key` LIKE '%' || :query || '%' OR `value` LIKE '%' || :query || '%' ORDER BY timestamp DESC")
+    @Query("SELECT * FROM memories WHERE instr(lower(rawText), lower(:query)) > 0 OR instr(lower(`key`), lower(:query)) > 0 OR instr(lower(`value`), lower(:query)) > 0 ORDER BY timestamp DESC")
     suspend fun searchMemories(query: String): List<MemoryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

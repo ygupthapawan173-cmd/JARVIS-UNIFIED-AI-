@@ -1,6 +1,7 @@
 package com.jarvis.assistant.automation.command
 
 import android.util.Log
+import com.jarvis.assistant.util.CoreDiagnostics
 import com.jarvis.assistant.automation.phone.PhoneControlManager
 import com.jarvis.assistant.automation.whatsapp.WhatsAppAssistant
 import com.jarvis.assistant.automation.youtube.YouTubeAutomationManager
@@ -19,7 +20,9 @@ class CommandExecutor(
     }
 
     suspend fun execute(command: JarvisCommand): String = withContext(Dispatchers.Main) {
-        Log.i(TAG, "Executing command: $command")
+        val started = CoreDiagnostics.start()
+        Log.i(TAG, "Executing command type: ${command.javaClass.simpleName}")
+        try {
         when (command) {
             // YouTube
             is JarvisCommand.PlayYouTube -> {
@@ -86,6 +89,9 @@ class CommandExecutor(
             is JarvisCommand.RecallFavoriteSong -> memoryManager.getFavoriteSongResponse()
             is JarvisCommand.RecallRoutine -> memoryManager.getRoutineResponse()
             is JarvisCommand.GoToBackground -> "Going to background."
+        }
+        } finally {
+            CoreDiagnostics.finish(CoreDiagnostics.Metric.COMMAND_EXECUTION, started)
         }
     }
 }

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.jarvis.assistant.JarvisApp
+import com.jarvis.assistant.util.CoreDiagnostics
 import com.jarvis.assistant.background.JarvisConversationService
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -57,6 +58,8 @@ object WakeDiagnostics {
         sb.append("Owner voice lock: ").append(if (ownerLock) "ON" else "off").append('\n')
         sb.append("Phrases heard: ").append(finalsProcessed)
             .append("   Wakes: ").append(wakesAccepted).append("\n\n")
+
+        sb.append("Core latency (process-local):\n").append(CoreDiagnostics.report()).append("\n\n")
 
         val recent = recent()
         if (recent.isEmpty()) {

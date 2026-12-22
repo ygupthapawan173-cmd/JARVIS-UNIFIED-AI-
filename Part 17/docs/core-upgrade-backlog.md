@@ -1,0 +1,52 @@
+# JARVIS Core Upgrade Backlog
+
+Research checkpoint: 22 December 2026 (IST)
+Target: ygupthapawan173-cmd/JARVIS-UNIFIED-AI-, main / Part 17 (verify active source path before changes).
+Status: incremental production implementation; see audit below. Hardware, cloud quota, and provider-pilot results remain pending.
+
+## A. Five approved items — pending source audit and integration
+
+- [ ] A1. Android AppFunctions 1.0.0: inspect caller permissions, supported functions and provider preview. Pilot with an authorized, harmless function; retain existing command fallback. https://developer.android.com/jetpack/androidx/releases/appfunctions
+- [ ] A2. Gemini session resumption: latest handle, GoAway, reconnect, context compression where supported. Preserve atomic session/queue guard and prevent stale audio. https://ai.google.dev/gemini-api/docs/live-session
+- [ ] A3. Jetpack Tracing 2.0.5 stable: measure voice first-frame, interruption, reconnect, device action and startup latency; no sensitive transcript logging. https://developer.android.com/jetpack/androidx/releases/tracing
+- [ ] A4. AppSearch 1.1.0 stable: private, bounded indexing of existing authorized memory/preferences, opt-out and deletion propagation; no heavy local model. https://developer.android.com/jetpack/androidx/releases/appsearch
+- [ ] A5. Gotcha device tool architecture: review source and license; independently implement only missing permitted command improvements in existing router. Keep Gemini-only provider and existing permission boundaries. https://github.com/samosa-ai-com/Gotcha
+
+## B. Advanced candidates — research/pilot before production
+
+- [ ] B1. Gemini Live 1 (2026-12-16): compare Telugu voice accuracy, interruption, latency, tools and free-tier quota in isolated test. Preserve locked production model unless explicitly authorized to change. https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-live-duplex-1/
+- [ ] B2. Gemini Live Duplex 1 (2026-12-16): pilot full-duplex, prevent echo and repeated turns; primarily English optimized; not intended for always-on apps. Free tier exists but account-specific quota must be verified. https://aistudio.google.com/docs/pricing#gemini-live-duplex-1
+- [ ] B3. Gemini Transcribe Live 1 (2026-12-10): optional online STT test with up to 1000 custom vocabulary terms, Telugu-English mixed commands/brand names; compare against incumbent STT, no permanent extra streaming without quota/privacy verification. https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-transcribe-1/
+- [ ] B4. Live Interactions API + WebRTC: evaluate network switching and jitter against existing WebSocket; do not replace stable transport unless measured benefit. https://aistudio.google.com/docs/live-api/live-interactions
+- [ ] B5. Oboe/AAudio: benchmark AudioRecord/AudioTrack latency and glitches against optional native audio transport. Integrate only if no echo/lock-screen/battery regression. https://github.com/google/oboe
+- [ ] B6. Cronet / HTTP3: pilot for ordinary HTTPS search/text requests ONLY if supported; preserve WebSocket and current fallback path; never claim it eliminates provider 429. https://developer.android.com/develop/connectivity/cronet
+- [ ] B7. AndroidX Core 1.20.0 (2026-12-16): verify Kotlin, AGP, SDK compatibility and scope relevant listener lifecycle cleanup; do not upgrade dependencies blindly. https://developer.android.com/jetpack/androidx/releases/core
+
+## Execution order
+1. Audit actual current main and baseline tests; identify already-implemented items and duplicated functionality.
+2. Implement A3 diagnostics first; baseline voice, commands, CPU/RAM/battery/startup.
+3. A2, A5 narrow reliability fixes, then A4 bounded memory search and A1 isolated pilot.
+4. Evaluate B items individually, only after compatibility and quota checks. Existing production model lock remains unless user authorizes changes. No paid services or additional secrets; free-tier cloud use subject to quota.
+5. Verify unit/regression tests, APK build, signer/update compatibility and Android 16 physical-device behavior before declaring completion. Main-only push and versionCode bump if release is authorized.
+
+## Acceptance and non-goals
+- Orb/home/settings layout stays unchanged; no new dashboard, coding agent, video studio or meeting room.
+- Maintain Telugu/English commands, Gemini-only voice core, permitted lock-screen behavior, current security/permission boundaries, and signed in-app updates.
+- No claims of 100% reliability or successful device tests without evidence. No new offline STT/TTS/wake-word subsystem; AppSearch is local storage/indexing, not an offline chat model.
+- Track free-tier quotas and fail gracefully; no usage-limit bypass. A1 platform integration remains conditional on OS caller permission, supported app functions and availability of preview where applicable.
+
+## Source audit and 9.0.22 staged changes
+Audit baseline: 1ff374b10cfc5e5607faa536ee32034d679358bb (9.0.21, build 319). Baseline GitHub build 207 succeeded. Active project uses compileSdk/targetSdk 34, AndroidX core-ktx 1.13.1, OkHttp 4.12.0, Room 2.6.1. Recovery APK reserves version code 320, therefore next application build code is 321.
+
+- A1: no AppFunctions dependency currently. Production SDK/toolchain and caller permission compatibility require a pilot; not enabled.
+- A2: existing reconnect/backoff is retained. Added handling for provider GoAway deadline and explicit inactivity close; stale renewal jobs must match the original connection epoch. Full resumption handles/context restoration are not enabled because the existing LIVE callback resets autonomous task state; replayed tool calls and account/model eligibility require a separate test.
+- A3: added actual platform Trace and bounded process-local timing metrics for setup, incoming message handling and command execution. Existing wake diagnostic report shows aggregate timings. No new Jetpack dependency until compatibility is verified.
+- A4: existing Room private search retained; SQL wildcard characters are now treated literally. Actual AppSearch indexing/deletion synchronization remains a pilot, not claimed as integrated.
+- A5: existing explicit command routing and accessibility permission boundaries preserved. Instrumented existing command executor. No third-party source copied.
+- B1/B2/B3/B4: no production Gemini model/transport replacement. Account-specific free tier, Telugu recognition, replay/echo, WebRTC permission/runtime and model locks need validation.
+- B5/B6: Oboe/AAudio and HTTP/3 remain comparative device/network tests; current AudioRecord/AudioTrack and OkHttp stay in use.
+- B7: do not upgrade AndroidX Core blindly against compileSdk 34. Resolve compatible build tooling first.
+
+No new Coding, Video, Meeting, or dashboard features. No paid calls, API keys, new permissions, signing or CI policy changes. Device hardware test and final CI result are required before any claims of full integration.
+
+Local verification: Java helpers compiled with Java 17 source/target on the installed JDK; standalone concurrency smoke verified 8,000 aggregate records and maintenance policy cases. Six actual SQLite literal-search cases passed (including %, _, Telugu, case-insensitive ASCII and blank input). Full Android Kotlin/Gradle build awaits GitHub Actions; no physical-device or real provider test claimed.
