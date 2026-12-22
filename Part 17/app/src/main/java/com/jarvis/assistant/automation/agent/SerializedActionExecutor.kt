@@ -7,8 +7,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Ensures strict sequential execution of all UI mutation actions.
@@ -18,27 +16,23 @@ import java.util.concurrent.atomic.AtomicLong
 object SerializedActionExecutor {
     private const val TAG = "SerializedActionExec"
     private val mutex = Mutex()
-    private val isCancelled = AtomicBoolean(false)
-    private val taskGeneration = AtomicLong(0L)
+    private val epochGate = ActionEpochGate()
 
     val isBusy: Boolean
         get() = mutex.isLocked
 
     fun cancelAllPendingActions() {
         Log.w(TAG, "Cancelling all active/pending UI actions")
-        isCancelled.set(true)
-        taskGeneration.incrementAndGet()
+        epochGate.cancel()
     }
 
     fun resetCancellation() {
-        taskGeneration.incrementAndGet()
-        isCancelled.set(false)
+        epochGate.start()
     }
 
     /** Starts a fresh task epoch; actions queued by an older task remain invalid. */
     fun startNewTask(): Long {
-        isCancelled.set(false)
-        return taskGeneration.incrementAndGet()
+        return epochGate.start()
     }
 
     /**
@@ -53,9 +47,9 @@ object SerializedActionExecutor {
     ): T? {
         // Capture before waiting for the mutex so cancellation followed by a new task
         // cannot accidentally revive an older queued mutation.
-        val submittedGeneration = expectedGeneration ?: taskGeneration.get()
+        val submittedGeneration = expectedGeneration ?: epochGate.currentGeneration()
         return withContext(Dispatchers.IO) {
-        if (isCancelled.get() || submittedGeneration != taskGeneration.get()) {
+        if (!epochGate.permits(submittedGeneration)) {
             Log.w(TAG, "Action '$actionName' rejected: Task is cancelled")
             return@withContext null
         }
@@ -64,7 +58,7 @@ object SerializedActionExecutor {
         Log.d(TAG, "Requesting lock for UI action: '$actionName'")
 
         mutex.withLock {
-            if (isCancelled.get() || submittedGeneration != taskGeneration.get()) {
+            if (!epochGate.permits(submittedGeneration)) {
                 Log.w(TAG, "Action '$actionName' aborted after lock acquisition: Task is cancelled")
                 return@withLock null
             }

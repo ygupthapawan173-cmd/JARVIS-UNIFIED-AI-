@@ -527,10 +527,11 @@ class GeminiLiveWebSocket(
                                     put("action", JSONObject().apply {
                                         put("type", "STRING")
                                         put("description", "Action to perform: 'increase', 'decrease', or 'set'.")
+                                        put("enum", JSONArray().put("increase").put("decrease").put("set"))
                                     })
                                     put("percentage", JSONObject().apply {
                                         put("type", "INTEGER")
-                                        put("description", "Target percentage level from 0 to 100 if specified.")
+                                        put("description", "Required for action set: exact integer from 0 to 100. Omit for increase or decrease.")
                                     })
                                 })
                                 put("required", JSONArray().put("action"))
@@ -547,10 +548,11 @@ class GeminiLiveWebSocket(
                                     put("action", JSONObject().apply {
                                         put("type", "STRING")
                                         put("description", "Action to perform: 'increase', 'decrease', or 'set'.")
+                                        put("enum", JSONArray().put("increase").put("decrease").put("set"))
                                     })
                                     put("percentage", JSONObject().apply {
                                         put("type", "INTEGER")
-                                        put("description", "Target percentage level from 0 to 100 if specified.")
+                                        put("description", "Required for action set: exact integer from 0 to 100. Omit for increase or decrease.")
                                     })
                                 })
                                 put("required", JSONArray().put("action"))

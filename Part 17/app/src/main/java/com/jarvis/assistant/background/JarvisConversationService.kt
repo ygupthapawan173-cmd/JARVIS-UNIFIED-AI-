@@ -42,6 +42,7 @@ import com.jarvis.assistant.data.model.ConversationState
 import com.jarvis.assistant.network.GeminiLiveWebSocket
 import com.jarvis.assistant.network.LiveStreamGuard
 import com.jarvis.assistant.automation.command.CommandParser
+import com.jarvis.assistant.automation.command.DeviceControlRouter
 import com.jarvis.assistant.automation.command.JarvisCommand
 import com.jarvis.assistant.pro.JvaPlugins
 import kotlinx.coroutines.flow.collectLatest
@@ -2339,30 +2340,17 @@ class JarvisConversationService : Service() {
                         result.put("message", msg)
                     }
 
-                    "set_volume" -> {
-                        val action = args.optString("action", "").trim()
-                        val pct = if (args.has("percentage")) args.optInt("percentage", 50) else null
-                        val msg = when {
-                            action == "set" && pct != null -> app.phoneControlManager.setVolumePercent(pct)
-                            action == "increase" -> app.phoneControlManager.adjustVolume(true)
-                            action == "decrease" -> app.phoneControlManager.adjustVolume(false)
-                            else -> "Volume unchanged."
+                    "set_volume", "set_brightness", "set_flashlight" -> {
+                        val command = DeviceControlRouter.decode(name, args)
+                        if (command == null) {
+                            result.put("success", false)
+                            result.put("message", "Invalid device control arguments. No action was taken.")
+                            result.put("system_directive", "Ask the user if the requested setting is unclear. Do not guess a value.")
+                        } else {
+                            val msg = app.commandExecutor.execute(command)
+                            result.put("success", CommandParser.controlSucceeded(msg))
+                            result.put("message", msg)
                         }
-                        result.put("success", CommandParser.controlSucceeded(msg))
-                        result.put("message", msg)
-                    }
-
-                    "set_brightness" -> {
-                        val action = args.optString("action", "").trim()
-                        val pct = if (args.has("percentage")) args.optInt("percentage", 50) else null
-                        val msg = when {
-                            action == "set" && pct != null -> app.phoneControlManager.setBrightnessPercent(pct)
-                            action == "increase" -> app.phoneControlManager.adjustBrightness(true)
-                            action == "decrease" -> app.phoneControlManager.adjustBrightness(false)
-                            else -> "Brightness unchanged."
-                        }
-                        result.put("success", CommandParser.controlSucceeded(msg))
-                        result.put("message", msg)
                     }
 
                     "builtin_chrome_search" -> {
@@ -2389,12 +2377,6 @@ class JarvisConversationService : Service() {
                         }
                     }
 
-                    "set_flashlight" -> {
-                        val enabled = args.optBoolean("enabled", true)
-                        val msg = app.phoneControlManager.setFlashlight(enabled)
-                        result.put("success", CommandParser.controlSucceeded(msg))
-                        result.put("message", msg)
-                    }
 
                     "click_ui_element" -> {
                         val targetName = args.optString("target_name", "")
