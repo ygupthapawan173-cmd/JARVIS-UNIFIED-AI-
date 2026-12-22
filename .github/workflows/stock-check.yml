@@ -18,10 +18,13 @@ jobs:
           def get(url, extra=None):
               return urllib.request.urlopen(urllib.request.Request(url,headers={**headers,**(extra or {})}),timeout=25)
           valid = 0
-          for term in ('mountain temple India','temple India','Indian temple','sunrise'):
+          for term in ('temple India','direct temple lookup'):
               query=dict(action='query',format='json',formatversion=2,generator='search',gsrnamespace=6,gsrlimit=40,
                          gsrsearch=term+' filetype:video haslicense:unrestricted',prop='imageinfo',
                          iiprop='url|size|mime|extmetadata',iiextmetadatafilter='LicenseShortName|LicenseUrl|AttributionRequired')
+              if term=='direct temple lookup':
+                  for field in ('generator','gsrnamespace','gsrlimit','gsrsearch'): del query[field]
+                  query['titles']='File:Tukai Mata Mandir rajgurunagar maharashtra india rupaksane.webm'
               for wait in (2,4,8):
                   time.sleep(wait)
                   with get('https://commons.wikimedia.org/w/api.php?'+urllib.parse.urlencode(query)) as res:
@@ -41,8 +44,15 @@ jobs:
                   if info.get('height',0)<480 or not 10000<=info.get('size',0)<=90000000: continue
                   print('Candidate',repr(page['title']),license,info['size'])
                   try:
-                      with get(url,{'Range':'bytes=0-1023'}) as sample:
-                          head=sample.read(32)
+                      if term=='direct temple lookup':
+                          with get(url) as sample:
+                              video=sample.read(info['size']+1)
+                          assert len(video)==info['size']
+                          head=video[:32]
+                          open('/tmp/stock.webm','wb').write(video)
+                      else:
+                          with get(url,{'Range':'bytes=0-1023'}) as sample:
+                              head=sample.read(32)
                       if head.startswith(bytes.fromhex('1a45dfa3')) or head[4:8]==b'ftyp':
                           print('Video header verified:',term)
                           valid+=1
@@ -52,3 +62,8 @@ jobs:
                       break
           assert valid, 'No playable container headers returned'
           PY
+          test -s /tmp/stock.webm
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
+          ffprobe -v error -show_entries stream=width,height,codec_name:format=duration /tmp/stock.webm
+          ffmpeg -v error -i /tmp/stock.webm -t 30 -an -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920" -c:v libx264 -preset veryfast -threads 2 -y /tmp/stock.mp4
+          ffprobe -v error -show_entries stream=width,height,codec_name:format=duration /tmp/stock.mp4
