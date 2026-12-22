@@ -38,6 +38,7 @@ import org.vosk.android.RecognitionListener as VoskRecognitionListener
 import org.vosk.android.SpeechService
 import com.jarvis.assistant.audio.AudioPlayer
 import com.jarvis.assistant.audio.AudioRecorder
+import com.jarvis.assistant.audio.FreshPcmBuffer
 import com.jarvis.assistant.data.model.ConversationState
 import com.jarvis.assistant.network.GeminiLiveWebSocket
 import com.jarvis.assistant.network.LiveStreamGuard
@@ -151,7 +152,11 @@ class JarvisConversationService : Service() {
         val wakeEvents: SharedFlow<Unit> = _wakeEvents.asSharedFlow()
 
         fun setMicMuted(muted: Boolean) {
-            activeInstance?.audioRecorder?.setMuted(muted)
+            activeInstance?.let { service ->
+                service.audioRecorder?.setMuted(muted)
+                if (muted) service.startupAudioBuffer?.close()
+                service.liveWebSocket?.setMicrophoneMuted(muted)
+            }
         }
 
         fun interruptPlayback() {
@@ -298,7 +303,8 @@ class JarvisConversationService : Service() {
     @Volatile
     private var lastOwnerVerifiedTimestamp = 0L
     private val preSpeechRingBuffer = java.util.ArrayDeque<ByteArray>(12)
-    private val preConnectAudioQueue = java.util.concurrent.ConcurrentLinkedQueue<ByteArray>()
+    private val audioConversationGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile private var startupAudioBuffer: FreshPcmBuffer? = null
     @Volatile
     private var lastCompletedTaskSummary: String? = null
     @Volatile private var lastVerifiedCompletionAt = 0L
@@ -786,7 +792,8 @@ class JarvisConversationService : Service() {
         totalVoicedFramesInCurrentUtterance = 0
         synchronized(preSpeechRingBuffer) { preSpeechRingBuffer.clear() }
         synchronized(currentUtteranceAudioStream) { currentUtteranceAudioStream.reset() }
-        preConnectAudioQueue.clear()
+        startupAudioBuffer?.close()
+        liveWebSocket?.discardPendingAudio()
         setConversationState(ConversationState.LISTENING)
     }
 
@@ -846,6 +853,13 @@ class JarvisConversationService : Service() {
 
         _liveError.value = null
 
+        val conversationGeneration = audioConversationGeneration.incrementAndGet()
+        fun isCurrentAudioSession() = _isSessionOn.value &&
+            audioConversationGeneration.get() == conversationGeneration
+        val startupToken = Any()
+        val startupBuffer = FreshPcmBuffer().apply { open(startupToken) }
+        startupAudioBuffer?.close()
+        startupAudioBuffer = startupBuffer
         speakerBargeInGate.reset()
         headsetOnset.clear()
         suppressAudioUntilTurnComplete = false
@@ -874,16 +888,18 @@ class JarvisConversationService : Service() {
 
         audioPlayer = AudioPlayer(
             onPlaybackStateChanged = { isPlaying ->
-                if (isPlaying) {
-                    setConversationState(ConversationState.SPEAKING)
-                } else {
-                    lastPlaybackEndTime = android.os.SystemClock.elapsedRealtime()
-                    finishAfterPlayback()
+                if (isCurrentAudioSession()) {
+                    if (isPlaying) {
+                        setConversationState(ConversationState.SPEAKING)
+                    } else {
+                        lastPlaybackEndTime = android.os.SystemClock.elapsedRealtime()
+                        finishAfterPlayback()
+                    }
                 }
             },
             onPlaybackAmplitude = { amp ->
-                playbackReferenceLevel = amp
-                if (_conversationState.value == ConversationState.SPEAKING) {
+                if (isCurrentAudioSession()) playbackReferenceLevel = amp
+                if (isCurrentAudioSession() && _conversationState.value == ConversationState.SPEAKING) {
                     _audioLevel.value = amp
                     _audioFrequency.value = com.jarvis.assistant.audio.AudioFrequencyData(
                         amplitude = amp,
@@ -901,7 +917,7 @@ class JarvisConversationService : Service() {
             val systemPrompt = generateCurrentSystemPrompt()
 
             withContext(Dispatchers.Main) {
-                if (!_isSessionOn.value) return@withContext
+                if (!isCurrentAudioSession()) return@withContext
                 liveWebSocket = GeminiLiveWebSocket(
                     apiKey = apiKey,
                     model = preferences.aiModel,
@@ -909,12 +925,13 @@ class JarvisConversationService : Service() {
                     systemPrompt = systemPrompt,
                     listener = object : GeminiLiveWebSocket.Listener {
                         override fun onConnectionStateChanged(status: String) {
+                            if (!isCurrentAudioSession()) return
                             _connectionStatus.value = status
                             updateNotification()
                             if (status == "CONNECTING...") pendingToolCalls.clear()
                             if (status == "LIVE") {
                                 _liveError.value = null
-                                // Only the microphone reader drains the handshake queue, in capture order.
+                                // The capture thread drains only fresh PCM for this socket attempt.
                                 // Reset autonomous task state on fresh connection
                                 isAutonomousTaskRunning = false
                                 isAutonomousContinuationTurn = false
@@ -939,7 +956,32 @@ class JarvisConversationService : Service() {
 
                         private var audioChunksReceivedInTurn = 0
 
+                        override fun onTransportRetired() {
+                            if (!isCurrentAudioSession()) return
+                            // Discard only the retired response. Do not finalize a partial transcript
+                            // or allow queued hardware/software PCM to play into the next attempt.
+                            pendingFinalization.set(false)
+                            modelOutputInProgress = false
+                            speakerBargeInPending = false
+                            speakerBargeInCapture = false
+                            loopSuppressed = false
+                            suppressAudioUntilTurnComplete = false
+                            thinkingTimeoutJob?.cancel()
+                            thinkingTimeoutJob = null
+                            audioChunksReceivedInTurn = 0
+                            synchronized(autonomousAudioLock) {
+                                autonomousAudioBuffer.clear()
+                                autonomousAudioBufferBytes = 0
+                            }
+                            audioPlayer?.flush()
+                            if (_conversationState.value == ConversationState.SPEAKING ||
+                                _conversationState.value == ConversationState.THINKING) {
+                                setConversationState(ConversationState.IDLE)
+                            }
+                        }
+
                         override fun onAudioDataReceived(pcmData: ByteArray) {
+                            if (!isCurrentAudioSession()) return
                             if (waitingForInterruptedTurn() || loopSuppressed) return
                             speakerBargeInCapture = false
                             if (!modelOutputInProgress) audioPlayer?.notifyTurnStarted()
@@ -978,6 +1020,7 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onAssistantTextReceived(textChunk: String) {
+                            if (!isCurrentAudioSession()) return
                             if (textChunk.isBlank() || waitingForInterruptedTurn() || loopSuppressed) return
                             speakerBargeInCapture = false
                             if (!modelOutputInProgress) audioPlayer?.notifyTurnStarted()
@@ -1001,6 +1044,7 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onUserTextReceived(textChunk: String) {
+                            if (!isCurrentAudioSession()) return
                             lastUserSpeechDetectedTime = System.currentTimeMillis()
                             val trimmed = textChunk.trim()
                             if (trimmed.isNotEmpty()) {
@@ -1070,6 +1114,7 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onInterrupted() {
+                            if (!isCurrentAudioSession()) return
                             modelOutputInProgress = false
                             pendingFinalization.set(false)
                             loopSuppressed = false
@@ -1123,6 +1168,7 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onTurnCompleted() {
+                            if (!isCurrentAudioSession()) return
                             loopSuppressed = false
                             modelOutputInProgress = false
                             if (speakerBargeInPending) {
@@ -1376,6 +1422,7 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onError(message: String, isFatal: Boolean, errorCode: String?) {
+                            if (!isCurrentAudioSession()) return
                             Evolution.record(applicationContext, Area.VOICE, Outcome.CONNECTION)
                             Log.e("JarvisService", "GeminiLive onError: fatal=$isFatal, code=$errorCode, msg=$message")
                             updateNotification()
@@ -1430,6 +1477,7 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onToolCall(callId: String, name: String, args: JSONObject) {
+                            if (!isCurrentAudioSession()) return
                             if (waitingForInterruptedTurn()) return
                             hasExecutedCommandInCurrentTurn = true
                             val isLeaseActive = (System.currentTimeMillis() - lastOwnerVerifiedTimestamp) < 120_000L
@@ -1445,6 +1493,7 @@ class JarvisConversationService : Service() {
                         }
                     }
                 ).apply {
+                    setMicrophoneMuted(audioRecorder?.isMuted?.get() ?: preferences.isMicMuted)
                     connect(serviceScope)
                 }
             }
@@ -1472,9 +1521,25 @@ class JarvisConversationService : Service() {
             }
         }
 
+        var observedSocket: GeminiLiveWebSocket? = null
+        var observedRoute: GeminiLiveWebSocket.AudioRoute? = null
         val capture = AudioRecorder { chunk, amplitude, frequencyData ->
-            if (_isSessionOn.value) {
+            val capturedAt = SystemClock.elapsedRealtime()
+            if (isCurrentAudioSession()) {
                 val now = System.currentTimeMillis()
+                val socket = liveWebSocket
+                val route = socket?.captureAudioRoute()
+                if (!isCurrentAudioSession()) return@AudioRecorder
+                if (socket !== observedSocket || route !== observedRoute) {
+                    headsetOnset.clear()
+                    speakerBargeInGate.reset()
+                    observedSocket = socket
+                    observedRoute = route
+                }
+                if (chunk.isEmpty()) {
+                    startupBuffer.close()
+                    socket?.discardPendingAudio()
+                }
 
                 // Acoustic Echo Decay Protection (AEDP):
                 // For 250ms after the hardware buffer drains, discard mic chunks so room reverberation
@@ -1494,8 +1559,10 @@ class JarvisConversationService : Service() {
                     val hasHeadset = headsetAudioRouter?.isHeadsetConnected() == true
                     // Preserve the headset path; loudspeaker requires active AEC and a sustained
                     // near-end speech candidate rather than blindly forwarding playback echo.
-                    val ws = liveWebSocket
-                    val ready = ws?.isSessionReady() == true && tts?.isSpeaking != true
+                    val ws = socket
+                    startupBuffer.close()
+                    ws?.discardPendingAudio()
+                    val ready = route != null && ws?.isSessionReady() == true && tts?.isSpeaking != true
                     val onset = if (hasHeadset) {
                         speakerBargeInGate.reset()
                         if (!ready || amplitude <= 0.25f || chunk.isEmpty()) headsetOnset.clear()
@@ -1506,7 +1573,8 @@ class JarvisConversationService : Service() {
                         speakerBargeInGate.offer(chunk, frequencyData, ambientNoiseFloor, playbackReferenceLevel,
                             ready && audioRecorder?.hasActiveEchoCancellation() == true)
                     }
-                    if (onset != null && ws != null && ws.isSessionReady()) {
+                    if (onset != null && ws != null && route != null && ws.isSessionReady() &&
+                        isCurrentAudioSession()) {
                         beginInterruption()
                         cancelAllActiveTools()
                         autonomousTaskGoal = ""
@@ -1519,7 +1587,9 @@ class JarvisConversationService : Service() {
                         synchronized(currentUtteranceAudioStream) {
                             onset.forEach { currentUtteranceAudioStream.write(it) }
                         }
-                        onset.forEach { ws.sendAudioChunk(it) }
+                        onset.forEachIndexed { i, pcm ->
+                            ws.submitAudio(route, pcm, (capturedAt - (onset.size - 1 - i) * 20L).coerceAtLeast(0L))
+                        }
                     }
                     // Unconfirmed playback-time microphone frames are never uploaded.
                     return@AudioRecorder
@@ -1527,20 +1597,17 @@ class JarvisConversationService : Service() {
                 speakerBargeInGate.reset()
 
                 headsetOnset.clear()
-                // A single sender preserves PCM order. Keep recent speech, not the first second
-                // of setup silence, and never retain samples across mute.
-                val socket = liveWebSocket
-                if (chunk.isEmpty()) {
-                    preConnectAudioQueue.clear()
-                } else if (socket != null && socket.isSessionReady()) {
-                    while (true) {
-                        val queued = preConnectAudioQueue.poll() ?: break
-                        socket.sendAudioChunk(queued)
+                // One sender preserves capture order. Startup frames may enter the first
+                // attempt only; pending transport frames never cross attempts or mute.
+                if (chunk.isNotEmpty() && isCurrentAudioSession()) {
+                    if (socket == null) {
+                        startupBuffer.offer(startupToken, chunk, capturedAt, SystemClock.elapsedRealtime())
+                    } else if (route != null) {
+                        val initial = startupBuffer.drainAndClose(startupToken, SystemClock.elapsedRealtime())
+                        socket.submitAudio(route, chunk, capturedAt, initial)
+                    } else {
+                        startupBuffer.close()
                     }
-                    socket.sendAudioChunk(chunk)
-                } else {
-                    if (preConnectAudioQueue.size >= 150) preConnectAudioQueue.poll()
-                    preConnectAudioQueue.offer(chunk)
                 }
 
                 // Track ambient noise floor adaptively when quiet
@@ -3017,6 +3084,9 @@ class JarvisConversationService : Service() {
     }
 
     private fun stopActiveConversation() {
+        audioConversationGeneration.incrementAndGet()
+        startupAudioBuffer?.close()
+        startupAudioBuffer = null
         inactivityJob?.cancel()
         inactivityJob = null
         liveSetupJob?.cancel()
@@ -3035,7 +3105,6 @@ class JarvisConversationService : Service() {
 
         currentTurnAssistantText.clear()
         currentTurnUserText.clear()
-        preConnectAudioQueue.clear()
         hasSpeechInCurrentUtterance = false
         hasSignalledUtteranceEnd = false
 

@@ -5,6 +5,7 @@ import android.util.Log
 import android.os.Trace
 import android.os.SystemClock
 import com.jarvis.assistant.util.CoreDiagnostics
+import com.jarvis.assistant.audio.FreshPcmBuffer
 import com.jarvis.assistant.data.model.*
 import kotlinx.coroutines.*
 import okhttp3.*
@@ -25,6 +26,7 @@ class GeminiLiveWebSocket(
     interface Listener {
         fun onConnectionStateChanged(status: String)
         fun onAudioDataReceived(pcmData: ByteArray)
+        fun onTransportRetired() {}
         fun onAssistantTextReceived(textChunk: String)
         fun onUserTextReceived(textChunk: String)
         fun onInterrupted()
@@ -57,6 +59,10 @@ class GeminiLiveWebSocket(
     private val rejectedLiveModels = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile private var webSocket: WebSocket? = null
     private val connectionGate = LiveConnectionGate()
+    internal class AudioRoute internal constructor(val epoch: Long)
+    private val pendingPcm = FreshPcmBuffer()
+    private var audioRoute: AudioRoute? = null
+    private var microphoneMuted = false
     private val turnBoundary = LiveTurnBoundary()
     private val toolCalls = LiveToolCalls()
     private val toolLeases = LiveToolLease()
@@ -94,6 +100,7 @@ class GeminiLiveWebSocket(
         }
 
         val epoch = connectionGate.begin()
+        openAudioRoute(epoch)
         listener.onConnectionStateChanged("CONNECTING...")
 
         try {
@@ -128,9 +135,12 @@ class GeminiLiveWebSocket(
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                     synchronized(this@GeminiLiveWebSocket) {
+                        val wasReady = connectionGate.isReady()
                         if (isManuallyStopped.get() || !connectionGate.closing(epoch)) return
+                        closeAudioRoute()
                         toolLeases.close(epoch)
                         stopTimers()
+                        notifyTransportRetired(wasReady)
                         Log.d(TAG, "WebSocket closing: $code")
                         webSocket.close(1000, null)
                     }
@@ -938,10 +948,13 @@ class GeminiLiveWebSocket(
 
     /** Finish only the originating attempt; never let an old callback retire a new socket. */
     private fun finishAttempt(epoch: Long): Boolean {
+        val wasReady = connectionGate.isReady()
         if (!connectionGate.terminate(epoch)) return false
+        closeAudioRoute()
         toolLeases.close(epoch)
         stopTimers()
         webSocket = null
+        notifyTransportRetired(wasReady)
         return true
     }
 
@@ -1017,15 +1030,74 @@ class GeminiLiveWebSocket(
         }
     }
 
-    @Synchronized fun sendAudioChunk(pcm16k: ByteArray) {
-        if (!isSessionReady() || pcm16k.isEmpty()) return
+    private fun notifyTransportRetired(wasReady: Boolean) {
+        if (wasReady) runCatching { listener.onTransportRetired() }
+            .onFailure { Log.w(TAG, "Retired audio cleanup callback failed", it) }
+    }
 
-        try {
-            val base64Audio = Base64.encodeToString(pcm16k, Base64.NO_WRAP)
+    private fun openAudioRoute(epoch: Long) {
+        closeAudioRoute()
+        if (!microphoneMuted) {
+            val route = AudioRoute(epoch)
+            pendingPcm.open(route)
+            audioRoute = route
+        }
+    }
+
+    private fun closeAudioRoute() {
+        audioRoute = null
+        pendingPcm.close()
+    }
+
+    @Synchronized internal fun captureAudioRoute(): AudioRoute? = audioRoute
+
+    @Synchronized internal fun setMicrophoneMuted(muted: Boolean) {
+        if (microphoneMuted == muted) return
+        microphoneMuted = muted
+        val epoch = connectionGate.epoch()
+        if (muted) closeAudioRoute()
+        else if (connectionGate.isPending(epoch) || isSessionReady()) openAudioRoute(epoch)
+    }
+
+    @Synchronized internal fun discardPendingAudio() = pendingPcm.discard()
+
+    /**
+     * One capture-thread sender; never transfer queued PCM to a different attempt or replay
+     * a failed send. The first startup handoff is allowed only for this socket's first epoch.
+     */
+    @Synchronized internal fun submitAudio(
+        route: AudioRoute, pcm: ByteArray, capturedAt: Long,
+        startup: List<FreshPcmBuffer.Frame> = emptyList()
+    ) {
+        if (audioRoute !== route || microphoneMuted || isManuallyStopped.get() ||
+            route.epoch != connectionGate.epoch()) return
+        val now = SystemClock.elapsedRealtime()
+        if (route.epoch == 1L) {
+            startup.forEach { pendingPcm.offer(route, it.pcm, it.capturedAt, now) }
+        }
+        if (connectionGate.isPending(route.epoch)) {
+            pendingPcm.offer(route, pcm, capturedAt, now)
+            return
+        }
+        if (!isSessionReady()) return
+        val socket = webSocket ?: return
+        for (frame in pendingPcm.drain(route, now)) {
+            if (!FreshPcmBuffer.isFresh(frame.capturedAt, SystemClock.elapsedRealtime())) continue
+            if (!queuePcm(socket, frame.pcm)) return
+        }
+        if (pcm.isNotEmpty() && FreshPcmBuffer.isFresh(capturedAt, SystemClock.elapsedRealtime())) {
+            queuePcm(socket, pcm)
+        }
+    }
+
+    private fun queuePcm(socket: WebSocket, pcm: ByteArray): Boolean {
+        return try {
+            val base64Audio = Base64.encodeToString(pcm, Base64.NO_WRAP)
             val json = "{\"realtimeInput\":{\"audio\":{\"mimeType\":\"audio/pcm;rate=16000\",\"data\":\"$base64Audio\"}}}"
-            webSocket?.send(json)
+            socket.send(json)
         } catch (e: Exception) {
-            Log.e(TAG, "Error sending audio chunk: ${e.message}")
+            Log.e(TAG, "Error queueing audio chunk: ${e.javaClass.simpleName}")
+            false
         }
     }
 
@@ -1103,8 +1175,11 @@ class GeminiLiveWebSocket(
                 if (isActive && !isManuallyStopped.get() && connectionGate.acceptsMessages(epoch)) {
                     Log.d(TAG, "Live session renewal deadline reached")
                     val socket = webSocket
+                    val wasReady = connectionGate.isReady()
                     if (connectionGate.closing(epoch)) {
+                        closeAudioRoute()
                         toolLeases.close(epoch)
+                        notifyTransportRetired(wasReady)
                         if (socket?.close(1000, "Session renewal") != true && finishAttempt(epoch)) {
                             socket?.cancel()
                             scheduleReconnect()
@@ -1178,8 +1253,11 @@ class GeminiLiveWebSocket(
     @Synchronized fun disconnect() {
         recovery.reset()
         isManuallyStopped.set(true)
+        val wasReady = connectionGate.isReady()
         toolLeases.close(connectionGate.epoch())
         connectionGate.invalidate()
+        closeAudioRoute()
+        notifyTransportRetired(wasReady)
         turnBoundary.reset()
         stopTimers()
         reconnectJob?.cancel()
