@@ -507,6 +507,13 @@ class VideoStudio:AppCompatActivity() {
                 if(available<seconds*1000L){
                     switchMode(1)
                     state.text="Only ${available/1000f}s of footage • Add clips or Export MP4 for a shorter cut"
+                    val shortSeconds=(available/1000L).toInt()
+                    if(shortSeconds>=2 && !isFinishing && !isDestroyed){
+                        AlertDialog.Builder(this@VideoStudio).setTitle("Shorter reel?")
+                            .setMessage("Found ${shortSeconds}s of footage for your ${seconds}s request.")
+                            .setPositiveButton("Create ${shortSeconds}s"){_,_->make(shortSeconds,true)}
+                            .setNegativeButton("Edit clips",null).show()
+                    }
                     return@runTask
                 }
             }

@@ -132,7 +132,7 @@ class TeamRuntimeTest {
                 assertTrue(label(root,"Beat sync").isShown)
                 label(root,"AI Studio").performClick()
                 assertTrue(label(root,"Camera path").isShown)
-                assertTrue(label(root,"Wan 2.2").isShown)
+                assertTrue(label(root,"Generate shot").isShown)
                 label(root,"Director").performClick()
                 assertTrue(label(root,"Create Telugu reel").isShown)
                 assertTrue(label(root,"AI shot • Wan").isShown)

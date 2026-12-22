@@ -51,28 +51,50 @@ internal object ReelEngine {
         }catch(_:IOException){topic}catch(_:org.json.JSONException){topic}
     }
 
+    private suspend fun commonsPages(url:String,status:(String)->Unit):org.json.JSONArray? {
+        for(attempt in 0..2){
+            currentCoroutineContext().ensureActive()
+            val payload=request(url).use { response ->
+                if(response.code in setOf(502,503,504) && attempt<2) null else {
+                    check(response.isSuccessful) { "Commons HTTP ${response.code}" }
+                    JSONObject(response.body!!.string())
+                }
+            }
+            val code=payload?.optJSONObject("error")?.optString("code")
+            if(payload!=null && code==null) return payload.optJSONObject("query")?.optJSONArray("pages")
+            if(attempt==2 || (code!=null && code!="cirrussearch-too-busy-error")) error("Commons: $code")
+            status("Commons busy • Retrying search")
+            delay(2000L shl attempt)
+        }
+        return null
+    }
+
+    private const val TEMPLE_FILES="File:Tukai Mata Mandir rajgurunagar maharashtra india rupaksane.webm"
+
     suspend fun collect(c:Context,topic:String,count:Int,exclude:Set<String>,targetMs:Long=Long.MAX_VALUE,videoOnly:Boolean=false,status:(String)->Unit):List<Shot> = withContext(Dispatchers.IO) {
         require(count>0){"Eight scene limit"}
         val terms=if(videoOnly) ReelPlan.footageTerms(topic) else listOf(topic)
         require(terms.isNotEmpty()){"Enter a subject"}
         val out=mutableListOf<Shot>()
         var lastError:String?=null
-        for(photo in (if(videoOnly) listOf(false) else listOf(false,true))) for(subject in terms) {
-            ensureActive()
-            val term=searchTerm(subject).take(100)
+        val searches=terms.map { it to false }.toMutableList()
+        if(videoOnly && "temple India" in terms) searches.add("temple India" to true)
+        for(photo in (if(videoOnly) listOf(false) else listOf(false,true))) for((subject,direct) in searches) {
+        ensureActive()
         if(out.size>=count || out.sumOf { it.ms }>=targetMs) break
         if(photo && targetMs==Long.MAX_VALUE && out.isNotEmpty()) break
-        status(if(photo) "Searching public-domain photos • $term" else "Searching open videos • $term")
+        val term=searchTerm(subject).take(100)
+        status(when {direct -> "Checking temple footage • Wikimedia Commons"
+            photo -> "Searching public-domain photos • $term"
+            else -> "Searching open videos • $term"})
         val q=Uri.encode(term+(if(photo) " filetype:bitmap" else " filetype:video")+
                 (if(videoOnly) " haslicense:unrestricted" else ""))
-        val url="https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch="+q+
+        val selector=if(direct) "titles="+Uri.encode(TEMPLE_FILES)
+            else "generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch="+q
+        val url="https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&"+selector+
             "&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiextmetadatafilter=LicenseShortName%7CLicenseUrl%7CAttributionRequired"
-        val pages=try { request(url).use {
-            check(it.isSuccessful) { "Commons HTTP ${it.code}" }
-            val payload=JSONObject(it.body!!.string())
-                payload.optJSONObject("error")?.let { e -> error("Commons: "+e.optString("code")) }
-                payload.optJSONObject("query")?.optJSONArray("pages")
-        } }catch(e:CancellationException){throw e}catch(e:Exception){lastError=e.message;null} ?: continue
+        val pages=try { commonsPages(url,status) }
+            catch(e:CancellationException){throw e}catch(e:Exception){lastError=e.message;null} ?: continue
         val dir=File(c.cacheDir,"reelSources").apply { mkdirs() }
         dir.listFiles()?.filter { System.currentTimeMillis()-it.lastModified()>86400000L }?.forEach { it.delete() }
         for(i in (0 until pages.length()).sortedBy { pages.getJSONObject(it).optInt("index",Int.MAX_VALUE) }) {
@@ -139,7 +161,7 @@ internal object ReelEngine {
                 }
                 val uri=Uri.fromFile(file)
                 out.add(Shot(uri,"",source,length(c,uri,if(videoOnly && targetMs!=Long.MAX_VALUE) minOf(30000L,targetMs) else 6000L)))
-            } catch(e:CancellationException){throw e} catch(_:Exception){continue}
+            } catch(e:CancellationException){throw e} catch(e:Exception){lastError="Clip download or decode failed • "+(e.message ?: e.javaClass.simpleName);continue}
         }
         }
         check(out.isNotEmpty()) { lastError ?: "No eligible clips for ${terms.last()} • Try another subject or Scenes → + Device" }
