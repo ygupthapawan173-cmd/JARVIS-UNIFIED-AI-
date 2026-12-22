@@ -36,6 +36,7 @@ class GeminiLiveWebSocket(
 
     companion object {
         private const val TAG = "GeminiLiveWebSocket"
+        private const val SETUP_TIMEOUT_MS = 15_000L
         // Shared OkHttpClient across all sessions — reuses connection pool, DNS cache, and TLS sessions
         private val sharedClient = OkHttpClient.Builder()
             .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -55,25 +56,28 @@ class GeminiLiveWebSocket(
 
     private val rejectedLiveModels = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile private var webSocket: WebSocket? = null
-    private val connectionEpoch = AtomicLong(0L)
+    private val connectionGate = LiveConnectionGate()
     private val turnBoundary = LiveTurnBoundary()
     private val toolCalls = LiveToolCalls()
     private val toolLeases = LiveToolLease()
-    private val isConnected = AtomicBoolean(false)
-    private val isSetupComplete = AtomicBoolean(false)
     private val isManuallyStopped = AtomicBoolean(false)
     private var coroutineScope: CoroutineScope? = null
 
+    private var handshakeJob: Job? = null
     private var sessionRenewalJob: Job? = null
     private var sessionRenewalDeadline = Long.MAX_VALUE
     private var reconnectJob: Job? = null
     private val recovery=LiveRecovery()
-    fun retryTransport() = !isManuallyStopped.get() && recovery.expedite()
+    @Synchronized fun retryTransport() = !isManuallyStopped.get() && recovery.expedite()
     @Volatile var promptProvider: (() -> String)? = null
 
-    fun isSessionReady(): Boolean = isConnected.get() && isSetupComplete.get()
+    fun isSessionReady(): Boolean = connectionGate.isReady()
 
-    fun connect(scope: CoroutineScope) {
+    @Synchronized fun connect(scope: CoroutineScope) {
+        if (!connectionGate.isTerminal(connectionGate.epoch())) return
+        reconnectJob?.cancel()
+        reconnectJob = null
+        recovery.reset()
         coroutineScope = scope
         isManuallyStopped.set(false)
         rejectedLiveModels.clear()
@@ -89,6 +93,7 @@ class GeminiLiveWebSocket(
             return
         }
 
+        val epoch = connectionGate.begin()
         listener.onConnectionStateChanged("CONNECTING...")
 
         try {
@@ -97,164 +102,168 @@ class GeminiLiveWebSocket(
                 .url(url)
                 .build()
 
-            val epoch = connectionEpoch.incrementAndGet()
             val setupStarted = CoreDiagnostics.start()
             turnBoundary.reset()
             toolCalls.reset()
             toolLeases.open(epoch)
-            isConnected.set(false)
-            isSetupComplete.set(false)
             webSocket = client.newWebSocket(request, object : WebSocketListener() {
-                private fun current() = connectionEpoch.get() == epoch && !isManuallyStopped.get()
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    if (!current()) return
-                    Log.d(TAG, "WebSocket connected to Gemini Live. Sending BidiSetup...")
-                    isConnected.set(true)
-                    isSetupComplete.set(false)
-                    listener.onConnectionStateChanged("CONFIGURING...")
-                    // Send setup message FIRST before enabling audio streaming
-                    sendSetupMessage(webSocket)
+                    synchronized(this@GeminiLiveWebSocket) {
+                        if (isManuallyStopped.get() || !connectionGate.socketOpened(epoch)) return
+                        Log.d(TAG, "WebSocket connected to Gemini Live. Sending BidiSetup...")
+                        listener.onConnectionStateChanged("CONFIGURING...")
+                        // Fail promptly if setup cannot enter the socket's send queue.
+                        val queued = try { sendSetupMessage(webSocket) } catch (_: Exception) { false }
+                        if (!queued) failPendingHandshake(epoch)
+                    }
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    if (!current()) return
                     handleIncomingMessage(text, epoch, setupStarted)
                 }
 
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                    if (!current()) return
                     handleIncomingMessage(bytes.utf8(), epoch, setupStarted)
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                    if (!current()) return
-                    toolLeases.close(epoch)
-                    Log.d(TAG, "WebSocket closing: $code / $reason")
-                    webSocket.close(1000, null)
+                    synchronized(this@GeminiLiveWebSocket) {
+                        if (isManuallyStopped.get() || !connectionGate.closing(epoch)) return
+                        toolLeases.close(epoch)
+                        stopTimers()
+                        Log.d(TAG, "WebSocket closing: $code")
+                        webSocket.close(1000, null)
+                    }
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    if (!current()) return
-                    toolLeases.close(epoch)
-                    Log.d(TAG, "WebSocket closed: $code / $reason")
-                    isConnected.set(false)
-                    isSetupComplete.set(false)
-                    stopTimers()
+                    synchronized(this@GeminiLiveWebSocket) {
+                        if (isManuallyStopped.get() || !finishAttempt(epoch)) return
+                        Log.d(TAG, "WebSocket closed: $code")
 
-                    val isApiKeyError = reason.contains("API_KEY_INVALID", ignoreCase = true) ||
-                                       reason.contains("API key not valid", ignoreCase = true) ||
-                                       reason.contains("API key", ignoreCase = true) ||
-                                       reason.contains("key invalid", ignoreCase = true)
-                    if (isApiKeyError) {
-                        Log.e(TAG, "Gemini rejected session due to invalid API key (code=$code, reason=$reason)")
-                        listener.onError("Invalid API Key: Google rejected the key. Please verify your Gemini API key in Settings.", isFatal = true, errorCode = "API_KEY_INVALID")
-                        listener.onConnectionStateChanged("ERROR • INVALID KEY")
-                        return
+                        val isApiKeyError = reason.contains("API_KEY_INVALID", ignoreCase = true) ||
+                                           reason.contains("API key not valid", ignoreCase = true) ||
+                                           reason.contains("API key", ignoreCase = true) ||
+                                           reason.contains("key invalid", ignoreCase = true)
+                        if (isApiKeyError) {
+                            Log.e(TAG, "Gemini rejected session due to invalid API key (code=$code)")
+                            listener.onError("Invalid API Key: Google rejected the key. Please verify your Gemini API key in Settings.", isFatal = true, errorCode = "API_KEY_INVALID")
+                            listener.onConnectionStateChanged("ERROR • INVALID KEY")
+                            return
+                        }
+
+                        val isQuotaError = reason.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
+                                           reason.contains("quota", ignoreCase = true)
+                        if (isQuotaError) {
+                            Log.w(TAG, "Gemini rate-limited or connection collision (code=$code). Retrying in cooldown...")
+                            listener.onConnectionStateChanged("COOLDOWN • RETRYING")
+                            scheduleReconnect(60_000L, providerCooldown = true)
+                            return
+                        }
+
+                        if (LiveMaintenance.isInactivityClose(code, reason)) {
+                            listener.onConnectionStateChanged("RECONNECTING...")
+                            scheduleReconnect()
+                            return
+                        }
+
+                        if (code == 1008) {
+                            val isModelError = reason.contains("BidiGenerateContent", ignoreCase = true) ||
+                                               reason.contains("not found", ignoreCase = true) ||
+                                               reason.contains("not supported", ignoreCase = true)
+                            if (isModelError) {
+                                rejectedLiveModels.add(activeModel)
+                                listener.onConnectionStateChanged("RECONNECTING...")
+                                scheduleReconnect(discoverAlternative = true)
+                                return
+                            }
+                            listener.onError("Gemini setup was rejected. Check the selected model and Settings.", isFatal = true, errorCode = "SETUP_REJECTED")
+                            listener.onConnectionStateChanged("OFFLINE")
+                        } else if (!isManuallyStopped.get()) {
+                            listener.onConnectionStateChanged("RECONNECTING...")
+                            scheduleReconnect()
+                        } else {
+                            listener.onConnectionStateChanged("OFFLINE")
+                        }
                     }
 
-                    val isQuotaError = reason.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
-                                       reason.contains("quota", ignoreCase = true)
-                    if (isQuotaError) {
-                        Log.w(TAG, "Gemini rate-limited or connection collision (code=$code, reason=$reason). Retrying in cooldown...")
-                        listener.onConnectionStateChanged("COOLDOWN • RETRYING")
-                        scheduleReconnect(60_000L)
-                        return
-                    }
+                }
 
-                    if (LiveMaintenance.isInactivityClose(code, reason)) {
-                        listener.onConnectionStateChanged("RECONNECTING...")
-                        scheduleReconnect()
-                        return
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    val code = response?.code ?: 0
+                    synchronized(this@GeminiLiveWebSocket) {
+                        if (isManuallyStopped.get() || !finishAttempt(epoch)) {
+                            runCatching { response?.body?.close() }
+                            return
+                        }
                     }
+                    val responseBody = try { response?.body?.string() } catch (_: Exception) { null }
+                    val errorMsg = t.message ?: "WebSocket connection failure"
+                    synchronized(this@GeminiLiveWebSocket) {
+                        if (isManuallyStopped.get() || !connectionGate.isTerminal(epoch)) return
+                        Log.e(TAG, "WebSocket failure: code=$code, type=${t.javaClass.simpleName}")
 
-                    if (code == 1008) {
-                        val isModelError = reason.contains("BidiGenerateContent", ignoreCase = true) ||
-                                           reason.contains("not found", ignoreCase = true) ||
-                                           reason.contains("not supported", ignoreCase = true)
-                        if (isModelError) {
+                        val isApiKeyError = code == 400 || code == 401 || code == 403 ||
+                                errorMsg.contains("400") || errorMsg.contains("403") || errorMsg.contains("401") ||
+                                errorMsg.contains("API_KEY_INVALID", ignoreCase = true) ||
+                                errorMsg.contains("API key not valid", ignoreCase = true) ||
+                                (responseBody?.contains("API_KEY_INVALID", ignoreCase = true) == true) ||
+                                (responseBody?.contains("API key not valid", ignoreCase = true) == true)
+
+                        val isQuotaError = code == 429 ||
+                                errorMsg.contains("429") ||
+                                errorMsg.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
+                                errorMsg.contains("quota", ignoreCase = true) ||
+                                (responseBody?.contains("RESOURCE_EXHAUSTED", ignoreCase = true) == true)
+
+                        if (isApiKeyError) {
+                            Log.e(TAG, "Fatal failure: Invalid API Key (HTTP $code)")
+                            listener.onError("Invalid API Key: Google rejected the key. Please verify your Gemini API key in Settings.", isFatal = true, errorCode = "API_KEY_INVALID")
+                            listener.onConnectionStateChanged("ERROR • INVALID KEY")
+                            return
+                        }
+
+                        // Respect provider-recommended cooldowns for quota and temporary HTTP outages.
+                        val cooldown = LiveStreamGuard.retryCooldownMs(
+                            code, isQuotaError, response?.header("Retry-After"), responseBody
+                        )
+                        if (cooldown != null) {
+                            Log.w(TAG, "Gemini temporarily unavailable (HTTP $code); retrying after cooldown")
+                            listener.onConnectionStateChanged("COOLDOWN • RETRYING")
+                            scheduleReconnect(cooldown, providerCooldown = true)
+                            return
+                        }
+
+                        if (code == 404 || code == 410) {
                             rejectedLiveModels.add(activeModel)
                             listener.onConnectionStateChanged("RECONNECTING...")
                             scheduleReconnect(discoverAlternative = true)
                             return
                         }
-                        listener.onError("Gemini setup was rejected: $reason", isFatal = true, errorCode = "SETUP_REJECTED")
-                        listener.onConnectionStateChanged("OFFLINE")
-                    } else if (!isManuallyStopped.get()) {
-                        listener.onConnectionStateChanged("RECONNECTING...")
-                        scheduleReconnect()
-                    } else {
-                        listener.onConnectionStateChanged("OFFLINE")
-                    }
-                }
 
-                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    if (!current()) return
-                    toolLeases.close(epoch)
-                    val code = response?.code ?: 0
-                    val responseBody = try { response?.body?.string() } catch (_: Exception) { null }
-                    val errorMsg = t.message ?: "WebSocket connection failure"
-                    Log.e(TAG, "WebSocket failure: code=$code, errorMsg=$errorMsg, body=$responseBody", t)
-                    isConnected.set(false)
-                    isSetupComplete.set(false)
-                    stopTimers()
-
-                    val isApiKeyError = code == 400 || code == 401 || code == 403 ||
-                            errorMsg.contains("400") || errorMsg.contains("403") || errorMsg.contains("401") ||
-                            errorMsg.contains("API_KEY_INVALID", ignoreCase = true) ||
-                            errorMsg.contains("API key not valid", ignoreCase = true) ||
-                            (responseBody?.contains("API_KEY_INVALID", ignoreCase = true) == true) ||
-                            (responseBody?.contains("API key not valid", ignoreCase = true) == true)
-
-                    val isQuotaError = code == 429 ||
-                            errorMsg.contains("429") ||
-                            errorMsg.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
-                            errorMsg.contains("quota", ignoreCase = true) ||
-                            (responseBody?.contains("RESOURCE_EXHAUSTED", ignoreCase = true) == true)
-
-                    if (isApiKeyError) {
-                        Log.e(TAG, "Fatal failure: Invalid API Key (HTTP $code: $errorMsg)")
-                        listener.onError("Invalid API Key: Google rejected the key. Please verify your Gemini API key in Settings.", isFatal = true, errorCode = "API_KEY_INVALID")
-                        listener.onConnectionStateChanged("ERROR • INVALID KEY")
-                        return
-                    }
-
-                    // Respect provider-recommended cooldowns for quota and temporary HTTP outages.
-                    val cooldown = LiveStreamGuard.retryCooldownMs(
-                        code, isQuotaError, response?.header("Retry-After"), responseBody
-                    )
-                    if (cooldown != null) {
-                        Log.w(TAG, "Gemini temporarily unavailable (HTTP $code); retrying after cooldown")
-                        listener.onConnectionStateChanged("COOLDOWN • RETRYING")
-                        scheduleReconnect(cooldown)
-                        return
-                    }
-
-                    if (code == 404 || code == 410) {
-                        rejectedLiveModels.add(activeModel)
-                        listener.onConnectionStateChanged("RECONNECTING...")
-                        scheduleReconnect(discoverAlternative = true)
-                        return
-                    }
-
-                    if (!isManuallyStopped.get()) {
-                        val dns = t is java.net.UnknownHostException || errorMsg.contains("Unable to resolve host",true)
-                        scheduleReconnect()
-                        listener.onConnectionStateChanged("RECONNECTING...")
-                        listener.onError(if(dns) "Gemini address unavailable. Check Wi-Fi or mobile data. Retrying automatically."
-                            else "Connection lost. Retrying automatically.", false, if(dns) "DNS_ERROR" else "CONNECTION_ERROR")
-                    } else {
-                        listener.onConnectionStateChanged("OFFLINE")
+                        if (!isManuallyStopped.get()) {
+                            val dns = t is java.net.UnknownHostException || errorMsg.contains("Unable to resolve host",true)
+                            scheduleReconnect()
+                            listener.onConnectionStateChanged("RECONNECTING...")
+                            listener.onError(if(dns) "Gemini address unavailable. Check Wi-Fi or mobile data. Retrying automatically."
+                                else "Connection lost. Retrying automatically.", false, if(dns) "DNS_ERROR" else "CONNECTION_ERROR")
+                        } else {
+                            listener.onConnectionStateChanged("OFFLINE")
+                        }
                     }
                 }
             })
+            armHandshake(epoch)
         } catch (e: Exception) {
-            Log.e(TAG, "Error initiating WebSocket connection: ${e.message}", e)
-            listener.onError("Connection failed: ${e.message}", isFatal = true, errorCode = "CONNECTION_FAILED")
+            val failed = webSocket
+            if (finishAttempt(epoch)) failed?.cancel()
+            Log.e(TAG, "Error initiating WebSocket connection: ${e.javaClass.simpleName}")
+            listener.onError("Connection failed. Check network and Settings.", isFatal = true, errorCode = "CONNECTION_FAILED")
             listener.onConnectionStateChanged("OFFLINE")
         }
     }
 
-    private fun sendSetupMessage(ws: WebSocket) {
+    private fun sendSetupMessage(ws: WebSocket): Boolean {
         val effectivePrompt = promptProvider?.invoke() ?: systemPrompt
         val setup = JSONObject().apply {
             put("setup", JSONObject().apply {
@@ -740,11 +749,11 @@ class GeminiLiveWebSocket(
         }
         val json = setup.toString()
         Log.d(TAG, "Sending BidiSetup payload to Gemini Live with tools")
-        ws.send(json)
+        return ws.send(json)
     }
 
-    private fun handleIncomingMessage(jsonText: String, epoch: Long, setupStarted: Long) {
-        if (connectionEpoch.get() != epoch || isManuallyStopped.get()) return
+    @Synchronized private fun handleIncomingMessage(jsonText: String, epoch: Long, setupStarted: Long) {
+        if (!connectionGate.acceptsMessages(epoch) || isManuallyStopped.get()) return
         val started = CoreDiagnostics.start()
         Trace.beginSection("JarvisLiveMessage")
         try {
@@ -759,21 +768,27 @@ class GeminiLiveWebSocket(
                 val errObj = json.optJSONObject("error")
                 val errMsg = errObj?.optString("message", "") ?: json.optString("error", "Unknown error")
                 val errCode = errObj?.optInt("code", 0) ?: 0
-                Log.e(TAG, "Server returned error: code=$errCode, message=$errMsg")
+                Log.e(TAG, "Server returned error: code=$errCode")
                 val isApiKey = errMsg.contains("API_KEY_INVALID", ignoreCase = true) ||
                                errMsg.contains("API key not valid", ignoreCase = true) ||
                                errCode == 400 || errCode == 403
                 val isQuota = errMsg.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
                               errMsg.contains("quota", ignoreCase = true) ||
                               errCode == 429
+                val cooldown = LiveStreamGuard.retryCooldownMs(errCode, isQuota, null, jsonText)
                 if (isApiKey) {
-                    listener.onError("Invalid API Key: $errMsg", isFatal = true, errorCode = "API_KEY_INVALID")
+                    retireAndCancel(epoch)
+                    listener.onError("Invalid API Key: Google rejected the key. Check Settings.", isFatal = true, errorCode = "API_KEY_INVALID")
                     listener.onConnectionStateChanged("ERROR • INVALID KEY")
-                } else if (isQuota) {
-                    listener.onError("API Quota Exceeded: $errMsg", isFatal = true, errorCode = "QUOTA_EXCEEDED")
-                    listener.onConnectionStateChanged("ERROR • QUOTA EXCEEDED")
+                } else if (isQuota || cooldown != null) {
+                    // An explicit provider error may arrive without a WebSocket close.
+                    // Retire this attempt and use the same non-expeditable cooldown as HTTP errors.
+                    if (retireAndCancel(epoch)) {
+                        listener.onConnectionStateChanged("COOLDOWN • RETRYING")
+                        scheduleReconnect(cooldown ?: 60_000L, providerCooldown = true)
+                    }
                 } else {
-                    listener.onError("Gemini Error ($errCode): $errMsg", isFatal = false)
+                    listener.onError("Gemini Error ($errCode).", isFatal = false)
                 }
                 return
             }
@@ -781,22 +796,13 @@ class GeminiLiveWebSocket(
             // 0. Server setupComplete handshake acknowledgment
             if (json.has("setupComplete")) {
                 Log.i(TAG, "Server acknowledged setup: setupComplete received. Session is now LIVE!")
-                if (!isSetupComplete.getAndSet(true)) {
-                    recovery.reset()
-                    listener.onConnectionStateChanged("LIVE")
-                    CoreDiagnostics.finish(CoreDiagnostics.Metric.LIVE_SETUP, setupStarted)
-                    startSessionRenewal(epoch)
-                }
+                acknowledgeReady(epoch, setupStarted)
                 return
             }
 
             // Ensure session is marked ready if server sends content before explicit setupComplete
-            if (!isSetupComplete.get() && (json.has("serverContent") || json.has("toolCall"))) {
-                isSetupComplete.set(true)
-                recovery.reset()
-                listener.onConnectionStateChanged("LIVE")
-                CoreDiagnostics.finish(CoreDiagnostics.Metric.LIVE_SETUP, setupStarted)
-                startSessionRenewal(epoch)
+            if (json.has("serverContent") || json.has("toolCall")) {
+                acknowledgeReady(epoch, setupStarted)
             }
 
             // 1. Top-level toolCall
@@ -930,9 +936,53 @@ class GeminiLiveWebSocket(
         }
     }
 
+    /** Finish only the originating attempt; never let an old callback retire a new socket. */
+    private fun finishAttempt(epoch: Long): Boolean {
+        if (!connectionGate.terminate(epoch)) return false
+        toolLeases.close(epoch)
+        stopTimers()
+        webSocket = null
+        return true
+    }
+
+    private fun retireAndCancel(epoch: Long): Boolean {
+        val socket = webSocket
+        if (!finishAttempt(epoch)) return false
+        socket?.cancel()
+        return true
+    }
+
+    private fun acknowledgeReady(epoch: Long, setupStarted: Long) {
+        if (!connectionGate.ready(epoch)) return
+        handshakeJob?.cancel()
+        handshakeJob = null
+        recovery.reset()
+        listener.onConnectionStateChanged("LIVE")
+        CoreDiagnostics.finish(CoreDiagnostics.Metric.LIVE_SETUP, setupStarted)
+        startSessionRenewal(epoch)
+    }
+
+    private fun failPendingHandshake(epoch: Long) {
+        if (!connectionGate.isPending(epoch)) return
+        if (!retireAndCancel(epoch)) return
+        listener.onConnectionStateChanged("RECONNECTING...")
+        listener.onError("Gemini Live setup did not complete. Retrying automatically.", false, "CONNECTION_ERROR")
+        scheduleReconnect()
+    }
+
+    private fun armHandshake(epoch: Long) {
+        handshakeJob?.cancel()
+        handshakeJob = coroutineScope?.launch(Dispatchers.IO) {
+            delay(SETUP_TIMEOUT_MS)
+            synchronized(this@GeminiLiveWebSocket) {
+                if (isActive && !isManuallyStopped.get()) failPendingHandshake(epoch)
+            }
+        }
+    }
+
     // Check the original epoch and duplicate gate atomically with connection replacement.
     @Synchronized private fun registerToolTicket(epoch: Long, id: String, name: String): String? {
-        if (epoch != connectionEpoch.get() || !isSessionReady() || name.isBlank() || !toolCalls.accept(id)) return null
+        if (epoch != connectionGate.epoch() || !isSessionReady() || name.isBlank() || !toolCalls.accept(id)) return null
         return toolLeases.register(epoch, id, name)
     }
 
@@ -942,14 +992,14 @@ class GeminiLiveWebSocket(
         listener.onToolCall(ticket, name, args)
     }
 
-    fun isToolCallCurrent(callId: String, functionName: String): Boolean =
-        isSessionReady() && toolLeases.isCurrent(connectionEpoch.get(), callId, functionName)
+    @Synchronized fun isToolCallCurrent(callId: String, functionName: String): Boolean =
+        isSessionReady() && toolLeases.isCurrent(connectionGate.epoch(), callId, functionName)
 
     @Synchronized fun sendToolResponse(callId: String, functionName: String, result: JSONObject) {
         if (!isSessionReady()) return
         val socket = webSocket ?: return
         // Consume the local ticket exactly once; translate to the original provider ID only here.
-        val providerId = toolLeases.claim(connectionEpoch.get(), callId, functionName) ?: return
+        val providerId = toolLeases.claim(connectionGate.epoch(), callId, functionName) ?: return
         try {
             val msg = JSONObject().apply {
                 put("tool_response", JSONObject().apply {
@@ -967,8 +1017,8 @@ class GeminiLiveWebSocket(
         }
     }
 
-    fun sendAudioChunk(pcm16k: ByteArray) {
-        if (!isConnected.get() || !isSetupComplete.get() || pcm16k.isEmpty()) return
+    @Synchronized fun sendAudioChunk(pcm16k: ByteArray) {
+        if (!isSessionReady() || pcm16k.isEmpty()) return
 
         try {
             val base64Audio = Base64.encodeToString(pcm16k, Base64.NO_WRAP)
@@ -985,8 +1035,8 @@ class GeminiLiveWebSocket(
     /**
      * Streams real-time screen frames to Gemini Live (BidiGenerateContent).
      */
-    fun sendMediaChunk(jpegBytes: ByteArray) {
-        if (!isConnected.get() || !isSetupComplete.get() || jpegBytes.isEmpty()) return
+    @Synchronized fun sendMediaChunk(jpegBytes: ByteArray) {
+        if (!isSessionReady() || jpegBytes.isEmpty()) return
         // Gemini Live accepts video as a continuous realtimeInput stream at up to 1 FPS.
         // Enforce the cap here so periodic and post-action frames share one rate limiter.
         val now = android.os.SystemClock.elapsedRealtime()
@@ -1019,8 +1069,8 @@ class GeminiLiveWebSocket(
     /**
      * Sends a text prompt to Gemini Live using the client_content turn protocol.
      */
-    fun sendClientContent(text: String) {
-        if (!isConnected.get() || !isSetupComplete.get() || text.isBlank()) return
+    @Synchronized fun sendClientContent(text: String) {
+        if (!isSessionReady() || text.isBlank()) return
         try {
             val msg = JSONObject().apply {
                 put("client_content", JSONObject().apply {
@@ -1033,15 +1083,15 @@ class GeminiLiveWebSocket(
                     put("turn_complete", true)
                 })
             }
-            webSocket?.send(msg.toString())
-            Log.d(TAG, "Sent client_content: $text")
+            val sent = webSocket?.send(msg.toString()) == true
+            Log.d(TAG, "client_content queued=$sent")
         } catch (e: Exception) {
             Log.e(TAG, "sendClientContent failed: ${e.message}", e)
         }
     }
 
     @Synchronized private fun startSessionRenewal(epoch: Long, waitMs: Long = GeminiConstants.SESSION_RENEWAL_MS) {
-        if (connectionEpoch.get() != epoch || isManuallyStopped.get()) return
+        if (!connectionGate.acceptsMessages(epoch) || isManuallyStopped.get()) return
         val deadline = SystemClock.elapsedRealtime() + waitMs
         // A provider GoAway may shorten the existing deadline, never extend it.
         if (sessionRenewalJob?.isActive == true && sessionRenewalDeadline <= deadline) return
@@ -1050,40 +1100,46 @@ class GeminiLiveWebSocket(
         sessionRenewalJob = coroutineScope?.launch(Dispatchers.IO) {
             delay(waitMs)
             synchronized(this@GeminiLiveWebSocket) {
-                if (isActive && !isManuallyStopped.get() && connectionEpoch.get() == epoch) {
+                if (isActive && !isManuallyStopped.get() && connectionGate.acceptsMessages(epoch)) {
                     Log.d(TAG, "Live session renewal deadline reached")
-                    webSocket?.close(1000, "Session renewal")
+                    val socket = webSocket
+                    if (connectionGate.closing(epoch)) {
+                        toolLeases.close(epoch)
+                        if (socket?.close(1000, "Session renewal") != true && finishAttempt(epoch)) {
+                            socket?.cancel()
+                            scheduleReconnect()
+                        }
+                    }
                 }
             }
         }
     }
 
-    @Synchronized private fun scheduleReconnect(waitMs: Long = 500L, discoverAlternative: Boolean = false) {
+    @Synchronized private fun scheduleReconnect(waitMs: Long = 500L, discoverAlternative: Boolean = false, providerCooldown: Boolean = false) {
         if(isManuallyStopped.get()) return
         reconnectJob?.cancel()
-        val epoch=connectionEpoch.get()
-        val ticket=if(!discoverAlternative && waitMs==500L) recovery.arm() else null
+        recovery.clearPending()
+        val epoch=connectionGate.epoch()
+        val ticket=if(!discoverAlternative && !providerCooldown && waitMs==500L) recovery.arm() else null
         reconnectJob = coroutineScope?.launch(Dispatchers.IO) {
             if(ticket==null) delay(waitMs) else {
                 withTimeoutOrNull(ticket.first){ ticket.second.await() }
                 if(!recovery.claim(ticket.second)) return@launch
             }
-            if (!isManuallyStopped.get()) {
+            if (!isActive || isManuallyStopped.get()) return@launch
+            val alternate = if (discoverAlternative) discoverLiveAlternative() else null
+            synchronized(this@GeminiLiveWebSocket) {
+                if (!isActive || isManuallyStopped.get() || !connectionGate.isTerminal(epoch)) return@synchronized
                 if (discoverAlternative) {
-                    val alternate = discoverLiveAlternative()
-                    if (!isActive || isManuallyStopped.get()) return@launch
                     if (alternate == null) {
                         listener.onError("No compatible Live model available.", isFatal = true, errorCode = "SETUP_REJECTED")
                         listener.onConnectionStateChanged("OFFLINE")
-                        return@launch
+                        return@synchronized
                     }
                     activeModel = alternate
                 }
-                if (!isActive || isManuallyStopped.get()) return@launch
                 Log.d(TAG, "Attempting auto-reconnect...")
-                synchronized(this@GeminiLiveWebSocket) {
-                    if(isActive && connectionEpoch.get()==epoch && !isSessionReady()) initiateConnection()
-                }
+                initiateConnection()
             }
         }
     }
@@ -1112,6 +1168,8 @@ class GeminiLiveWebSocket(
     }
 
     @Synchronized private fun stopTimers() {
+        handshakeJob?.cancel()
+        handshakeJob = null
         sessionRenewalJob?.cancel()
         sessionRenewalJob = null
         sessionRenewalDeadline = Long.MAX_VALUE
@@ -1120,14 +1178,12 @@ class GeminiLiveWebSocket(
     @Synchronized fun disconnect() {
         recovery.reset()
         isManuallyStopped.set(true)
-        toolLeases.close(connectionEpoch.get())
-        connectionEpoch.incrementAndGet()
+        toolLeases.close(connectionGate.epoch())
+        connectionGate.invalidate()
         turnBoundary.reset()
-        isSetupComplete.set(false)
         stopTimers()
         reconnectJob?.cancel()
         reconnectJob = null
-        isConnected.set(false)
 
         try {
             webSocket?.close(1000, "Client stopped session")

@@ -20,6 +20,7 @@ internal class LiveRecovery {
         waiting=null
         return true
     }
+    @Synchronized fun clearPending() { waiting = null }
     @Synchronized fun reset(){
         waiting=null
         failures=0
