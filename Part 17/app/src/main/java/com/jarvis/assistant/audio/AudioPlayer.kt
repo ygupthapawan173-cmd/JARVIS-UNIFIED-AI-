@@ -66,18 +66,14 @@ class AudioPlayer(
     }
 
     // Sample the first voiced chunks, then tune only at a playback boundary, never mid-word.
-    @Volatile var meetingPitch: Float? = null
-
     private fun applyVoiceTarget(track: AudioTrack) {
-        val overridePitch = meetingPitch
-        val speed = if (overridePitch != null) 1f else targetSpeed
-        val pitch = overridePitch ?: if (pitchHistory.size < 8) 1f else
+        val pitch = if (pitchHistory.size < 8) 1f else
             (targetPitchHz / pitchHistory.sorted()[pitchHistory.size / 2]).coerceIn(0.7f, 1.45f)
-        if (appliedPitch == pitch && appliedSpeed == speed) return
+        if (appliedPitch == pitch && appliedSpeed == targetSpeed) return
         try {
-            track.playbackParams = android.media.PlaybackParams().setPitch(pitch).setSpeed(speed)
+            track.playbackParams = android.media.PlaybackParams().setPitch(pitch).setSpeed(targetSpeed)
             appliedPitch = pitch
-            appliedSpeed = speed
+            appliedSpeed = targetSpeed
         } catch (e: Exception) { Log.w(TAG, "Voice tuning unavailable", e) }
     }
 

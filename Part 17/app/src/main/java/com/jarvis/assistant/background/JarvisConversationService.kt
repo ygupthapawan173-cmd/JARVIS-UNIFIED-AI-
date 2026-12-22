@@ -38,9 +38,6 @@ import org.vosk.android.RecognitionListener as VoskRecognitionListener
 import org.vosk.android.SpeechService
 import com.jarvis.assistant.audio.AudioPlayer
 import com.jarvis.assistant.audio.AudioRecorder
-import com.jarvis.assistant.ui.teams.TeamRoom
-import com.jarvis.assistant.ui.teams.TeamRoster
-import com.jarvis.assistant.ui.teams.ReelPlan
 import com.jarvis.assistant.data.model.ConversationState
 import com.jarvis.assistant.network.GeminiLiveWebSocket
 import com.jarvis.assistant.network.LiveStreamGuard
@@ -245,34 +242,6 @@ class JarvisConversationService : Service() {
         /** True while a foreground instance of this service exists in any mode. */
         fun isServiceRunning(): Boolean = activeInstance != null
 
-        fun meetingReady(question: Boolean = false): Boolean {
-            val service = activeInstance ?: return false
-            if (question && TeamRoom.inMeeting() && service.sentQuestion.get() &&
-                liveWebSocketReady(service) && !service.isAutonomousTaskRunning &&
-                service.audioPlayer?.isPlaying() == false && !service.hasSpeechInCurrentUtterance) return true
-            if (!liveWebSocketReady(service) || service.isAutonomousTaskRunning ||
-                service.speakerBargeInPending || service.speakerBargeInCapture ||
-                service.pendingFinalization.get() || service.modelOutputInProgress ||
-                service.audioPlayer?.isPlaying() == true || service.hasSpeechInCurrentUtterance ||
-                liveUserTranscript.value.isNotBlank() || liveAssistantResponse.value.isNotBlank()) return false
-            return service.audioPlayer != null
-        }
-
-        fun meetingPlayer() = activeInstance?.audioPlayer
-
-        fun useMeetingVoice(listener: GeminiLiveWebSocket.Listener, text:String): Boolean {
-            val service = activeInstance ?: return false
-            if (!TeamRoom.inMeeting() || !meetingReady(question=true) ||
-                !service.meetingDelegate.compareAndSet(null,listener)) return false
-            if (service.liveWebSocket?.sendMeetingText(text) == true) return true
-            service.meetingDelegate.compareAndSet(listener,null)
-            return false
-        }
-
-        fun detachMeetingVoice(listener: GeminiLiveWebSocket.Listener) {
-            activeInstance?.meetingDelegate?.compareAndSet(listener,null)
-        }
-
         fun sendTextMessage(text: String) {
             val instance = activeInstance ?: return
             instance.liveWebSocket?.sendClientContent(text)
@@ -303,11 +272,6 @@ class JarvisConversationService : Service() {
     private var inactivityJob: Job? = null
     private val currentTurnAssistantText = StringBuilder()
     private val currentTurnUserText = StringBuilder()
-    private val meetingDelegate = java.util.concurrent.atomic.AtomicReference<GeminiLiveWebSocket.Listener?>(null)
-    private val sentQuestion = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val videoTurn = java.util.concurrent.atomic.AtomicLong(0L)
-    private val openedVideoForTurn = java.util.concurrent.atomic.AtomicBoolean(false)
-    private val openedRoomForTurn = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var lastUserSpeechDetectedTime = 0L
     @Volatile private var lastPlaybackEndTime = 0L
     private val speakerBargeInGate = com.jarvis.assistant.audio.SpeakerBargeInGate()
@@ -779,7 +743,7 @@ class JarvisConversationService : Service() {
                 personality = preferences.personality,
                 userName = preferences.userName,
                 memoryContext = memoryContext + Evolution.voice(app) +
-                    "\nFor a direct team meeting start or end request, simply acknowledge briefly. The app handles the meeting UI. Never invoke tools for meetings. JARVIS handles video studio opening and video or reel creation locally. Never choose Google Flow unless explicitly requested. For those requests do not use Google, web search, Chrome, app launches or tools. Briefly acknowledge the request without claiming the reel is finished. When asked to check JARVIS for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
+                    "\nWhen asked to check JARVIS for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
                 favoriteSong = favSong,
                 userBirthday = preferences.userBirthday,
                 userLocation = preferences.userLocation,
@@ -914,10 +878,6 @@ class JarvisConversationService : Service() {
                 } else {
                     lastPlaybackEndTime = android.os.SystemClock.elapsedRealtime()
                     finishAfterPlayback()
-                    if (audioPlayer?.meetingPitch != null && _conversationState.value == ConversationState.SPEAKING &&
-                        !modelOutputInProgress && !hasSpeechInCurrentUtterance) {
-                        setConversationState(ConversationState.IDLE)
-                    }
                 }
             },
             onPlaybackAmplitude = { amp ->
@@ -978,10 +938,6 @@ class JarvisConversationService : Service() {
                         private var audioChunksReceivedInTurn = 0
 
                         override fun onAudioDataReceived(pcmData: ByteArray) {
-                            if (TeamRoom.inMeeting()) {
-                                meetingDelegate.get()?.onAudioDataReceived(pcmData)
-                                return
-                            }
                             if (waitingForInterruptedTurn() || loopSuppressed) return
                             speakerBargeInCapture = false
                             if (!modelOutputInProgress) audioPlayer?.notifyTurnStarted()
@@ -1020,10 +976,6 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onAssistantTextReceived(textChunk: String) {
-                            if (TeamRoom.inMeeting()) {
-                                meetingDelegate.get()?.onAssistantTextReceived(textChunk)
-                                return
-                            }
                             if (textChunk.isBlank() || waitingForInterruptedTurn() || loopSuppressed) return
                             speakerBargeInCapture = false
                             if (!modelOutputInProgress) audioPlayer?.notifyTurnStarted()
@@ -1051,14 +1003,6 @@ class JarvisConversationService : Service() {
                             val trimmed = textChunk.trim()
                             if (trimmed.isNotEmpty()) {
                                 val startsNewUserTurn = currentTurnUserText.isEmpty()
-                                if (startsNewUserTurn) {
-                                    videoTurn.incrementAndGet()
-                                    openedVideoForTurn.set(false)
-                                    openedRoomForTurn.set(false)
-                                    sentQuestion.set(false)
-                                    meetingDelegate.set(null)
-                                }
-                                if (startsNewUserTurn && TeamRoom.inMeeting()) TeamRoom.userSpeaking()
                                 val answeringTaskBlocker = startsNewUserTurn && isAutonomousTaskRunning && autonomousWaitingForUser
                                 if (answeringTaskBlocker) {
                                     autonomousWaitingForUser = false
@@ -1095,48 +1039,6 @@ class JarvisConversationService : Service() {
                                 }
                                 LiveStreamGuard.append(currentTurnUserText, trimmed)
                                 _liveUserTranscript.value = currentTurnUserText.toString().trim()
-                                val utterance = _liveUserTranscript.value
-                                if (TeamRoom.inMeeting()) TeamRoom.heard(utterance)
-                                val route = TeamRoster.command(utterance)
-                                if (route == null && !TeamRoom.inMeeting() && ReelPlan.local(utterance)) {
-                                    val stamp = lastUserSpeechDetectedTime
-                                    val turn = videoTurn.get()
-                                    serviceScope.launch {
-                                        delay(1200)
-                                        if (_isSessionOn.value && turn == videoTurn.get() &&
-                                            stamp == lastUserSpeechDetectedTime && _liveUserTranscript.value == utterance &&
-                                            !TeamRoom.inMeeting() &&
-                                            (!preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile() || isCurrentTurnOwnerVoiceVerified) &&
-                                            openedVideoForTurn.compareAndSet(false,true)) {
-                                            hasExecutedCommandInCurrentTurn =
-                                                com.jarvis.assistant.ui.teams.VideoStudio.voice(this@JarvisConversationService,utterance) ||
-                                                hasExecutedCommandInCurrentTurn
-                                        }
-                                    }
-                                }
-                                if (route == null && TeamRoom.inMeeting()) {
-                                    val stamp = lastUserSpeechDetectedTime
-                                    serviceScope.launch {
-                                        delay(1100)
-                                        if (stamp == lastUserSpeechDetectedTime && TeamRoom.inMeeting() &&
-                                            _isSessionOn.value && _liveUserTranscript.value == utterance &&
-                                            (!preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile() || isCurrentTurnOwnerVoiceVerified) &&
-                                            sentQuestion.compareAndSet(false,true)) TeamRoom.question(utterance)
-                                    }
-                                }
-                                if (route != null && route != TeamRoster.END && !TeamRoom.inMeeting()) {
-                                    // A final turn may arrive first. Both paths share the same one-shot dispatch.
-                                    val stamp = lastUserSpeechDetectedTime
-                                    serviceScope.launch {
-                                        delay(550)
-                                        if (_isSessionOn.value && stamp == lastUserSpeechDetectedTime &&
-                                            _liveUserTranscript.value == utterance &&
-                                            (!preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile() || isCurrentTurnOwnerVoiceVerified) &&
-                                            openedRoomForTurn.compareAndSet(false,true)) {
-                                            TeamRoom.route(this@JarvisConversationService,route,JarvisApp.isAppForeground.value)
-                                        }
-                                    }
-                                }
                                 if (_conversationState.value == ConversationState.IDLE) {
                                     setConversationState(ConversationState.LISTENING)
                                 }
@@ -1149,7 +1051,7 @@ class JarvisConversationService : Service() {
                                 shutdownCompletely()
                                 return
                             }
-                            if (!TeamRoom.inMeeting() && isStopCommand(userText)) {
+                            if (isStopCommand(userText)) {
                                 Log.i("JarvisService", "Detected explicit stop/cancel in user speech: '$userText'. Aborting all tasks.")
                                 cancelAllActiveTools()
                                 // Part 16: "stop" also cuts the spoken answer right now
@@ -1219,7 +1121,6 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onTurnCompleted() {
-                            meetingDelegate.getAndSet(null)?.onTurnCompleted()
                             loopSuppressed = false
                             modelOutputInProgress = false
                             if (speakerBargeInPending) {
@@ -1290,21 +1191,6 @@ class JarvisConversationService : Service() {
                             }
 
                             val userUtterance = currentTurnUserText.toString().trim()
-                            val meeting = TeamRoster.command(userUtterance)
-                            if (meeting == null && !TeamRoom.inMeeting() && (JarvisApp.isAppForeground.value || ReelPlan.local(userUtterance)) &&
-                                (!ReelPlan.local(userUtterance) || openedVideoForTurn.compareAndSet(false,true)) &&
-                                com.jarvis.assistant.ui.teams.VideoStudio.voice(this@JarvisConversationService,userUtterance)) {
-                                hasExecutedCommandInCurrentTurn=true
-                            }
-                            if (TeamRoom.inMeeting()) {
-                                hasExecutedCommandInCurrentTurn = true
-                                if (meeting == null && userUtterance.isNotBlank() && sentQuestion.compareAndSet(false,true)) TeamRoom.question(userUtterance)
-                            }
-                            if (meeting != null) {
-                                hasExecutedCommandInCurrentTurn = true
-                                if (openedRoomForTurn.compareAndSet(false,true))
-                                    TeamRoom.route(this@JarvisConversationService, meeting, JarvisApp.isAppForeground.value)
-                            }
                             val assistantText = currentTurnAssistantText.toString().lowercase(Locale.ROOT)
                             val isConfused = assistantText.contains("not understand") ||
                                     assistantText.contains("didn't understand") ||
@@ -1542,14 +1428,6 @@ class JarvisConversationService : Service() {
                         }
 
                         override fun onToolCall(callId: String, name: String, args: JSONObject) {
-                            if (!TeamRoom.inMeeting() && ReelPlan.local(_liveUserTranscript.value)) {
-                                liveWebSocket?.sendToolResponse(callId,name,JSONObject().put("error","Handled locally by Video Studio. Do not invoke tools."))
-                                return
-                            }
-                            if (TeamRoom.inMeeting() || TeamRoster.command(_liveUserTranscript.value) != null) {
-                                liveWebSocket?.sendToolResponse(callId, name, JSONObject().put("error", "Discussion only"))
-                                return
-                            }
                             if (waitingForInterruptedTurn()) return
                             hasExecutedCommandInCurrentTurn = true
                             val isLeaseActive = (System.currentTimeMillis() - lastOwnerVerifiedTimestamp) < 120_000L
@@ -1592,7 +1470,6 @@ class JarvisConversationService : Service() {
             }
         }
 
-        val roomOnset = com.jarvis.assistant.ui.teams.MeetingOnset()
         val capture = AudioRecorder { chunk, amplitude, frequencyData ->
             if (_isSessionOn.value) {
                 val now = System.currentTimeMillis()
@@ -1617,10 +1494,6 @@ class JarvisConversationService : Service() {
                     // near-end speech candidate rather than blindly forwarding playback echo.
                     val ws = liveWebSocket
                     val ready = ws?.isSessionReady() == true && tts?.isSpeaking != true
-                    val aec = audioRecorder?.hasActiveEchoCancellation() == true
-                    val roomFrames = if (ready && !hasHeadset && TeamRoom.inMeeting() && audioPlayer?.meetingPitch != null)
-                        roomOnset.push(chunk, amplitude, frequencyData.pitchHz, ambientNoiseFloor, playbackReferenceLevel, aec)
-                    else { roomOnset.reset(); null }
                     val onset = if (hasHeadset) {
                         speakerBargeInGate.reset()
                         if (!ready || amplitude <= 0.25f || chunk.isEmpty()) headsetOnset.clear()
@@ -1629,14 +1502,11 @@ class JarvisConversationService : Service() {
                     } else {
                         headsetOnset.clear()
                         speakerBargeInGate.offer(chunk, frequencyData, ambientNoiseFloor, playbackReferenceLevel,
-                            ready && aec) ?: roomFrames
+                            ready && audioRecorder?.hasActiveEchoCancellation() == true)
                     }
                     if (onset != null && ws != null && ws.isSessionReady()) {
-                        roomOnset.reset()
-                        val inRoom = TeamRoom.inMeeting()
-                        if (inRoom) TeamRoom.userSpeaking()
                         beginInterruption()
-                        if (!inRoom) cancelAllActiveTools()
+                        cancelAllActiveTools()
                         autonomousTaskGoal = ""
                         autoResumeAwaitingResponse = false
                         lastUserSpeechDetectedTime = now
@@ -1653,7 +1523,7 @@ class JarvisConversationService : Service() {
                     return@AudioRecorder
                 }
                 speakerBargeInGate.reset()
-                roomOnset.reset()
+
                 headsetOnset.clear()
                 // A single sender preserves PCM order. Keep recent speech, not the first second
                 // of setup silence, and never retain samples across mute.
@@ -1697,7 +1567,6 @@ class JarvisConversationService : Service() {
                     if (consecutiveVoicedFrames >= VAD_START_FRAMES) {
                         if (!hasSpeechInCurrentUtterance) {
                             pendingFinalization.set(false)
-                            if (TeamRoom.inMeeting()) TeamRoom.userSpeaking()
                             directCommand = null
                             loopSuppressed = false
                             if (_conversationState.value != ConversationState.LISTENING) currentTurnUserText.clear()
@@ -1904,21 +1773,6 @@ class JarvisConversationService : Service() {
             try {
                 toolExecutionMutex.withLock {
                     if (!isActive) return@withLock
-                    // The transcript may still be arriving when a search tool is requested.
-                    // Recheck after verification or a queue wait, before opening another app.
-                    if (name in setOf("web_search","open_app","open_website","search_in_chrome","plan_task","click_ui_element","type_text")) {
-                        if (!isAutonomousTaskRunning && (_liveUserTranscript.value.isBlank() || hasSpeechInCurrentUtterance)) delay(400)
-                        val spoken = _liveUserTranscript.value.ifBlank { if(isAutonomousTaskRunning) autonomousTaskGoal else "" }
-                        if (ReelPlan.blockFlow(spoken,args.toString())) {
-                            liveWebSocket?.sendToolResponse(callId,name,JSONObject().put("success",false)
-                                .put("error","Flow was not requested. Stop web automation. Leave video creation to JARVIS Video Studio."))
-                            return@withLock
-                        }
-                        if (!TeamRoom.inMeeting() && ReelPlan.local(_liveUserTranscript.value)) {
-                            liveWebSocket?.sendToolResponse(callId,name,JSONObject().put("error","Local Video Studio request. Stop tool calls."))
-                            return@withLock
-                        }
-                    }
                     isExecutingTool = true
                     try {
                         // Web search and visual math call Gemini over the network and may need longer.
@@ -1929,13 +1783,6 @@ class JarvisConversationService : Service() {
                         val toolTimeoutMs = if (needsLongTimeout) 50_000L else automationToolTimeoutMs()
                         withTimeout(toolTimeoutMs) {
                             val app = application as? JarvisApp ?: return@withTimeout
-                            fun rejectUnrequestedFlow(target:String):Boolean {
-                                val heard=_liveUserTranscript.value.ifBlank { autonomousTaskGoal }
-                                if (!ReelPlan.blockFlow(heard,target)) return false
-                                liveWebSocket?.sendToolResponse(callId,name,JSONObject().put("success",false)
-                                    .put("error","Google Flow not requested. Do not open Chrome."))
-                                return true
-                            }
 
                 val isAutomationTool = name in setOf(
                     "open_app", "open_website", "search_in_chrome",
@@ -2152,7 +1999,6 @@ class JarvisConversationService : Service() {
 
                         // 1. FAST PATH: Web platform tools (Google Flow, Runway, etc.) -> open directly in Chrome without scanning apps!
                         val directWebUrl = app.phoneControlManager.parseTargetUrl(appName)
-                        if (directWebUrl!=null && rejectUnrequestedFlow(directWebUrl)) return@withTimeout
                         if (directWebUrl != null) {
                             if (directWebUrl.contains("flow.google", ignoreCase = true) && isFlowCreationIntent(autonomousTaskGoal)) {
                                 isGoogleFlowCreationTask = true
@@ -2262,7 +2108,6 @@ class JarvisConversationService : Service() {
                             targetUrls.add("https://www.google.com/search?q=${Uri.encode(query)}")
                         }
                         val primaryUrl = targetUrls.firstOrNull() ?: ""
-                        if (targetUrls.any { rejectUnrequestedFlow(it) }) return@withTimeout
                         if (targetUrls.any { it.contains("flow.google", ignoreCase = true) } && isFlowCreationIntent(autonomousTaskGoal)) {
                             isGoogleFlowCreationTask = true
                         }
@@ -2308,7 +2153,6 @@ class JarvisConversationService : Service() {
                     "search_in_chrome" -> {
                         val query = args.optString("query", "").trim()
                         val extracted = app.phoneControlManager.extractUrlsFromText(query)
-                        if(extracted.any { rejectUnrequestedFlow(it) }) return@withTimeout
                         if (extracted.isNotEmpty()) {
                             val ok = executeSerializedTaskMutation("open-search-results") {
                                 app.phoneControlManager.openUrlsInChromeTabs(extracted)
@@ -2323,7 +2167,6 @@ class JarvisConversationService : Service() {
                             }
                         } else {
                             val targetUrl = app.phoneControlManager.parseTargetUrl(query)
-                        if (targetUrl!=null && rejectUnrequestedFlow(targetUrl)) return@withTimeout
                             val searchUrl = targetUrl ?: "https://www.google.com/search?q=${Uri.encode(query)}"
                             val ok = executeSerializedTaskMutation("open-search-url") {
                                 app.phoneControlManager.openUrlsInChromeTabs(listOf(searchUrl))

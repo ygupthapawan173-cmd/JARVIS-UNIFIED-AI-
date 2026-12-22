@@ -174,9 +174,6 @@ class SettingsFragment : Fragment() {
         binding.rowCallAssistant.setOnClickListener {
             startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.CallAssistantActivity::class.java))
         }
-        binding.rowTeams.setOnClickListener {
-            startActivity(Intent(requireContext(), com.jarvis.assistant.ui.teams.TeamRoom::class.java))
-        }
         binding.rowPlugins.setOnClickListener {
             startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.PluginsActivity::class.java))
         }

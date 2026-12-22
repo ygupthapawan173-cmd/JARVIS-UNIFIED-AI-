@@ -41,7 +41,6 @@ class GeminiLiveWebSocket(
             .build()
     }
 
-    var discussionOnly = false
     private val client = sharedClient
 
     @Volatile private var activeModel: String = when (model) {
@@ -264,7 +263,7 @@ class GeminiLiveWebSocket(
                         })
                     }
                 })
-                if (!discussionOnly) put("tools", JSONArray().put(JSONObject().apply {
+                put("tools", JSONArray().put(JSONObject().apply {
                     put("functionDeclarations", JSONArray().apply {
                         // Native development only opens a reviewed workflow; never authorizes GitHub writes.
                         put(JSONObject().apply {
@@ -974,19 +973,7 @@ class GeminiLiveWebSocket(
     /**
      * Sends a text prompt to Gemini Live using the client_content turn protocol.
      */
-    fun sendMeetingText(text:String):Boolean {
-        if (!isSessionReady() || text.isBlank()) return false
-        return runCatching {
-            val msg = JSONObject().put("realtimeInput",JSONObject().put("text",text))
-            webSocket?.send(msg.toString()) == true
-        }.getOrDefault(false)
-    }
-
     fun sendClientContent(text: String) {
-        if (discussionOnly) {
-            if (!sendMeetingText(text)) listener.onError("Text turn disconnected",true,"CONNECTION_FAILED")
-            return
-        }
         if (!isConnected.get() || !isSetupComplete.get() || text.isBlank()) return
         try {
             val msg = JSONObject().apply {
@@ -1001,7 +988,7 @@ class GeminiLiveWebSocket(
                 })
             }
             webSocket?.send(msg.toString())
-            if (!discussionOnly) Log.d(TAG, "Sent client_content: $text")
+            Log.d(TAG, "Sent client_content: $text")
         } catch (e: Exception) {
             Log.e(TAG, "sendClientContent failed: ${e.message}", e)
         }

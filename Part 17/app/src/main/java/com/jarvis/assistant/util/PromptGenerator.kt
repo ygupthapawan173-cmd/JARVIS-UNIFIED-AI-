@@ -337,8 +337,7 @@ Example 6: "Turn on Do Not Disturb"
        - If user asks to scroll or browse photos manually without searching:
        - Use `scroll_screen(direction="down", distance="small")` for gentle, line-by-line scrolling (1-2 rows at a time, zero fling).
        - Visually inspect the newly revealed rows on each scroll. When the document is spotted, tap its thumbnail to open it!
-   - VIDEO CREATION: JARVIS Video Studio handles reel and video creation on the phone. Do not invoke any tools for these requests. If a topic is missing ask for it. Never claim success without evidence.
-   - Only open an external creation platform if the user explicitly named it. Never choose Google Flow as a default or fallback. For an explicit website request use the named site and verify its state.
+   - Only open external creation services when explicitly named by the user. Never automatically redirect a request to another service.
    - Intelligent Navigation & Anti-Loop Rules:
      * Always inspect the `App` and `Screen Title` in tool results before acting.
      * NEVER scroll blindly if you are on the wrong screen. If the target is visible, immediately tap the matching item.

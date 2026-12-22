@@ -26,8 +26,8 @@ android {
         minSdk = 26
         targetSdk = 34
         // Reserve the following build number for a signed recovery APK.
-        versionCode = 317
-        versionName = "9.0.20"
+        versionCode = 319
+        versionName = "9.0.21"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -199,8 +199,6 @@ androidComponents.onVariants { variant ->
 dependencies {
     sourceIndexCompiler("org.jetbrains.kotlin:kotlin-compiler-embeddable:2.0.20")
     sourceIndexCompiler("com.google.code.gson:gson:2.10.1")
-    implementation("androidx.media3:media3-transformer:1.4.1")
-    implementation("androidx.media3:media3-effect:1.4.1")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
