@@ -39,6 +39,7 @@ import org.vosk.android.SpeechService
 import com.jarvis.assistant.audio.AudioPlayer
 import com.jarvis.assistant.audio.AudioRecorder
 import com.jarvis.assistant.audio.FreshPcmBuffer
+import com.jarvis.assistant.audio.VoiceTurnGate
 import com.jarvis.assistant.data.model.ConversationState
 import com.jarvis.assistant.network.GeminiLiveWebSocket
 import com.jarvis.assistant.network.LiveStreamGuard
@@ -250,7 +251,14 @@ class JarvisConversationService : Service() {
 
         fun sendTextMessage(text: String) {
             val instance = activeInstance ?: return
-            instance.liveWebSocket?.sendClientContent(text)
+            val socket = instance.liveWebSocket ?: return
+            if (text.isBlank() || !socket.isSessionReady()) return
+            // An explicit in-app typed request is not a biometric match or lease renewal.
+            synchronized(instance.voiceTurnGate) {
+                instance.beginOwnerTurn(trustedInput = true, inheritLease = false)
+                synchronized(instance.currentTurnUserText) { instance.currentTurnUserText.clear() }
+            }
+            socket.sendClientContent(text)
             JarvisApp.instance.chatRepository.addTurn(text, "")
         }
 
@@ -270,7 +278,7 @@ class JarvisConversationService : Service() {
     // --- Active-conversation components ---
     @Volatile private var audioRecorder: AudioRecorder? = null
     private var liveSetupJob: Job? = null
-    private val pendingFinalization = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val voiceTurnGate = VoiceTurnGate()
     @Volatile private var loopSuppressed = false
     private val headsetOnset = java.util.ArrayDeque<ByteArray>()
     private var audioPlayer: AudioPlayer? = null
@@ -278,6 +286,7 @@ class JarvisConversationService : Service() {
     private var inactivityJob: Job? = null
     private val currentTurnAssistantText = StringBuilder()
     private val currentTurnUserText = StringBuilder()
+    private fun userTranscriptSnapshot(): String = synchronized(currentTurnUserText) { currentTurnUserText.toString() }
     @Volatile private var lastUserSpeechDetectedTime = 0L
     @Volatile private var lastPlaybackEndTime = 0L
     private val speakerBargeInGate = com.jarvis.assistant.audio.SpeakerBargeInGate()
@@ -298,10 +307,8 @@ class JarvisConversationService : Service() {
     @Volatile
     private var isExecutingTool = false
     private val currentUtteranceAudioStream = java.io.ByteArrayOutputStream()
-    @Volatile
-    private var isCurrentTurnOwnerVoiceVerified = false
-    @Volatile
-    private var lastOwnerVerifiedTimestamp = 0L
+    private val isCurrentTurnOwnerVoiceVerified: Boolean
+        get() = !ownerCheckRequired() || voiceTurnGate.isVerified()
     private val preSpeechRingBuffer = java.util.ArrayDeque<ByteArray>(12)
     private val audioConversationGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     @Volatile private var startupAudioBuffer: FreshPcmBuffer? = null
@@ -375,7 +382,7 @@ class JarvisConversationService : Service() {
     }
 
     private fun automationToolTimeoutMs(): Long {
-        val goal = autonomousTaskGoal.ifBlank { currentTurnUserText.toString() }.lowercase(Locale.ROOT)
+        val goal = autonomousTaskGoal.ifBlank { userTranscriptSnapshot() }.lowercase(Locale.ROOT)
         val bulk = com.jarvis.assistant.automation.agent.TaskGoal.fromUserUtterance(goal).isBulkAction
         return when {
             bulk && goal.contains("instagram") -> 480_000L
@@ -513,8 +520,33 @@ class JarvisConversationService : Service() {
     }
 
     // Pending tool call queue: tool calls are queued when owner voice verification hasn't completed yet
-    private data class PendingToolCall(val callId: String, val name: String, val args: JSONObject)
+    private data class PendingToolCall(
+        val callId: String, val name: String, val args: JSONObject,
+        val turnId: Long, val socket: GeminiLiveWebSocket, val transcript: String
+    )
     private val pendingToolCalls = java.util.concurrent.ConcurrentLinkedQueue<PendingToolCall>()
+
+    private fun ownerCheckRequired() = preferences.isOwnerVoiceEnabled && preferences.hasOwnerVoiceProfile()
+
+    private fun beginOwnerTurn(trustedInput: Boolean = false, inheritLease: Boolean = true): Long {
+        val turn = voiceTurnGate.begin(trustedInput, inheritLease && ownerCheckRequired(), SystemClock.elapsedRealtime())
+        pendingToolCalls.removeIf { !voiceTurnGate.isCurrent(it.turnId) }
+        return turn
+    }
+
+    private fun resetVoiceTurnForTransport() = synchronized(voiceTurnGate) {
+        beginOwnerTurn()
+        synchronized(currentTurnAssistantText) { currentTurnAssistantText.clear() }
+        synchronized(currentTurnUserText) { currentTurnUserText.clear() }
+        _liveAssistantResponse.value = ""
+        _liveUserTranscript.value = ""
+        hasSpeechInCurrentUtterance = false
+        hasSignalledUtteranceEnd = false
+        consecutiveVoicedFrames = 0
+        totalVoicedFramesInCurrentUtterance = 0
+        synchronized(currentUtteranceAudioStream) { currentUtteranceAudioStream.reset() }
+        synchronized(preSpeechRingBuffer) { preSpeechRingBuffer.clear() }
+    }
 
     /** Real-time video and audio are concurrent input modalities in Gemini Live. */
     fun canSendVideoFrame(): Boolean {
@@ -764,13 +796,17 @@ class JarvisConversationService : Service() {
     // A network pause or a flush must not clear the user transcript before the server finishes.
     private fun finishAfterPlayback() {
         if (modelOutputInProgress || speakerBargeInPending || speakerBargeInCapture ||
-            audioPlayer?.isPlaying() == true || !pendingFinalization.compareAndSet(true, false)) return
-        finalizeTurn()
-        if (_isSessionOn.value) setConversationState(ConversationState.IDLE)
+            audioPlayer?.isPlaying() == true) return
+        synchronized(voiceTurnGate) {
+            if (modelOutputInProgress || speakerBargeInPending || speakerBargeInCapture ||
+                !voiceTurnGate.claimFinalization()) return
+            finalizeTurn()
+            if (_isSessionOn.value) setConversationState(ConversationState.IDLE)
+        }
     }
 
     private fun beginInterruption() {
-        pendingFinalization.set(false)
+        beginOwnerTurn()
         speakerBargeInDeadline = SystemClock.elapsedRealtime() + 4000L
         speakerBargeInPending = modelOutputInProgress
         speakerBargeInCapture = true
@@ -778,14 +814,13 @@ class JarvisConversationService : Service() {
         suppressAudioUntilTurnComplete = false
         audioPlayer?.flush()
         runCatching { tts?.stop() }
-        currentTurnUserText.clear()
+        synchronized(currentTurnUserText) { currentTurnUserText.clear() }
         currentTurnAssistantText.clear()
         _liveUserTranscript.value = ""
         _liveAssistantResponse.value = ""
         hasExecutedCommandInCurrentTurn = false
         directCommand = null
         lastHandledCommandText = ""
-        pendingToolCalls.clear()
         hasSpeechInCurrentUtterance = false
         hasSignalledUtteranceEnd = false
         consecutiveVoicedFrames = 0
@@ -864,7 +899,7 @@ class JarvisConversationService : Service() {
         headsetOnset.clear()
         suppressAudioUntilTurnComplete = false
         loopSuppressed = false
-        pendingFinalization.set(false)
+        voiceTurnGate.cancelFinalization()
         playbackReferenceLevel = 0f
         modelOutputInProgress = false
         speakerBargeInPending = false
@@ -874,13 +909,14 @@ class JarvisConversationService : Service() {
         lastResponseTimedOut = false
         val now = System.currentTimeMillis()
         lastUserSpeechDetectedTime = now
-        lastOwnerVerifiedTimestamp = now
-        isCurrentTurnOwnerVoiceVerified = !preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile()
-        pendingToolCalls.clear()
+        synchronized(voiceTurnGate) {
+            if (!wakeTriggered) voiceTurnGate.clearLease()
+            beginOwnerTurn()
+        }
         hasSpeechInCurrentUtterance = false
         hasSignalledUtteranceEnd = false
         currentTurnAssistantText.clear()
-        currentTurnUserText.clear()
+        synchronized(currentTurnUserText) { currentTurnUserText.clear() }
         startInactivityTimer()
         setConversationState(ConversationState.IDLE)
         updateNotification()
@@ -924,11 +960,17 @@ class JarvisConversationService : Service() {
                     voiceName = preferences.voice,
                     systemPrompt = systemPrompt,
                     listener = object : GeminiLiveWebSocket.Listener {
+                        private var hasConnectionAttempt = false
                         override fun onConnectionStateChanged(status: String) {
                             if (!isCurrentAudioSession()) return
                             _connectionStatus.value = status
                             updateNotification()
-                            if (status == "CONNECTING...") pendingToolCalls.clear()
+                            if (status == "CONNECTING...") {
+                                // Keep the first startup utterance; a replacement attempt cannot
+                                // inherit uncompleted verification work.
+                                if (hasConnectionAttempt) resetVoiceTurnForTransport()
+                                hasConnectionAttempt = true
+                            }
                             if (status == "LIVE") {
                                 _liveError.value = null
                                 // The capture thread drains only fresh PCM for this socket attempt.
@@ -958,9 +1000,9 @@ class JarvisConversationService : Service() {
 
                         override fun onTransportRetired() {
                             if (!isCurrentAudioSession()) return
-                            // Discard only the retired response. Do not finalize a partial transcript
-                            // or allow queued hardware/software PCM to play into the next attempt.
-                            pendingFinalization.set(false)
+                            // Invalidate verification work, incomplete transcripts and retired PCM.
+                            // A genuinely matched, unexpired lease keeps its existing fixed lifetime.
+                            resetVoiceTurnForTransport()
                             modelOutputInProgress = false
                             speakerBargeInPending = false
                             speakerBargeInCapture = false
@@ -1047,8 +1089,11 @@ class JarvisConversationService : Service() {
                             if (!isCurrentAudioSession()) return
                             lastUserSpeechDetectedTime = System.currentTimeMillis()
                             val trimmed = textChunk.trim()
+                            var transcriptTurn = voiceTurnGate.current()
                             if (trimmed.isNotEmpty()) {
-                                val startsNewUserTurn = currentTurnUserText.isEmpty()
+                                val startsNewUserTurn = userTranscriptSnapshot().isEmpty()
+                                transcriptTurn = if (startsNewUserTurn && !hasSpeechInCurrentUtterance)
+                                    beginOwnerTurn() else voiceTurnGate.current()
                                 val answeringTaskBlocker = startsNewUserTurn && isAutonomousTaskRunning && autonomousWaitingForUser
                                 if (answeringTaskBlocker) {
                                     autonomousWaitingForUser = false
@@ -1083,16 +1128,22 @@ class JarvisConversationService : Service() {
                                         autonomousTaskGoal = ""
                                     }
                                 }
-                                LiveStreamGuard.append(currentTurnUserText, trimmed)
-                                _liveUserTranscript.value = currentTurnUserText.toString().trim()
+                                synchronized(voiceTurnGate) {
+                                    if (!voiceTurnGate.isCurrent(transcriptTurn)) return
+                                    synchronized(currentTurnUserText) {
+                                        LiveStreamGuard.append(currentTurnUserText, trimmed)
+                                        _liveUserTranscript.value = userTranscriptSnapshot().trim()
+                                    }
+                                }
                                 if (_conversationState.value == ConversationState.IDLE) {
                                     setConversationState(ConversationState.LISTENING)
                                 }
                             }
                             lastResponseTimedOut = false
                             updateNotification()
-                            val userText = currentTurnUserText.toString().lowercase(Locale.ROOT)
-                            if (isExplicitShutdownCommand(userText)) {
+                            val userText = userTranscriptSnapshot().lowercase(Locale.ROOT)
+                            if (!voiceTurnGate.isCurrent(transcriptTurn)) return
+                            if (isExplicitShutdownCommand(userText) && voiceTurnGate.authorized(transcriptTurn, ownerCheckRequired())) {
                                 Log.i("JarvisService", "Detected shutdown command in user speech: '$userText'")
                                 shutdownCompletely()
                                 return
@@ -1104,7 +1155,7 @@ class JarvisConversationService : Service() {
                                 suppressAudioUntilTurnComplete = true
                                 audioPlayer?.flush()
                             }
-                            if (isExplicitStandbyCommand(userText)) {
+                            if (isExplicitStandbyCommand(userText) && voiceTurnGate.authorized(transcriptTurn, ownerCheckRequired())) {
                                 Log.i("JarvisService", "Detected explicit background / standby command in user speech: '$userText'")
                                 minimizeToHomeScreen()
                                 enterStandby(announce = true)
@@ -1116,7 +1167,7 @@ class JarvisConversationService : Service() {
                         override fun onInterrupted() {
                             if (!isCurrentAudioSession()) return
                             modelOutputInProgress = false
-                            pendingFinalization.set(false)
+                            voiceTurnGate.cancelFinalization()
                             loopSuppressed = false
                             if (speakerBargeInPending || speakerBargeInCapture) {
                                 // This acknowledges the old answer; preserve the new utterance/onset.
@@ -1126,7 +1177,7 @@ class JarvisConversationService : Service() {
                             }
                             val hasHeadset = headsetAudioRouter?.isHeadsetConnected() == true
                             Log.w("JarvisService", "onInterrupted received from server (hasHeadset=$hasHeadset, state=${_conversationState.value})")
-                            val userTurnInProgress = hasSpeechInCurrentUtterance || currentTurnUserText.isNotBlank()
+                            val userTurnInProgress = hasSpeechInCurrentUtterance || userTranscriptSnapshot().isNotBlank()
                             val isOwnAutoResumeInterrupt = autoResumeAwaitingResponse &&
                                 !userTurnInProgress
                             if (isOwnAutoResumeInterrupt) {
@@ -1139,7 +1190,7 @@ class JarvisConversationService : Service() {
                                     autonomousAudioBufferBytes = 0
                                 }
                                 cancelAllActiveTools()
-                                if (userTurnInProgress && !isExplicitContinuationUtterance(currentTurnUserText.toString())) {
+                                if (userTurnInProgress && !isExplicitContinuationUtterance(userTranscriptSnapshot())) {
                                     autonomousTaskGoal = ""
                                     autonomousContinuationAttempts = 0
                                     autoResumeAwaitingResponse = false
@@ -1154,14 +1205,14 @@ class JarvisConversationService : Service() {
                             if (!userTurnInProgress) {
                                 directCommand = null
                                 hasExecutedCommandInCurrentTurn = false
-                                currentTurnUserText.clear()
+                                synchronized(currentTurnUserText) { currentTurnUserText.clear() }
                                 _liveUserTranscript.value = ""
                                 hasSpeechInCurrentUtterance = false
                                 hasSignalledUtteranceEnd = false
                                 consecutiveVoicedFrames = 0
                                 totalVoicedFramesInCurrentUtterance = 0
                                 synchronized(currentUtteranceAudioStream) { currentUtteranceAudioStream.reset() }
-                                isCurrentTurnOwnerVoiceVerified = !preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile()
+                                beginOwnerTurn()
                             }
                             setConversationState(if (userTurnInProgress) ConversationState.LISTENING else ConversationState.IDLE)
                             updateNotification()
@@ -1177,6 +1228,8 @@ class JarvisConversationService : Service() {
                                 audioChunksReceivedInTurn = 0
                                 return
                             }
+                            val completedTurn = voiceTurnGate.current()
+                            if (!voiceTurnGate.seal(completedTurn)) return
                             speakerBargeInCapture = false
                             autoResumeAwaitingResponse = false
                             thinkingTimeoutJob?.cancel()
@@ -1202,13 +1255,17 @@ class JarvisConversationService : Service() {
                                 rememberAutonomousSpokenUpdate(assistantTurnText)
                             }
                             audioPlayer?.notifyTurnComplete()
-                            val hadSpeech = hasSpeechInCurrentUtterance
-                            audioChunksReceivedInTurn = 0
-                            suppressAudioUntilTurnComplete = false
-                            hasSpeechInCurrentUtterance = false
-                            hasSignalledUtteranceEnd = false
-                            consecutiveVoicedFrames = 0
-                            totalVoicedFramesInCurrentUtterance = 0
+                            val hadSpeech = synchronized(voiceTurnGate) {
+                                if (!voiceTurnGate.isCurrent(completedTurn)) return
+                                val had = hasSpeechInCurrentUtterance
+                                audioChunksReceivedInTurn = 0
+                                suppressAudioUntilTurnComplete = false
+                                hasSpeechInCurrentUtterance = false
+                                hasSignalledUtteranceEnd = false
+                                consecutiveVoicedFrames = 0
+                                totalVoicedFramesInCurrentUtterance = 0
+                                had
+                            }
                             if (_conversationState.value == ConversationState.THINKING && (audioPlayer == null || !audioPlayer!!.isPlaying())) {
                                 setConversationState(ConversationState.IDLE)
                             }
@@ -1216,11 +1273,11 @@ class JarvisConversationService : Service() {
                             updateNotification()
 
                             // Owner voice gating: if owner-only mode is active and speaker was not verified, ignore turn completely
-                            val hasActualSpeechInThisTurn = currentTurnUserText.isNotEmpty() || hadSpeech
-                            val isLeaseActive = (System.currentTimeMillis() - lastOwnerVerifiedTimestamp) < 120_000L
+                            val hasActualSpeechInThisTurn = userTranscriptSnapshot().isNotEmpty() || hadSpeech
+                            if (!voiceTurnGate.isCurrent(completedTurn)) return
 
-                            if (preferences.isOwnerVoiceEnabled && preferences.hasOwnerVoiceProfile() && !isCurrentTurnOwnerVoiceVerified && !isLeaseActive && hasActualSpeechInThisTurn) {
-                                val nonOwnerUtterance = currentTurnUserText.toString().trim()
+                            if (!voiceTurnGate.authorized(completedTurn, ownerCheckRequired()) && hasActualSpeechInThisTurn) {
+                                val nonOwnerUtterance = userTranscriptSnapshot().trim()
                                 Log.w("JarvisService", "Turn completed by NON-OWNER: Suppressing response and logging ignored.")
                                 val app = application as? JarvisApp
                                 val loggedQuery = if (nonOwnerUtterance.isNotEmpty()) nonOwnerUtterance else "(Unrecognized voice)"
@@ -1229,16 +1286,19 @@ class JarvisConversationService : Service() {
                                     jarvisText = "[IGNORED] Voice not recognized as owner"
                                 )
                                 audioPlayer?.flush()
-                                currentTurnAssistantText.clear()
-                                currentTurnUserText.clear()
-                                _liveAssistantResponse.value = ""
-                                _liveUserTranscript.value = ""
-                                processPendingToolCalls(verified = false)
+                                synchronized(voiceTurnGate) {
+                                    if (!voiceTurnGate.isCurrent(completedTurn)) return
+                                    synchronized(currentTurnAssistantText) { currentTurnAssistantText.clear() }
+                                    synchronized(currentTurnUserText) { currentTurnUserText.clear() }
+                                    _liveAssistantResponse.value = ""
+                                    _liveUserTranscript.value = ""
+                                }
+                                processPendingToolCalls(completedTurn, verified = false)
                                 setConversationState(ConversationState.IDLE)
                                 return
                             }
 
-                            val userUtterance = currentTurnUserText.toString().trim()
+                            val userUtterance = userTranscriptSnapshot().trim()
                             val assistantText = currentTurnAssistantText.toString().lowercase(Locale.ROOT)
                             val isConfused = assistantText.contains("not understand") ||
                                     assistantText.contains("didn't understand") ||
@@ -1253,19 +1313,11 @@ class JarvisConversationService : Service() {
                                 if (isConfused || assistantText.contains("అర్థం కాలేదు") || assistantText.contains("తెలియదు")) {
                                     Evolution.record(applicationContext, Area.topic(userUtterance), Outcome.UNANSWERED)
                                 }
-                                checkAndExecuteCommand(userUtterance, deviceOnly = isConfused)
+                                checkAndExecuteCommand(userUtterance, deviceOnly = isConfused, turnId = completedTurn)
                             }
 
-                            // Reset verification flag for the next conversational turn
-                            if (preferences.isOwnerVoiceEnabled && preferences.hasOwnerVoiceProfile()) {
-                                // Keep verification active if within the owner session lease window.
-                                // This prevents the owner from being re-challenged every single turn.
-                                val leaseStillActive = (System.currentTimeMillis() - lastOwnerVerifiedTimestamp) < 120_000L
-                                if (!leaseStillActive) {
-                                    isCurrentTurnOwnerVoiceVerified = false
-                                }
-                            }
-                            pendingToolCalls.clear()
+                            // Only retire calls belonging to this completed turn.
+                            pendingToolCalls.removeIf { it.turnId == completedTurn }
 
                             if (!lastCompletedTaskSummary.isNullOrBlank()) {
                                 val summaryToSpeak = lastCompletedTaskSummary
@@ -1417,8 +1469,7 @@ class JarvisConversationService : Service() {
                                     serviceScope.launch { _events.emit("The task is blocked because it did not reach a verified result within the automatic recovery limit.") }
                                 }
                             }
-                            pendingFinalization.set(true)
-                            finishAfterPlayback()
+                            if (voiceTurnGate.requestFinalization(completedTurn)) finishAfterPlayback()
                         }
 
                         override fun onError(message: String, isFatal: Boolean, errorCode: String?) {
@@ -1479,17 +1530,29 @@ class JarvisConversationService : Service() {
                         override fun onToolCall(callId: String, name: String, args: JSONObject) {
                             if (!isCurrentAudioSession()) return
                             if (waitingForInterruptedTurn()) return
-                            hasExecutedCommandInCurrentTurn = true
-                            val isLeaseActive = (System.currentTimeMillis() - lastOwnerVerifiedTimestamp) < 120_000L
-                            val hasNoIncomingSpeech = !hasSpeechInCurrentUtterance && currentTurnUserText.isEmpty()
-                            val isOwnerVerifiedOrAutonomous = isCurrentTurnOwnerVoiceVerified || isLeaseActive || hasNoIncomingSpeech || isAutonomousTaskRunning
-
-                            if (preferences.isOwnerVoiceEnabled && preferences.hasOwnerVoiceProfile() && !isOwnerVerifiedOrAutonomous) {
-                                Log.w("JarvisService", "QUEUED tool call '$name' (callId=$callId): Owner verification pending, will execute after silence detection confirms speaker.")
-                                pendingToolCalls.add(PendingToolCall(callId, name, args))
+                            val socket = liveWebSocket ?: return
+                            val turn = voiceTurnGate.current()
+                            if (voiceTurnGate.isSealed(turn) && !isAutonomousTaskRunning) {
+                                socket.sendToolResponse(callId, name, JSONObject().put("error", "This voice turn has already ended."))
                                 return
                             }
-                            handleToolCallExecution(callId, name, args)
+                            val request = PendingToolCall(callId, name, args, turn, socket, userTranscriptSnapshot())
+                            if (!voiceTurnGate.isCurrent(turn)) return
+                            hasExecutedCommandInCurrentTurn = true
+                            if (!voiceTurnGate.authorized(turn, ownerCheckRequired())) {
+                                if (!hasSpeechInCurrentUtterance && request.transcript.isBlank()) {
+                                    socket.sendToolResponse(callId, name, JSONObject().put("error", "No verified user request."))
+                                    return
+                                }
+                                Log.w("JarvisService", "Tool queued pending owner verification: $name")
+                                pendingToolCalls.add(request)
+                                // Close the add-versus-verify race without draining a newer turn.
+                                if (!voiceTurnGate.isCurrent(turn)) pendingToolCalls.remove(request)
+                                else if (voiceTurnGate.authorized(turn, ownerCheckRequired())) processPendingToolCalls(turn, verified = true)
+                                else if (voiceTurnGate.isSealed(turn)) processPendingToolCalls(turn, verified = false)
+                                return
+                            }
+                            handleToolCallExecution(request)
                         }
                     }
                 ).apply {
@@ -1583,7 +1646,6 @@ class JarvisConversationService : Service() {
                         hasSpeechInCurrentUtterance = true
                         totalVoicedFramesInCurrentUtterance = onset.size
                         consecutiveVoicedFrames = VAD_START_FRAMES
-                        isCurrentTurnOwnerVoiceVerified = !preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile()
                         synchronized(currentUtteranceAudioStream) {
                             onset.forEach { currentUtteranceAudioStream.write(it) }
                         }
@@ -1635,10 +1697,10 @@ class JarvisConversationService : Service() {
                     // Declare speech start only after several consecutive voiced frames (not a short noise blip)
                     if (consecutiveVoicedFrames >= VAD_START_FRAMES) {
                         if (!hasSpeechInCurrentUtterance) {
-                            pendingFinalization.set(false)
+                            beginOwnerTurn()
                             directCommand = null
                             loopSuppressed = false
-                            if (_conversationState.value != ConversationState.LISTENING) currentTurnUserText.clear()
+                            if (_conversationState.value != ConversationState.LISTENING) synchronized(currentTurnUserText) { currentTurnUserText.clear() }
                             currentTurnAssistantText.clear()
                             _liveUserTranscript.value = ""
                             _liveAssistantResponse.value = ""
@@ -1653,7 +1715,6 @@ class JarvisConversationService : Service() {
                                     }
                                 }
                             }
-                            isCurrentTurnOwnerVoiceVerified = !preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile()
                         }
                         hasSpeechInCurrentUtterance = true
                         hasSignalledUtteranceEnd = false
@@ -1661,16 +1722,17 @@ class JarvisConversationService : Service() {
                         // EARLY VOICE VERIFICATION: Verify owner as soon as we have enough voiced audio (300ms)
                         // This ensures verification completes BEFORE Gemini starts sending response audio
                         if (!isCurrentTurnOwnerVoiceVerified && preferences.isOwnerVoiceEnabled && preferences.hasOwnerVoiceProfile() && totalVoicedFramesInCurrentUtterance == 15) {
+                            val verificationTurn = voiceTurnGate.current()
                             val audioSnapshot = synchronized(currentUtteranceAudioStream) { currentUtteranceAudioStream.toByteArray() }
                             if (audioSnapshot.size >= 16000 * 2 * 0.25) {
                                 serviceScope.launch(Dispatchers.Default) {
                                     val match = com.jarvis.assistant.audio.OwnerVoiceManager.verifySpeakerAudio(audioSnapshot, preferences)
-                                    if (match.isMatch || match.distance < match.threshold * 1.35f) {
-                                        lastOwnerVerifiedTimestamp = System.currentTimeMillis()
-                                        isCurrentTurnOwnerVoiceVerified = true
-                                        Log.i("JarvisService", "EARLY voice verification PASSED: Owner confirmed during speech (dist=${match.distance}, sim=${match.similarityPercent}%)")
-                                        processPendingToolCalls(verified = true)
-                                    } else if (match.hasExtractedVector) {
+                                    if (ownerCheckRequired() && match.hasExtractedVector && (match.isMatch || match.distance < match.threshold * 1.35f)) {
+                                        if (isCurrentAudioSession() && voiceTurnGate.confirm(verificationTurn, SystemClock.elapsedRealtime())) {
+                                            Log.i("JarvisService", "Early owner voice match accepted for current turn")
+                                            processPendingToolCalls(verificationTurn, verified = true)
+                                        }
+                                    } else if (match.hasExtractedVector && voiceTurnGate.isCurrent(verificationTurn)) {
                                         Log.w("JarvisService", "EARLY voice verification FAILED: Non-owner detected (dist=${match.distance}, thr=${match.threshold})")
                                         // Don't reject yet - let silence handler do final check with more audio
                                     }
@@ -1707,47 +1769,39 @@ class JarvisConversationService : Service() {
                         // Conversational pause reached (~450ms — safe for natural Hinglish speech with inter-word pauses)
                         if (silentDuration > 450) {
                             if (speakerBargeInCapture && !hasSpeechInCurrentUtterance &&
-                                currentTurnUserText.isEmpty() && !waitingForInterruptedTurn()) {
+                                userTranscriptSnapshot().isEmpty() && !waitingForInterruptedTurn()) {
                                 speakerBargeInCapture = false
                             }
-                            if (preferences.isOwnerVoiceEnabled && preferences.hasOwnerVoiceProfile()) {
-                                val isLeaseActive = (now - lastOwnerVerifiedTimestamp) < 120_000L
-                                if (isLeaseActive) {
-                                    // Ultra-low latency: Active owner lease immediately confirms turn with 0ms delay
-                                    lastOwnerVerifiedTimestamp = now
-                                    isCurrentTurnOwnerVoiceVerified = true
-                                    processPendingToolCalls(verified = true)
+                            val verificationTurn = voiceTurnGate.current()
+                            if (ownerCheckRequired()) {
+                                if (voiceTurnGate.inheritLease(verificationTurn, SystemClock.elapsedRealtime())) {
+                                    processPendingToolCalls(verificationTurn, verified = true)
                                 } else if (!isCurrentTurnOwnerVoiceVerified) {
                                     val audioBytes = synchronized(currentUtteranceAudioStream) {
                                         currentUtteranceAudioStream.toByteArray()
                                     }
                                     if (audioBytes.size >= 16000 * 2 * 0.3) {
                                         val match = com.jarvis.assistant.audio.OwnerVoiceManager.verifySpeakerAudio(audioBytes, preferences)
-                                        if (match.isMatch || match.distance < match.threshold * 1.35f) {
-                                            lastOwnerVerifiedTimestamp = now
-                                            isCurrentTurnOwnerVoiceVerified = true
-                                            Log.i("JarvisService", "Speech verification passed: Owner confirmed (dist: ${match.distance}, sim: ${match.similarityPercent}%)")
-                                            processPendingToolCalls(verified = true)
-                                        } else {
-                                            isCurrentTurnOwnerVoiceVerified = false
-                                            audioPlayer?.flush()
-                                            currentTurnAssistantText.clear()
-                                            _liveAssistantResponse.value = ""
-                                            Log.w("JarvisService", "Speech verification rejected: Non-owner (dist: ${match.distance}, thr: ${match.threshold})")
-                                            processPendingToolCalls(verified = false)
+                                        if (!isCurrentAudioSession() || !voiceTurnGate.isCurrent(verificationTurn)) return@AudioRecorder
+                                        if (ownerCheckRequired() && match.hasExtractedVector && (match.isMatch || match.distance < match.threshold * 1.35f)) {
+                                            if (voiceTurnGate.confirm(verificationTurn, SystemClock.elapsedRealtime())) {
+                                                Log.i("JarvisService", "Owner voice match accepted for current turn")
+                                                processPendingToolCalls(verificationTurn, verified = true)
+                                            }
+                                        } else if (voiceTurnGate.deny(verificationTurn)) {
+                                            Log.w("JarvisService", "Owner voice not confirmed for current turn")
+                                            processPendingToolCalls(verificationTurn, verified = false)
                                         }
-                                    } else {
-                                        isCurrentTurnOwnerVoiceVerified = !preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile()
-                                        if (!isCurrentTurnOwnerVoiceVerified) {
-                                            processPendingToolCalls(verified = false)
-                                        }
+                                    } else if (voiceTurnGate.deny(verificationTurn)) {
+                                        processPendingToolCalls(verificationTurn, verified = false)
                                     }
                                 }
                             }
+                            if (!isCurrentAudioSession() || !voiceTurnGate.isCurrent(verificationTurn)) return@AudioRecorder
 
-                            if (totalVoicedFramesInCurrentUtterance >= VAD_MIN_UTTERANCE_FRAMES || currentTurnUserText.trim().isNotEmpty()) {
+                            if (totalVoicedFramesInCurrentUtterance >= VAD_MIN_UTTERANCE_FRAMES || userTranscriptSnapshot().trim().isNotEmpty()) {
                                 if (preferences.isOwnerVoiceEnabled && preferences.hasOwnerVoiceProfile() && !isCurrentTurnOwnerVoiceVerified) {
-                                    val nonOwnerQuery = currentTurnUserText.toString().trim()
+                                    val nonOwnerQuery = userTranscriptSnapshot().trim()
                                     Log.w("JarvisService", "Non-owner speech ended: '$nonOwnerQuery'; IGNORING utterance, suppressing reply, and recording to history.")
                                     val app = application as? JarvisApp
                                     val loggedQuery = if (nonOwnerQuery.isNotEmpty()) nonOwnerQuery else "(Unrecognized voice)"
@@ -1756,17 +1810,21 @@ class JarvisConversationService : Service() {
                                         jarvisText = "[IGNORED] Voice not recognized as owner"
                                     )
                                     audioPlayer?.flush()
-                                    currentTurnAssistantText.clear()
-                                    currentTurnUserText.clear()
-                                    _liveUserTranscript.value = ""
-                                    _liveAssistantResponse.value = ""
-                                    hasSpeechInCurrentUtterance = false
-                                    hasSignalledUtteranceEnd = false
-                                    consecutiveVoicedFrames = 0
-                                    totalVoicedFramesInCurrentUtterance = 0
-                                    synchronized(currentUtteranceAudioStream) { currentUtteranceAudioStream.reset() }
+                                    synchronized(voiceTurnGate) {
+                                        if (!voiceTurnGate.isCurrent(verificationTurn)) return@AudioRecorder
+                                        synchronized(currentTurnAssistantText) { currentTurnAssistantText.clear() }
+                                        synchronized(currentTurnUserText) { currentTurnUserText.clear() }
+                                        _liveUserTranscript.value = ""
+                                        _liveAssistantResponse.value = ""
+                                        hasSpeechInCurrentUtterance = false
+                                        hasSignalledUtteranceEnd = false
+                                        consecutiveVoicedFrames = 0
+                                        totalVoicedFramesInCurrentUtterance = 0
+                                        synchronized(currentUtteranceAudioStream) { currentUtteranceAudioStream.reset() }
+                                    }
                                     setConversationState(ConversationState.IDLE)
-                                    processPendingToolCalls(verified = false)
+                                    processPendingToolCalls(verificationTurn, verified = false)
+                                    beginOwnerTurn()
                                 } else {
                                     if (!hasSignalledUtteranceEnd) {
                                         hasSignalledUtteranceEnd = true
@@ -1782,7 +1840,8 @@ class JarvisConversationService : Service() {
                                     thinkingTimeoutJob?.cancel()
                                     thinkingTimeoutJob = serviceScope.launch {
                                         delay(15000)
-                                        if (_conversationState.value == ConversationState.THINKING && (audioPlayer == null || !audioPlayer!!.isPlaying())) {
+                                        if (isCurrentAudioSession() && voiceTurnGate.isCurrent(verificationTurn) &&
+                                            _conversationState.value == ConversationState.THINKING && (audioPlayer == null || !audioPlayer!!.isPlaying())) {
                                             Log.i("JarvisService", "Thinking timeout safety; returning to IDLE")
                                             setConversationState(ConversationState.IDLE)
                                             lastResponseTimedOut = true
@@ -1793,6 +1852,7 @@ class JarvisConversationService : Service() {
                                 }
                             } else {
                                 // Short acoustic pop / ambient noise - return cleanly to IDLE
+                                beginOwnerTurn()
                                 hasSpeechInCurrentUtterance = false
                                 hasSignalledUtteranceEnd = false
                                 setConversationState(ConversationState.IDLE)
@@ -1835,15 +1895,17 @@ class JarvisConversationService : Service() {
      * Executes a tool call from Gemini. Called both from the direct onToolCall path
      * (when owner is already verified) and from processPendingToolCalls (after verification completes).
      */
-    private fun handleToolCallExecution(callId: String, name: String, args: JSONObject) {
-        val originatingSocket = liveWebSocket ?: return
-        if (!originatingSocket.isToolCallCurrent(callId, name)) return
+    private fun handleToolCallExecution(request: PendingToolCall) {
+        val (callId, name, args, turnId, originatingSocket, requestTranscript) = request
+        if (liveWebSocket !== originatingSocket || !voiceTurnGate.authorized(turnId, ownerCheckRequired()) ||
+            !originatingSocket.isToolCallCurrent(callId, name)) return
         val job = serviceScope.launch(Dispatchers.IO) {
             val thisJob = coroutineContext[Job]
             if (thisJob != null) activeToolJobs.add(thisJob)
             try {
                 toolExecutionMutex.withLock {
                     if (!isActive || liveWebSocket !== originatingSocket ||
+                        !voiceTurnGate.authorized(turnId, ownerCheckRequired()) ||
                         !originatingSocket.isToolCallCurrent(callId, name)) return@withLock
                     isExecutingTool = true
                     try {
@@ -1873,7 +1935,7 @@ class JarvisConversationService : Service() {
                 // Owner verification and the normal execution mutex still run before this path.
                 if (!isAutonomousTaskRunning && name in setOf("scroll_screen", "press_key", "open_app",
                         "set_flashlight", "set_volume", "set_brightness") && args.optInt("app_number", 1) == 1) {
-                    val parsed = CommandParser.parse(currentTurnUserText.toString())
+                    val parsed = CommandParser.parse(requestTranscript)
                     val direct = CommandParser.directCommand(parsed, name)
                     if (direct != null) {
                         val response = JSONObject()
@@ -1907,7 +1969,7 @@ class JarvisConversationService : Service() {
                         flowPromptVerified = false
                         flowGenerationVerified = false
                         lastVerifiedFlowPrompt = ""
-                        val userText = currentTurnUserText.toString().trim()
+                        val userText = requestTranscript.trim()
                         autonomousTaskGoal = if (userText.isNotEmpty()) userText else "Complete $name automation task"
                         com.jarvis.assistant.automation.agent.AgentTaskEngine.begin(autonomousTaskGoal, "gemini-live-tools")
                         bulkEndOfListVerified = false
@@ -1948,7 +2010,7 @@ class JarvisConversationService : Service() {
                 when (name) {
                     "native_development" -> {
                         val operation = args.optString("operation", "")
-                        val request = currentTurnUserText.toString().trim()
+                        val request = requestTranscript.trim()
                         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
                         val native = com.jarvis.assistant.pro.NativeCandidate
                         if (com.jarvis.assistant.pro.VoiceBuild.reportOnly(request) &&
@@ -2428,7 +2490,7 @@ class JarvisConversationService : Service() {
                     }
 
                     "go_to_background" -> {
-                        val userAskedForStandby = isExplicitStandbyCommand(currentTurnUserText.toString())
+                        val userAskedForStandby = isExplicitStandbyCommand(requestTranscript)
                         if (!userAskedForStandby) {
                             result.put("success", false)
                             result.put("message", "REFUSED: The user's current request did not explicitly ask Jarvis to go to standby. Keep the conversation active and continue the requested task.")
@@ -2671,7 +2733,7 @@ class JarvisConversationService : Service() {
                     "qox_open_terminal" -> {
                         val opened = com.jarvis.assistant.pro.QuantProAccess.allowsTool(applicationContext, name) &&
                             !isAutonomousTaskRunning &&
-                            com.jarvis.assistant.pro.QuantOpenIntent.openFromSpeech(applicationContext,currentTurnUserText.toString())
+                            com.jarvis.assistant.pro.QuantOpenIntent.openFromSpeech(applicationContext,requestTranscript)
                         result.put("success",opened)
                         result.put("message",if(opened) "Sovereign Terminal opened." else "Explicit foreground voice request required; say Open Trading Terminal.")
                     }
@@ -2913,22 +2975,22 @@ class JarvisConversationService : Service() {
      * If [verified] is true, each queued tool call is executed via handleToolCallExecution.
      * If [verified] is false, each queued tool call gets an "access denied" error response.
      */
-    private fun processPendingToolCalls(verified: Boolean) {
-        var pending = pendingToolCalls.poll()
-        while (pending != null) {
-            val tc = pending
-            if (verified) {
-                Log.i("JarvisService", "EXECUTING queued tool call '${tc.name}' (callId=${tc.callId}): Owner verified.")
-                handleToolCallExecution(tc.callId, tc.name, tc.args)
-            } else {
-                Log.w("JarvisService", "REJECTED queued tool call '${tc.name}' (callId=${tc.callId}): Speaker is NOT verified owner.")
-                liveWebSocket?.sendToolResponse(tc.callId, tc.name, JSONObject().put("error", "Access denied: Voice does not match owner."))
+    private fun processPendingToolCalls(turnId: Long, verified: Boolean) {
+        if (!voiceTurnGate.isCurrent(turnId)) return
+        for (tc in pendingToolCalls.toList()) {
+            if (tc.turnId != turnId || !pendingToolCalls.remove(tc)) continue
+            if (!voiceTurnGate.isCurrent(turnId) || liveWebSocket !== tc.socket) continue
+            if (verified && voiceTurnGate.authorized(turnId, ownerCheckRequired())) {
+                // Same-turn transcript may have completed while biometric work was pending.
+                handleToolCallExecution(tc.copy(transcript = userTranscriptSnapshot()))
+            } else if (!verified && !voiceTurnGate.authorized(turnId, ownerCheckRequired())) {
+                tc.socket.sendToolResponse(tc.callId, tc.name, JSONObject().put("error", "Access denied: Voice does not match owner."))
             }
-            pending = pendingToolCalls.poll()
         }
     }
 
-    private fun checkAndExecuteCommand(userSpeech: String, deviceOnly: Boolean) {
+    private fun checkAndExecuteCommand(userSpeech: String, deviceOnly: Boolean, turnId: Long) {
+        if (!voiceTurnGate.authorized(turnId, ownerCheckRequired())) return
         val cleanSpeech = userSpeech.trim()
         if (cleanSpeech.isBlank()) return
 
@@ -2973,7 +3035,7 @@ class JarvisConversationService : Service() {
             pendingGenericCommand = null
             if (cmd.confirmed && genericCmd != null) {
                 Log.i("JarvisService", "User confirmed pending command: $genericCmd")
-                executeDetectedCommand(genericCmd, cleanSpeech)
+                executeDetectedCommand(genericCmd, cleanSpeech, turnId)
             } else {
                 Log.i("JarvisService", "User cancelled pending command: $genericCmd")
                 announce("Okay, I won't do that.")
@@ -2997,7 +3059,7 @@ class JarvisConversationService : Service() {
 
             lastHandledCommandText = cleanSpeech
             Log.i("JarvisService", "USER TEXT → Detected command [${parsed.matchedPattern}] confidence=${parsed.confidence}: $cmd")
-            executeDetectedCommand(cmd, cleanSpeech)
+            executeDetectedCommand(cmd, cleanSpeech, turnId)
         } else {
             Log.d("JarvisService", "No command match from user text (confidence=${parsed.confidence})")
         }
@@ -3011,7 +3073,8 @@ class JarvisConversationService : Service() {
         serviceScope.launch { _events.emit(message) }
     }
 
-    private fun executeDetectedCommand(command: com.jarvis.assistant.automation.command.JarvisCommand, source: String) {
+    private fun executeDetectedCommand(command: com.jarvis.assistant.automation.command.JarvisCommand, source: String, turnId: Long) {
+        if (!voiceTurnGate.authorized(turnId, ownerCheckRequired())) return
         if (command is com.jarvis.assistant.automation.command.JarvisCommand.GoToBackground) {
             minimizeToHomeScreen()
             enterStandby(announce = false)
@@ -3026,6 +3089,7 @@ class JarvisConversationService : Service() {
 
         serviceScope.launch {
             try {
+                if (!voiceTurnGate.authorized(turnId, ownerCheckRequired())) return@launch
                 val result = app.commandExecutor.execute(command)
                 if (command is JarvisCommand.Scroll || command is JarvisCommand.Back ||
                     command is JarvisCommand.Flash || command is JarvisCommand.OpenApp ||
@@ -3044,16 +3108,16 @@ class JarvisConversationService : Service() {
     private fun finalizeTurn() {
         val rawReply = currentTurnAssistantText.toString().trim()
         val reply = rawReply.replace(Regex("\\s+"), " ")
-        val rawQuery = currentTurnUserText.toString().trim()
+        val rawQuery = userTranscriptSnapshot().trim()
         val query = rawQuery.replace(Regex("\\s+"), " ")
         val app = application as? JarvisApp
 
-        if (query.isNotEmpty()) {
+        val isOwnerCheckPassed = !ownerCheckRequired() || isCurrentTurnOwnerVoiceVerified
+        if (query.isNotEmpty() && isOwnerCheckPassed) {
             app?.memoryManager?.learnPreferencesFromConversation(query)
         }
 
         if (reply.isNotEmpty() && app != null) {
-            val isOwnerCheckPassed = !preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile() || isCurrentTurnOwnerVoiceVerified
             if (isOwnerCheckPassed) {
                 app.chatRepository.addTurn(
                     userText = query.ifEmpty { "Spoken user query" },
@@ -3066,7 +3130,7 @@ class JarvisConversationService : Service() {
             }
         }
         currentTurnAssistantText.clear()
-        currentTurnUserText.clear()
+        synchronized(currentTurnUserText) { currentTurnUserText.clear() }
         _liveUserTranscript.value = ""
         _liveAssistantResponse.value = ""
         hasSpeechInCurrentUtterance = false
@@ -3076,15 +3140,20 @@ class JarvisConversationService : Service() {
         hasExecutedCommandInCurrentTurn = false
         directCommand = null
         lastHandledCommandText = ""
-        val prefs = (application as? JarvisApp)?.preferences
-        val isLeaseActive = (System.currentTimeMillis() - lastOwnerVerifiedTimestamp) < 30_000L
-        isCurrentTurnOwnerVoiceVerified = prefs == null || !prefs.isOwnerVoiceEnabled || !prefs.hasOwnerVoiceProfile() || isLeaseActive
-        pendingToolCalls.clear()
+        // Seal verification; retain the identity for already accepted actions and an
+        // authorized autonomous continuation until actual new input opens a turn.
+        val finishedTurn = voiceTurnGate.current()
+        voiceTurnGate.seal(finishedTurn)
+        pendingToolCalls.removeIf { it.turnId == finishedTurn }
         synchronized(currentUtteranceAudioStream) { currentUtteranceAudioStream.reset() }
     }
 
     private fun stopActiveConversation() {
         audioConversationGeneration.incrementAndGet()
+        synchronized(voiceTurnGate) {
+            voiceTurnGate.clearLease()
+            beginOwnerTurn(inheritLease = false)
+        }
         startupAudioBuffer?.close()
         startupAudioBuffer = null
         inactivityJob?.cancel()
@@ -3093,7 +3162,7 @@ class JarvisConversationService : Service() {
         liveSetupJob = null
         thinkingTimeoutJob?.cancel()
         thinkingTimeoutJob = null
-        pendingFinalization.set(false)
+        voiceTurnGate.cancelFinalization()
         cancelAllActiveTools()
         com.jarvis.assistant.automation.agent.AgentTaskEngine.resetForSession()
         _isSessionOn.value = false
@@ -3104,7 +3173,7 @@ class JarvisConversationService : Service() {
 
 
         currentTurnAssistantText.clear()
-        currentTurnUserText.clear()
+        synchronized(currentTurnUserText) { currentTurnUserText.clear() }
         hasSpeechInCurrentUtterance = false
         hasSignalledUtteranceEnd = false
 
@@ -3149,7 +3218,7 @@ class JarvisConversationService : Service() {
         isPendingBackgroundTransition = false
         stopActiveConversation()
         currentTurnAssistantText.clear()
-        currentTurnUserText.clear()
+        synchronized(currentTurnUserText) { currentTurnUserText.clear() }
         hasSpeechInCurrentUtterance = false
         hasSignalledUtteranceEnd = false
         _isStandby.value = true
@@ -3436,8 +3505,7 @@ class JarvisConversationService : Service() {
                     val currentVector = FloatArray(spkArray.length()) { i -> spkArray.getDouble(i).toFloat() }
                     val match = com.jarvis.assistant.audio.OwnerVoiceManager.verifySpeakerVector(currentVector, preferences)
                     if (match.isMatch) {
-                        lastOwnerVerifiedTimestamp = System.currentTimeMillis()
-                        isCurrentTurnOwnerVoiceVerified = true
+                        if (_isStandby.value) voiceTurnGate.recordWakeMatch(SystemClock.elapsedRealtime())
                         Log.i("JarvisService", "WAKE VERIFIED: Owner voice confirmed for '$cleanPhrase' (distance ${match.distance}).")
                     } else if (match.distance > match.threshold * 1.6f) {
                         Log.w("JarvisService", "WAKE REJECTED: speaker clearly differs (distance ${match.distance} > ${match.threshold * 1.6f}).")
@@ -3531,7 +3599,7 @@ class JarvisConversationService : Service() {
         com.jarvis.assistant.audio.JarvisSoundEffects.playWakeSound()
         exitStandbyListening()
         currentTurnAssistantText.clear()
-        currentTurnUserText.clear()
+        synchronized(currentTurnUserText) { currentTurnUserText.clear() }
         hasSpeechInCurrentUtterance = false
         hasSignalledUtteranceEnd = false
         serviceScope.launch { _wakeEvents.emit(Unit) }
