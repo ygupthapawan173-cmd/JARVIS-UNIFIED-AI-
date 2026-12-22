@@ -1,6 +1,7 @@
 package com.jarvis.assistant.ui.memory
 
 import android.os.Bundle
+import android.os.Build
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
@@ -18,7 +19,13 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.jarvis.assistant.JarvisApp
 import com.jarvis.assistant.R
 import com.jarvis.assistant.data.memory.MemoryEntity
+import com.jarvis.assistant.data.memory.MemorySearchTerms
+import com.jarvis.assistant.data.memory.PlatformMemorySearch
 import com.jarvis.assistant.databinding.ActivityMemoryBinding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -32,6 +39,7 @@ class MemoryActivity : AppCompatActivity() {
     private var allMemories: List<MemoryEntity> = emptyList()
     private var selectedCategory: String = "All"
     private var searchQuery: String = ""
+    private var searchJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         com.jarvis.assistant.util.ThemeManager.applyTheme(this)
@@ -121,26 +129,49 @@ class MemoryActivity : AppCompatActivity() {
     }
 
     private fun filterAndDisplay() {
-        val filtered = allMemories.filter { mem ->
-            val matchesCategory = (selectedCategory == "All" || mem.category.equals(selectedCategory, ignoreCase = true))
-            val matchesSearch = if (searchQuery.isBlank()) {
-                true
-            } else {
-                mem.rawText.contains(searchQuery, ignoreCase = true) ||
-                mem.key.contains(searchQuery, ignoreCase = true) ||
-                mem.category.contains(searchQuery, ignoreCase = true)
-            }
-            matchesCategory && matchesSearch
+        searchJob?.cancel()
+        val query = searchQuery
+        val candidates = allMemories.filter {
+            selectedCategory == "All" || it.category.equals(selectedCategory, ignoreCase = true)
         }
+        val literal = candidates.filter { mem ->
+            query.isBlank() || mem.rawText.contains(query, ignoreCase = true) ||
+                mem.key.contains(query, ignoreCase = true) || mem.value.contains(query, ignoreCase = true) ||
+                mem.category.contains(query, ignoreCase = true)
+        }
+        displayMemories(literal)
+        // Preserve exact, substring and punctuation searches. A word-order independent
+        // search is an additional fallback only when literal search returned nothing.
+        val terms = MemorySearchTerms.query(query)
+        if (literal.isNotEmpty() || terms.isEmpty() || candidates.isEmpty()) return
 
+        searchJob = lifecycleScope.launch {
+            delay(300)
+            val expanded = withContext(Dispatchers.IO) {
+                val documents = candidates.map {
+                    MemorySearchTerms.words(it.rawText, it.key, it.value, it.category)
+                }
+                val expected = documents.indices.filter {
+                    MemorySearchTerms.matches(documents[it], terms)
+                }.toSet()
+                // Platform AppSearch pilot: accept its result only when it agrees with
+                // deterministic local matching. Larger/older/failed cases stay in Room.
+                val indexed = if (Build.VERSION.SDK_INT >= 31 &&
+                    documents.size <= PlatformMemorySearch.MAX_DOCUMENTS && expected.isNotEmpty()
+                ) PlatformMemorySearch.search(applicationContext, documents, terms) else null
+                val matched = indexed?.takeIf { it == expected } ?: expected
+                candidates.filterIndexed { index, _ -> index in matched }
+            }
+            // The job is cancelled by every query, category or Room snapshot change.
+            // A removed/edited row from an older snapshot cannot be submitted.
+            displayMemories(expanded)
+        }
+    }
+
+    private fun displayMemories(filtered: List<MemoryEntity>) {
         binding.tvMemoryCount.text = "SAVED MEMORIES (${filtered.size})"
         adapter.submitList(filtered)
-
-        if (filtered.isEmpty()) {
-            binding.tvNoMemories.visibility = View.VISIBLE
-        } else {
-            binding.tvNoMemories.visibility = View.GONE
-        }
+        binding.tvNoMemories.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun showAddMemoryDialog() {
