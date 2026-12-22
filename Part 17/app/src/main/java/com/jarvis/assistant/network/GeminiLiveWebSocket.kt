@@ -30,6 +30,7 @@ class GeminiLiveWebSocket(
         fun onInterrupted()
         fun onTurnCompleted()
         fun onError(message: String, isFatal: Boolean = false, errorCode: String? = null)
+        // callId is an opaque local ticket, not the provider's reusable call ID.
         fun onToolCall(callId: String, name: String, args: JSONObject)
     }
 
@@ -57,6 +58,7 @@ class GeminiLiveWebSocket(
     private val connectionEpoch = AtomicLong(0L)
     private val turnBoundary = LiveTurnBoundary()
     private val toolCalls = LiveToolCalls()
+    private val toolLeases = LiveToolLease()
     private val isConnected = AtomicBoolean(false)
     private val isSetupComplete = AtomicBoolean(false)
     private val isManuallyStopped = AtomicBoolean(false)
@@ -99,6 +101,9 @@ class GeminiLiveWebSocket(
             val setupStarted = CoreDiagnostics.start()
             turnBoundary.reset()
             toolCalls.reset()
+            toolLeases.open(epoch)
+            isConnected.set(false)
+            isSetupComplete.set(false)
             webSocket = client.newWebSocket(request, object : WebSocketListener() {
                 private fun current() = connectionEpoch.get() == epoch && !isManuallyStopped.get()
                 override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -123,12 +128,14 @@ class GeminiLiveWebSocket(
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                     if (!current()) return
+                    toolLeases.close(epoch)
                     Log.d(TAG, "WebSocket closing: $code / $reason")
                     webSocket.close(1000, null)
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                     if (!current()) return
+                    toolLeases.close(epoch)
                     Log.d(TAG, "WebSocket closed: $code / $reason")
                     isConnected.set(false)
                     isSetupComplete.set(false)
@@ -182,6 +189,7 @@ class GeminiLiveWebSocket(
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     if (!current()) return
+                    toolLeases.close(epoch)
                     val code = response?.code ?: 0
                     val responseBody = try { response?.body?.string() } catch (_: Exception) { null }
                     val errorMsg = t.message ?: "WebSocket connection failure"
@@ -800,10 +808,7 @@ class GeminiLiveWebSocket(
                         val name = call.optString("name", "")
                         val id = call.optString("id", "")
                         val args = call.optJSONObject("args") ?: JSONObject()
-                        if (name.isNotEmpty() && toolCalls.accept(id)) {
-                            Log.i(TAG, "Gemini invoked toolCall: $name (id=$id)")
-                            listener.onToolCall(id, name, args)
-                        }
+                        dispatchToolCall(epoch, id, name, args)
                     }
                 }
             }
@@ -828,10 +833,7 @@ class GeminiLiveWebSocket(
                             val name = call.optString("name", "")
                             val id = call.optString("id", "")
                             val args = call.optJSONObject("args") ?: JSONObject()
-                            if (name.isNotEmpty() && toolCalls.accept(id)) {
-                                Log.i(TAG, "Gemini invoked toolCall (serverContent): $name (id=$id)")
-                                listener.onToolCall(id, name, args)
-                            }
+                            dispatchToolCall(epoch, id, name, args)
                         }
                     }
                 }
@@ -926,19 +928,38 @@ class GeminiLiveWebSocket(
         }
     }
 
-    fun sendToolResponse(callId: String, functionName: String, result: JSONObject) {
+    // Check the original epoch and duplicate gate atomically with connection replacement.
+    @Synchronized private fun registerToolTicket(epoch: Long, id: String, name: String): String? {
+        if (epoch != connectionEpoch.get() || !isSessionReady() || name.isBlank() || !toolCalls.accept(id)) return null
+        return toolLeases.register(epoch, id, name)
+    }
+
+    private fun dispatchToolCall(epoch: Long, id: String, name: String, args: JSONObject) {
+        val ticket = registerToolTicket(epoch, id, name) ?: return
+        Log.i(TAG, "Gemini invoked toolCall: $name")
+        listener.onToolCall(ticket, name, args)
+    }
+
+    fun isToolCallCurrent(callId: String, functionName: String): Boolean =
+        isSessionReady() && toolLeases.isCurrent(connectionEpoch.get(), callId, functionName)
+
+    @Synchronized fun sendToolResponse(callId: String, functionName: String, result: JSONObject) {
+        if (!isSessionReady()) return
+        val socket = webSocket ?: return
+        // Consume the local ticket exactly once; translate to the original provider ID only here.
+        val providerId = toolLeases.claim(connectionEpoch.get(), callId, functionName) ?: return
         try {
             val msg = JSONObject().apply {
                 put("tool_response", JSONObject().apply {
                     put("function_responses", JSONArray().put(JSONObject().apply {
-                        put("id", callId)
+                        put("id", providerId)
                         put("name", functionName)
                         put("response", result)
                     }))
                 })
             }
-            webSocket?.send(msg.toString())
-            Log.d(TAG, "Sent tool_response for $functionName: $result")
+            val sent = socket.send(msg.toString())
+            Log.d(TAG, "Tool response queued for $functionName: $sent")
         } catch (e: Exception) {
             Log.e(TAG, "sendToolResponse failed: ${e.message}", e)
         }
@@ -1097,6 +1118,7 @@ class GeminiLiveWebSocket(
     @Synchronized fun disconnect() {
         recovery.reset()
         isManuallyStopped.set(true)
+        toolLeases.close(connectionEpoch.get())
         connectionEpoch.incrementAndGet()
         turnBoundary.reset()
         isSetupComplete.set(false)

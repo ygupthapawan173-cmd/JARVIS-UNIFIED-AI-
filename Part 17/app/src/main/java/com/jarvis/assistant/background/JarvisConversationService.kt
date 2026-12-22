@@ -910,6 +910,7 @@ class JarvisConversationService : Service() {
                         override fun onConnectionStateChanged(status: String) {
                             _connectionStatus.value = status
                             updateNotification()
+                            if (status == "CONNECTING...") pendingToolCalls.clear()
                             if (status == "LIVE") {
                                 _liveError.value = null
                                 // Only the microphone reader drains the handshake queue, in capture order.
@@ -1767,12 +1768,15 @@ class JarvisConversationService : Service() {
      * (when owner is already verified) and from processPendingToolCalls (after verification completes).
      */
     private fun handleToolCallExecution(callId: String, name: String, args: JSONObject) {
+        val originatingSocket = liveWebSocket ?: return
+        if (!originatingSocket.isToolCallCurrent(callId, name)) return
         val job = serviceScope.launch(Dispatchers.IO) {
             val thisJob = coroutineContext[Job]
             if (thisJob != null) activeToolJobs.add(thisJob)
             try {
                 toolExecutionMutex.withLock {
-                    if (!isActive) return@withLock
+                    if (!isActive || liveWebSocket !== originatingSocket ||
+                        !originatingSocket.isToolCallCurrent(callId, name)) return@withLock
                     isExecutingTool = true
                     try {
                         // Web search and visual math call Gemini over the network and may need longer.
@@ -1790,7 +1794,7 @@ class JarvisConversationService : Service() {
                 )
                 if (isAutomationTool && autonomousHardStop) {
                     Log.w("JarvisService", "Automation tool '$name' refused: hard stop is active.")
-                    liveWebSocket?.sendToolResponse(callId, name, JSONObject().apply {
+                    originatingSocket.sendToolResponse(callId, name, JSONObject().apply {
                         put("success", false)
                         put("autonomous_status", "STOPPED")
                         put("message", "STOPPED: automation was halted (repeated failures or too many steps). Do NOT call any more tools. Tell the user honestly, in one or two short sentences, what you actually completed and where you got stuck, then wait for their next instruction.")
@@ -1816,7 +1820,7 @@ class JarvisConversationService : Service() {
                             response.put("verified", direct is JarvisCommand.OpenApp && message.startsWith("Opened "))
                         }
                         response.put("system_directive", "Report the actual result once. Do not retry or start another action.")
-                        liveWebSocket?.sendToolResponse(callId, name, response)
+                        originatingSocket.sendToolResponse(callId, name, response)
                         return@withTimeout
                     }
                 }
@@ -1865,7 +1869,7 @@ class JarvisConversationService : Service() {
                             put("message", "Action blocked because the foreground app does not match the user's current task. Expected an app matching '$expectedPackage', but the current app is '$activePackage'. Reopen the intended app and inspect it before continuing.")
                             put("current_screen_elements", screenSummary)
                         }
-                        liveWebSocket?.sendToolResponse(callId, name, mismatchResult)
+                        originatingSocket.sendToolResponse(callId, name, mismatchResult)
                         return@withTimeout
                     }
                 }
@@ -2682,7 +2686,7 @@ class JarvisConversationService : Service() {
                             if (!result.optBoolean("requires_confirmation", false)) {
                                 Evolution.tool(app, name, result.optBoolean("success", !result.has("error")))
                             }
-                            liveWebSocket?.sendToolResponse(callId, name, result)
+                            originatingSocket.sendToolResponse(callId, name, result)
                         }
                     } catch (e: TimeoutCancellationException) {
                         Log.e("JarvisService", "Tool call '$name' (callId=$callId) timed out after 25 seconds.")
@@ -2691,7 +2695,7 @@ class JarvisConversationService : Service() {
                             put("message", "Tool execution timed out after 25 seconds.")
                         }
                         Evolution.record(applicationContext, Area.tool(name), Outcome.TIMEOUT)
-                        liveWebSocket?.sendToolResponse(callId, name, timeoutResult)
+                        originatingSocket.sendToolResponse(callId, name, timeoutResult)
                     } catch (e: CancellationException) {
                         Log.i("JarvisService", "Tool call '$name' (callId=$callId) was cancelled.")
                         throw e
@@ -2702,7 +2706,7 @@ class JarvisConversationService : Service() {
                             put("message", "Error: ${e.message}")
                         }
                         Evolution.tool(applicationContext, name, false)
-                        liveWebSocket?.sendToolResponse(callId, name, errResult)
+                        originatingSocket.sendToolResponse(callId, name, errResult)
                     } finally {
                         isExecutingTool = false
                     }
