@@ -2,6 +2,28 @@ package com.jarvis.assistant.ui.teams
 
 /** All times in milliseconds. PCM is mono 24 kHz little endian signed 16 bit. */
 internal object ReelPlan {
+    // Never use a camera instruction as the subject of a stock search.
+    fun cinematic(prompt:String)=Regex("""(?i)\b(cinematic|camera|text.to.video|ai video|moving clouds|dolly|tracking shot)\b|సినిమాటిక్|కెమెరా|కదిలే మేఘ""").containsMatchIn(prompt)
+
+    fun footageTerms(prompt:String):List<String> {
+        val raw=prompt.lowercase().trim()
+        val first=raw.split(',', '.', ';', '\n').firstOrNull { it.isNotBlank() }.orEmpty()
+        val cleaned=first.replace(Regex("""[^\p{L}\p{M}\p{N} ]""")," ")
+            .split(Regex("""\s+""")).filter { it.isNotBlank() && it !in setOf(
+                "a","the","an","of","on","with","cinematic","realistic","beautiful","4k","slow",
+                "camera","movement","create","video","shot","make","moving","please","show","me") }
+            .take(5).joinToString(" ")
+        val words=cleaned.split(" ")
+        val subjects=when {
+            "హనుమ" in first || "ఆంజనేయ" in first -> listOf("Hanuman temple","Hanuman")
+            "గుడి" in first || "దేవాలయ" in first || "ఆలయం" in first ||
+                ("temple" in words && ("indian" in words || "india" in words)) ->
+                listOfNotNull(if("mountain" in raw || "కొండ" in raw) "mountain temple India" else null,"temple India")
+            else -> listOf(cleaned.ifBlank { first.trim() })
+        }
+        return subjects.filter { it.isNotBlank() }.map { it.take(100) }.distinct()
+    }
+
     data class BoardScene(val line:String,val search:String,val move:Int)
     fun storyboard(json:String):List<BoardScene>{
         val scenes=org.json.JSONObject(json).getJSONArray("scenes")

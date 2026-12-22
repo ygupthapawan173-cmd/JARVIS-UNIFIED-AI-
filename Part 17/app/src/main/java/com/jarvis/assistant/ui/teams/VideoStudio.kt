@@ -144,10 +144,11 @@ class VideoStudio:AppCompatActivity() {
         root.addView(topic)
         val director=column()
         val quick=LinearLayout(this);director.addView(quick)
-        quick.label("Create Telugu reel",15) {
+        quick.label("Create Telugu reel • Stock",15) {
             chooseLength()
         }
         quick.label("Style",15){chooseStyle()}
+        director.label("AI shot • Wan 2.2 · 3.5s · Experimental",15){wanShot()}
         val scenePanel=column()
         val source=LinearLayout(this);scenePanel.addView(source)
         source.label("Find open clips",14){ find(false) }
@@ -215,7 +216,7 @@ class VideoStudio:AppCompatActivity() {
                 language=if(i==0)"Telugu" else "English"
                 state.text="Narration • "+language
                 tools.getChildAt(2).let{(it as TextView).text=language+" VO"}
-                (quick.getChildAt(0) as TextView).text="Create "+language+" reel"
+                (quick.getChildAt(0) as TextView).text="Create "+language+" reel • Stock"
             }.show()
         }
         config.label("Format",14){format()}
@@ -270,7 +271,7 @@ class VideoStudio:AppCompatActivity() {
     }
     private fun chooseLength(){
         val lengths=listOf(15,30,45,60,90,120,180)
-        AlertDialog.Builder(this).setTitle("Reel duration").setItems(lengths.map{"$it seconds"}.toTypedArray()){_,i->make(lengths[i])}.show()
+        AlertDialog.Builder(this).setTitle("Stock footage • Reel duration").setItems(lengths.map{"$it seconds"}.toTypedArray()){_,i->make(lengths[i])}.show()
     }
     private fun move(delta:Int){
         saveCaption()
@@ -390,21 +391,17 @@ class VideoStudio:AppCompatActivity() {
         runTask("Gemini • Storyboard…"){
             val plan=ReelEngine.board(subject,language)
             val media=mutableListOf<Shot>()
-            val fallback=ReelEngine.cards(this,plan.size*6)
             for((i,entry) in plan.withIndex()){
                 state.text="Scene "+(i+1)+" / "+plan.size+" • "+entry.search
-                val clip=try{
-                    withTimeout(30000L){
-                        ReelEngine.collect(this@VideoStudio,entry.search,1,media.map{it.source}.toSet()){}.first()
-                    }
-                }catch(e:Exception){currentCoroutineContext().ensureActive();fallback[i]}
+                val clip=withTimeout(30000L){
+                    ReelEngine.collect(this@VideoStudio,entry.search,1,media.map{it.source}.toSet(),videoOnly=true){}.first()
+                }
                 media.add(clip.copy(caption=entry.line,motion=entry.move,startX=-1f,endX=1f))
             }
             replace=false
             insert(media)
             switchMode(1)
-            val illustrated=media.count {it.source=="JARVIS • Illustrated text"}
-            state.text="Gemini • "+media.size+" scenes • "+illustrated+" illustrated • Review before export"
+            state.text="Gemini • "+media.size+" stock clips • Review before export"
         }
     }
     private fun promptReel(){
@@ -474,7 +471,7 @@ class VideoStudio:AppCompatActivity() {
                 style=style.copy(accent=accents.getOrElse(index){ accents.first() },pulse=pulse.isChecked,brand=brand.text.toString().trim().take(60))
             }.setNegativeButton("Cancel",null).show()
     }
-    private fun make(seconds:Int){
+    private fun make(seconds:Int,stockChosen:Boolean=false){
         val q=topic.text.toString().trim()
         if(q.isBlank()){
             val field=input("ఉదా. హనుమంతుడు").apply { setTextColor(Color.WHITE);setBackgroundColor(Color.rgb(5,17,38)) }
@@ -487,26 +484,34 @@ class VideoStudio:AppCompatActivity() {
             }
             return
         }
+        if(!stockChosen && scenes.isEmpty() && ReelPlan.cinematic(q)){
+            AlertDialog.Builder(this).setTitle("Choose video source")
+                .setMessage("AI creates a new short shot if a free GPU is available. Stock edits existing footage and may differ from your description.")
+                .setPositiveButton("AI shot • 3.5s"){_,_->wanShot()}
+                .setNegativeButton("Stock • ${seconds}s"){_,_->make(seconds,true)}
+                .setNeutralButton("Cancel",null).show()
+            return
+        }
         val bed=music.isChecked
         runTask("Finding clips…"){
             saveCaption()
             require(voice==null && scenes.all {it.caption.isBlank()}){"Already edited • Export MP4 or start a new reel"}
             if(scenes.isEmpty()){
-                val clips=try {
-                    withTimeout(60000L) {
-                        ReelEngine.collect(this@VideoStudio,q,8,prefs.getStringSet("used",emptySet()).orEmpty(),seconds*1000L){ msg->runOnUiThread { if(busy) state.text=msg } }
-                    }
-                }catch(e:Exception){
-                    currentCoroutineContext().ensureActive()
-                    state.text="No stock media • Creating illustrated text reel"
-                    ReelEngine.cards(this,seconds)
+                val clips=withTimeout(120000L) {
+                    ReelEngine.collect(this@VideoStudio,q,30,prefs.getStringSet("used",emptySet()).orEmpty(),
+                        seconds*1000L,videoOnly=true){ msg->runOnUiThread { if(busy) state.text=msg } }
                 }
                 replace=false
-                val missing=seconds*1000L-clips.sumOf {it.ms}
-                val extra=if(missing>0 && clips.size<30) ReelEngine.cards(this,((missing+999)/1000).toInt()).take(30-clips.size) else emptyList()
-                insert(clips+extra)
+                insert(clips)
+                val available=clips.sumOf { it.ms }
+                if(available<seconds*1000L){
+                    switchMode(1)
+                    state.text="Only ${available/1000f}s of footage • Add clips or Export MP4 for a shorter cut"
+                    return@runTask
+                }
             }
             val duration=minOf(seconds*1000L,scenes.sumOf {it.ms})
+            require(duration>=seconds*1000L){"Add footage or choose a shorter duration • Export MP4 saves the current timeline"}
             val durations=ReelPlan.cuts(scenes.map {it.ms},duration)
             val cut=durations.mapIndexed { i,ms->scenes[i].copy(ms=ms) }
             state.text="Writing hook & $language voice…"
@@ -681,7 +686,7 @@ class VideoStudio:AppCompatActivity() {
                     for(q in topics) {
                         try{
                             state.text="Reel ${done+1} • $q"
-                            val items=ReelEngine.collect(this,q,5,prefs.getStringSet("used",emptySet()).orEmpty()){}
+                            val items=ReelEngine.collect(this,q,5,prefs.getStringSet("used",emptySet()).orEmpty(),videoOnly=true){}
                             val n=ReelEngine.narrate(q,(items.sumOf{it.ms}/1200).toInt(),language)
                             ReelWorker.submit(applicationContext,ReelEngine.subtitles(items,n),n.pcm,music.isChecked,style)
                             record(items);done++

@@ -100,6 +100,30 @@ class TeamRuntimeTest {
             finally{ c.contentResolver.delete(uri,null,null);java.io.File(requireNotNull(shot.uri.path)).delete() }
         }
     }
+    @Test fun movingStockSurvivesExport(){
+        val c=instrumentation.targetContext
+        val file=java.io.File(c.cacheDir,"moving.webm")
+        val fixture=runCatching { instrumentation.context.assets.open(file.name) }.getOrNull()
+        org.junit.Assume.assumeNotNull(fixture)
+        requireNotNull(fixture).use { input -> file.outputStream().use { input.copyTo(it) } }
+        try {
+            val uri=android.net.Uri.fromFile(file)
+            val ms=ReelEngine.length(c,uri,30000L)
+            assertTrue(ms in 7900L..8200L)
+            val saved=kotlinx.coroutines.runBlocking { ReelEngine.export(c,listOf(Shot(uri,"","Test",ms)),null,false) }
+            try {
+                assertTrue(ReelEngine.length(c,saved,30000L) in 7700L..8300L)
+                val reader=android.media.MediaMetadataRetriever()
+                try {
+                    reader.setDataSource(c,saved)
+                    val first=requireNotNull(reader.getFrameAtTime(400000L,3))
+                    val last=requireNotNull(reader.getFrameAtTime(7500000L,3))
+                    assertFalse(first.sameAs(last))
+                } finally { reader.release() }
+            } finally { c.contentResolver.delete(saved,null,null) }
+        } finally { file.delete() }
+    }
+
     @Test fun editorLoads() {
         ActivityScenario.launch(VideoStudio::class.java).use { scenario ->
             scenario.onActivity { a ->
@@ -111,6 +135,7 @@ class TeamRuntimeTest {
                 assertTrue(label(root,"Wan 2.2").isShown)
                 label(root,"Director").performClick()
                 assertTrue(label(root,"Create Telugu reel").isShown)
+                assertTrue(label(root,"AI shot • Wan").isShown)
                 label(root,"Find open clips")
                 label(root,"Export MP4")
                 label(root,"Replace")

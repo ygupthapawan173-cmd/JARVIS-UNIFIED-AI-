@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReelPlanTest {
+    @Test fun directorKeepsTheMainSubject(){
+        assertTrue(ReelPlan.cinematic("Cinematic Indian temple on a mountain"))
+        assertTrue(ReelPlan.cinematic("కొండ మీద గుడి, కదిలే మేఘాలు"))
+        assertFalse(ReelPlan.cinematic("Tirupati temple"))
+        assertEquals(listOf("mountain temple India","temple India"),ReelPlan.footageTerms(
+            "Cinematic Indian temple on a mountain, golden sunrise, moving clouds, slow camera movement."))
+        assertEquals(listOf("mountain temple India","temple India"),ReelPlan.footageTerms("కొండ మీద గుడి, సూర్యోదయం"))
+        assertEquals(listOf("red panda"),ReelPlan.footageTerms("Cinematic red panda, moving clouds"))
+        assertEquals(listOf("golden gate bridge"),ReelPlan.footageTerms("Golden Gate Bridge"))
+    }
     @Test fun teluguAndEnglishOrders(){
         assertEquals(ReelPlan.Order("హనుమంతుడి",30),ReelPlan.parse("హనుమంతుడి మీద 30 సెకండ్ల తెలుగు రీల్ తయారు చేయి"))
         assertEquals(ReelPlan.Order("rain",15),ReelPlan.parse("create a 15-second Telugu reel about rain"))

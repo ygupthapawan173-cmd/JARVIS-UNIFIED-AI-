@@ -25,14 +25,14 @@ import java.util.concurrent.TimeUnit
 internal data class Shot(val uri:Uri,val caption:String,val source:String,val ms:Long,val photo:Boolean=false,val motion:Int=0,val startX:Float=0f,val endX:Float=0f)
 internal object ReelEngine {
     private val client=OkHttpClient.Builder().callTimeout(90,TimeUnit.SECONDS).followRedirects(false).build()
-    fun length(c:Context,uri:Uri):Long {
+    fun length(c:Context,uri:Uri,maxMs:Long=6000L):Long {
         val m=MediaMetadataRetriever()
         return try {
             m.setDataSource(c,uri)
             require(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)=="yes") { "Video required" }
             val duration=m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             require(duration>=1500) { "Clip too short" }
-            minOf(6000L,duration)
+            minOf(maxMs,duration)
         } finally { m.release() }
     }
     private fun request(url:String)=client.newCall(Request.Builder().url(url)
@@ -51,25 +51,31 @@ internal object ReelEngine {
         }catch(_:IOException){topic}catch(_:org.json.JSONException){topic}
     }
 
-    suspend fun collect(c:Context,topic:String,count:Int,exclude:Set<String>,targetMs:Long=Long.MAX_VALUE,status:(String)->Unit):List<Shot> = withContext(Dispatchers.IO) {
+    suspend fun collect(c:Context,topic:String,count:Int,exclude:Set<String>,targetMs:Long=Long.MAX_VALUE,videoOnly:Boolean=false,status:(String)->Unit):List<Shot> = withContext(Dispatchers.IO) {
         require(count>0){"Eight scene limit"}
-        val term=searchTerm(topic).take(100)
+        val terms=if(videoOnly) ReelPlan.footageTerms(topic) else listOf(topic)
+        require(terms.isNotEmpty()){"Enter a subject"}
         val out=mutableListOf<Shot>()
         var lastError:String?=null
-        for(photo in listOf(false,true)) {
+        for(photo in (if(videoOnly) listOf(false) else listOf(false,true))) for(subject in terms) {
+            ensureActive()
+            val term=searchTerm(subject).take(100)
         if(out.size>=count || out.sumOf { it.ms }>=targetMs) break
         if(photo && targetMs==Long.MAX_VALUE && out.isNotEmpty()) break
         status(if(photo) "Searching public-domain photos • $term" else "Searching open videos • $term")
-        val q=Uri.encode(term+if(photo) " filetype:bitmap" else " filetype:video")
+        val q=Uri.encode(term+(if(photo) " filetype:bitmap" else " filetype:video")+
+                (if(videoOnly) " haslicense:unrestricted" else ""))
         val url="https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch="+q+
             "&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiextmetadatafilter=LicenseShortName%7CLicenseUrl%7CAttributionRequired"
         val pages=try { request(url).use {
             check(it.isSuccessful) { "Commons HTTP ${it.code}" }
-            JSONObject(it.body!!.string()).optJSONObject("query")?.optJSONArray("pages")
+            val payload=JSONObject(it.body!!.string())
+                payload.optJSONObject("error")?.let { e -> error("Commons: "+e.optString("code")) }
+                payload.optJSONObject("query")?.optJSONArray("pages")
         } }catch(e:CancellationException){throw e}catch(e:Exception){lastError=e.message;null} ?: continue
         val dir=File(c.cacheDir,"reelSources").apply { mkdirs() }
         dir.listFiles()?.filter { System.currentTimeMillis()-it.lastModified()>86400000L }?.forEach { it.delete() }
-        for(i in 0 until pages.length()) {
+        for(i in (0 until pages.length()).sortedBy { pages.getJSONObject(it).optInt("index",Int.MAX_VALUE) }) {
             ensureActive()
             if (out.size>=count || out.sumOf { it.ms }>=targetMs) break
             val info=pages.getJSONObject(i).optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
@@ -132,15 +138,15 @@ internal object ReelEngine {
                     continue
                 }
                 val uri=Uri.fromFile(file)
-                out.add(Shot(uri,"",source,length(c,uri)))
+                out.add(Shot(uri,"",source,length(c,uri,if(videoOnly && targetMs!=Long.MAX_VALUE) minOf(30000L,targetMs) else 6000L)))
             } catch(e:CancellationException){throw e} catch(_:Exception){continue}
         }
         }
-        check(out.isNotEmpty()) { lastError ?: "No open media for $term • try another topic or + Device" }
+        check(out.isNotEmpty()) { lastError ?: "No eligible clips for ${terms.last()} • Try another subject or Scenes → + Device" }
         out
     }
 
-    // Original illustrated backgrounds for a narrated text reel when Commons is empty.
+    // Explicit illustrated mode and encoder test fixtures.
     suspend fun cards(context:Context,seconds:Int):List<Shot> = withContext(Dispatchers.IO) {
         val dir=File(context.cacheDir,"reelSources").apply {mkdirs()}
         val count=(seconds+5)/6
@@ -327,8 +333,9 @@ internal object ReelEngine {
     }
     suspend fun export(c:Context,shots:List<Shot>,pcm:ByteArray?,music:Boolean,style:ReelStyle=ReelStyle(),progress:(Int)->Unit={}):Uri=withContext(Dispatchers.IO) {
         val codec=if(style.uhd) uhdCodec() ?: error("4K encoder unavailable • select 1080p") else MimeTypes.VIDEO_H264
-        require(shots.size in 1..30 && shots.all { it.ms in 1500L..6000L }){"Check scene lengths"}
+        require(shots.size in 1..30 && shots.all { it.ms in 1500L..(if(it.photo) 6000L else 30000L) }){"Check scene lengths"}
         val duration=shots.sumOf { it.ms }
+        require(duration<=180000L){"Timeline exceeds 180 seconds"}
         require((pcm?.size ?: 0)<=duration*48){"Voice exceeds the timeline"}
         require(shots.all { it.caption.length<=500 }){"Shorten caption to 500 characters per scene"}
         require(shots.all { it.caption.trim().split(Regex("""\s+""")).size*120L<=it.ms }){"Captions too fast • shorten scene text"}
