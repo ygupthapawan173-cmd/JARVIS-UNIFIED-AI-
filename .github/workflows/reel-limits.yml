@@ -1,0 +1,59 @@
+name: Video export limits
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'Part 17/app/src/**/java/com/jarvis/assistant/ui/teams/ReelLimitsTest.kt'
+      - '.github/workflows/reel-limits.yml'
+permissions:
+  contents: read
+jobs:
+  endpoints:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check public model schemas without sending user content
+        run: |
+          for host in zerogpu-aoti-wan2-2-fp8da-aoti zerogpu-aoti-wan2-2-fp8da-aoti-faster; do
+            echo "$host"
+            curl --fail --silent --show-error --max-time 35 "https://$host.hf.space/gradio_api/info" | jq -e '.named_endpoints["/generate_video"].parameters | map(.parameter_name)'
+          done
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 36
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          cd "Part 17"
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+          ./gradlew --stop
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          emulator-boot-timeout: 240
+          emulator-options: -no-window -gpu off -no-snapshot -noaudio -no-boot-anim
+          ram-size: 3072M
+          arch: x86_64
+          disable-animations: true
+          script: |
+            timeout 80 adb install -r "Part 17/app/build/outputs/apk/debug/app-debug.apk"
+            timeout 80 adb install -r "Part 17/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+            timeout -k 5 1620 adb shell am instrument -w -r -e class com.jarvis.assistant.ui.teams.ReelLimitsTest com.jarvis.assistant.test/androidx.test.runner.AndroidJUnitRunner | tee /tmp/teams-result
+            timeout 10 adb logcat -b crash -d | tail -80
+            grep -F "OK (2 tests)" /tmp/teams-result
+      - name: Report failing device tests
+        if: failure()
+        run: |
+          find "Part 17/app/build/outputs/androidTest-results" -name "*.xml" -exec grep -A 22 '<failure' {} \; || true
