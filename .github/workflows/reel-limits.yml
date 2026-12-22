@@ -5,19 +5,9 @@ on:
     branches: [ main ]
     paths:
       - 'Part 17/app/src/**/java/com/jarvis/assistant/ui/teams/ReelLimitsTest.kt'
-      - '.github/workflows/reel-limits.yml'
 permissions:
   contents: read
 jobs:
-  endpoints:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check public model schemas without sending user content
-        run: |
-          for host in zerogpu-aoti-wan2-2-fp8da-aoti zerogpu-aoti-wan2-2-fp8da-aoti-faster; do
-            echo "$host"
-            curl --fail --silent --show-error --max-time 35 "https://$host.hf.space/gradio_api/info" | jq -e '.named_endpoints["/generate_video"].parameters | map(.parameter_name)'
-          done
   runtime:
     runs-on: ubuntu-latest
     timeout-minutes: 36

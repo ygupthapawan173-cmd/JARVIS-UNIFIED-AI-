@@ -180,6 +180,12 @@ internal object ReelEngine {
         }
     }
 
+    fun readBoard(json:JSONObject):List<ReelPlan.BoardScene>{
+        val text=com.jarvis.assistant.util.GeminiRest.extractText(json).trim()
+            .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        require(text.isNotEmpty()){"Gemini returned an empty storyboard"}
+        return ReelPlan.storyboard(text)
+    }
     suspend fun board(topic:String,language:String):List<ReelPlan.BoardScene>{
         val prompt="Create a five-shot original short video outline in "+language+
             ". Return only a JSON object with scenes array. Each scene must have caption (2 to 9 words in "+language+
@@ -190,7 +196,7 @@ internal object ReelEngine {
             .put("generationConfig",JSONObject().put("responseMimeType","application/json"))
         val reply=com.jarvis.assistant.util.GeminiRest.generate(JarvisApp.instance.preferences.apiKey,payload,35000L,false)
         val json=reply.json ?: error("Storyboard unavailable • "+(reply.error ?: "Check Gemini"))
-        return ReelPlan.storyboard(com.jarvis.assistant.util.GeminiRest.extractText(json))
+        return readBoard(json)
     }
 
     data class Narration(val pcm:ByteArray,val text:String)

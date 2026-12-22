@@ -197,6 +197,13 @@ class VideoStudio:AppCompatActivity() {
         keyframes.label("Camera path",14){camera()}
         keyframes.label("Light",14){grade()}
         ai.label("Gemini • Generate storyboard",16){generateBoard()}
+        ai.label("Check Gemini connection",14){
+            runTask("Testing Gemini with a sample sunrise topic…"){
+                val plan=ReelEngine.board("Sunrise over a lake",language)
+                state.text="Gemini connected • "+plan.size+" scenes • "+plan.first().line
+            }
+        }
+        ai.label("Wan 2.2   •   Generate shot   ·   Experimental",15){wanShot()}
         ai.label("Text → illustrated reel",16){promptReel()}
         ai.label("Regenerate scene",14){if(scenes.isNotEmpty()){saveCaption();find(true)} else state.text="Choose a scene first"}
         modePanels=listOf(director,scenePanel,ai)
@@ -326,6 +333,42 @@ class VideoStudio:AppCompatActivity() {
             replace=false;insert(listOf(Shot(Uri.fromFile(file),"","Device photo",6000,true)))
         }
     }
+    private fun wanShot(){
+        if(scenes.size>=30){state.text="30 scene limit";return}
+        val frame=scenes.getOrNull(selected)?.takeIf{it.photo}
+        val last=scenes.getOrNull(selected+1)?.takeIf{it.photo}
+        val names=mutableListOf("Text → portrait → video")
+        if(frame!=null) names.add("Animate photo "+(selected+1))
+        if(frame!=null && last!=null) names.add("Between photos "+(selected+1)+" and "+(selected+2))
+        AlertDialog.Builder(this).setTitle("Wan 2.2 • 3.5 second shot")
+            .setItems(names.toTypedArray()){_,index->
+                val files=listOfNotNull(frame,last).take(index).map{ File(requireNotNull(it.uri.path)) }
+                val field=input("Describe the scene and camera motion").apply{
+                    setText(topic.text);setBackgroundColor(Color.rgb(5,17,38))
+                }
+                val target=when(index){
+                    0->"Your prompt goes to FLUX.1 Schnell and Wan. The generated image goes to Wan."
+                    1->"Your prompt and photo "+(selected+1)+" go to zerogpu-aoti / Wan."
+                    else->"Your prompt and both selected photos go to r3gm / Wan."
+                }
+                AlertDialog.Builder(this).setTitle(names[index])
+                    .setMessage(target+" These are third-party Hugging Face Spaces. Avoid private content. Free GPU access is limited and may fail.")
+                    .setView(field).setNegativeButton("Cancel",null)
+                    .setPositiveButton("Send & generate"){_,_->
+                        val prompt=field.text.toString().trim()
+                        runTask("Connecting to Hugging Face…"){
+                            require(prompt.length in 1..800){"Enter 1–800 characters"}
+                            val shot=withTimeout(660000L){
+                                WanStudio.generate(applicationContext,prompt,files){msg->runOnUiThread{if(busy) state.text=msg}}
+                            }
+                            replace=false
+                            insert(listOf(shot))
+                            switchMode(1)
+                            state.text="Wan shot added • Review and Export MP4"
+                        }
+                    }.show()
+            }.setNegativeButton("Cancel",null).show()
+    }
     private fun generateBoard(){
         val subject=topic.text.toString().trim()
         if(subject.isBlank()){topic.error="Enter a topic";return}
@@ -346,7 +389,8 @@ class VideoStudio:AppCompatActivity() {
             replace=false
             insert(media)
             switchMode(1)
-            state.text="Storyboard ready • Review, then Export MP4"
+            val illustrated=media.count {it.source=="JARVIS • Illustrated text"}
+            state.text="Gemini • "+media.size+" scenes • "+illustrated+" illustrated • Review before export"
         }
     }
     private fun promptReel(){

@@ -42,9 +42,23 @@ class ReelPlanTest {
         assertFalse(ReelPlan.local("open Google Flow"))
         assertFalse(ReelPlan.local("play video on youtube"))
     }
+    @Test fun wanOutputMustBelongToSelectedSpace(){
+        val base=WanStudio.WAN
+        val url=base+"/gradio_api/file=/tmp/scene.mp4"
+        val result=org.json.JSONArray().put(org.json.JSONObject().put("video",org.json.JSONObject().put("url",url)))
+        assertEquals(url,WanStudio.resultUrl(base,result))
+        for(bad in listOf("https://example.org/gradio_api/file=x",base+"/other",base+":8443/file=x")){
+            assertTrue(runCatching{WanStudio.resultUrl(base,org.json.JSONArray().put(org.json.JSONObject().put("url",bad)))}.isFailure)
+        }
+    }
     @Test fun parseSafeStoryboard(){
         val text="""{"scenes":[{"caption":"ఉదయపు వెలుగు","search":"morning sky","camera":"pan"}]}"""
         assertEquals(3,ReelPlan.storyboard(text).single().move)
+        val part=org.json.JSONObject().put("text",text)
+        val content=org.json.JSONObject().put("parts",org.json.JSONArray().put(part))
+        val candidate=org.json.JSONObject().put("content",content)
+        val reply=org.json.JSONObject().put("candidates",org.json.JSONArray().put(candidate))
+        assertEquals("ఉదయపు వెలుగు",ReelEngine.readBoard(reply).single().line)
         assertTrue(runCatching{ReelPlan.storyboard(text.replace("morning sky","https://example.org"))}.isFailure)
         assertTrue(runCatching{ReelPlan.storyboard("""{"scenes":[]}""")}.isFailure)
     }

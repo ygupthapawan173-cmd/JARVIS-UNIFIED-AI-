@@ -1,45 +1,21 @@
-name: Wan video smoke test
+name: Video model contracts
 on:
   workflow_dispatch:
   push:
     paths: ['.github/workflows/wan-check.yml']
 permissions: {}
 jobs:
-  generation:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 9
     steps:
-      - name: Test anonymous generation with synthetic scenery only
+      - name: Validate live public API contracts without generating
         run: |
-          python3 -u - <<'PY'
-          import urllib.request as u, json,urllib.error
-          for name in ["black-forest-labs-flux-1-schnell","zerogpu-aoti-wan2-2-fp8da-aoti-faster"]:
-              try:
-                  root='https://'+name+'.hf.space/gradio_api/'
-                  text=name.startswith("black")
-                  prompt="Ocean waves under a warm sunset, realistic water, slow camera motion"
-                  endpoint=root+'call/'+('infer' if text else 'generate_video')
-                  if text: args=[prompt,42,True,576,1024,4]
-                  else:
-                      import struct,zlib
-                      def chunk(t,d):return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
-                      raw=b''.join(b'\0'+bytes((y//5,80+y//9,155))*576 for y in range(1024))
-                      png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',576,1024,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
-                      data=b'--test123\r\nContent-Disposition: form-data; name="files"; filename="test.png"\r\nContent-Type: image/png\r\n\r\n'+png+b'\r\n--test123--\r\n'
-                      path=json.load(u.urlopen(u.Request(root+"upload",data=data,headers={"Content-Type":"multipart/form-data; boundary=test123"}),timeout=30))[0]
-                      args=[{"path":path,"meta":{"_type":"gradio.FileData"}},prompt,6,"blurry",3.5,1,1,42,True]
-                  print(name)
-                  req=u.Request(endpoint,data=json.dumps({"data":args}).encode(),headers={"Content-Type":"application/json"})
-                  key=json.load(u.urlopen(req,timeout=30))["event_id"]
-                  print("Queue accepted")
-                  for line in u.urlopen(endpoint+'/'+key,timeout=280):
-                      if line.startswith(b'event:'):
-                          event=line.strip().decode()
-                          print(event)
-                      if line.startswith(b'data:') and event in ('event: complete','event: error'):
-                          data=json.loads(line[5:])
-                          if event.endswith("error"): print(str(data)[:160])
-                          else: print("Result fields",list(data[0]) if isinstance(data[0],dict) else type(data[0]))
-                          break
-              except Exception as e: print(name,str(e)[:150])
+          python3 - <<'PY'
+          import urllib.request,json
+          for host,fn,n in [('black-forest-labs-flux-1-schnell','infer',6),('zerogpu-aoti-wan2-2-fp8da-aoti-faster','generate_video',9),('r3gm-wan2-2-fp8da-aoti-preview2','generate_video',19)]:
+              api=json.load(urllib.request.urlopen('https://'+host+'.hf.space/gradio_api/info',timeout=30))
+              spec=api['named_endpoints']['/'+fn]
+              print(host, len(spec['parameters']),spec['returns'][0]['component'])
+              assert len(spec['parameters'])==n
+              assert spec['returns'][0]['component']==('Image' if fn=='infer' else 'Video')
           PY
