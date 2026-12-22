@@ -1,36 +1,36 @@
-name: Video model availability
+name: Wan video smoke test
 on:
   workflow_dispatch:
   push:
     paths: ['.github/workflows/wan-check.yml']
 permissions: {}
 jobs:
-  contracts:
+  generation:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 9
     steps:
-      - name: Check public Space metadata and parameter names
+      - name: Test anonymous generation with synthetic scenery only
         run: |
-          python3 - <<'PY'
-          import urllib.request as u,json,concurrent.futures
-          def get(url): return json.load(u.urlopen(url,timeout=15))
-          def info(name):
+          python3 -u - <<'PY'
+          import urllib.request as u, json,urllib.error
+          for name in ["powolnik-wan-ai-wan2-2-t2v-a14b-zero","zerogpu-aoti-wan2-2-fp8da-aoti-faster","r3gm-wan2-2-fp8da-aoti-preview2"]:
               try:
-                  data=get("https://huggingface.co/api/spaces/"+name)
-                  host=data.get("host","")
-                  state=data.get("runtime",{}).get("stage")
-                  if state!="RUNNING" or not host.endswith(".hf.space"):
-                      print(name,state,host);return
-                  api=get(host+"/gradio_api/info")
-                  for k,entry in api["named_endpoints"].items():
-                      if "gen" in k or "infer" in k or "predict" in k:
-                          print(name,host,k,[(p.get('parameter_name'),str(p.get('parameter_default'))[:32]) for p in entry["parameters"]])
-              except Exception as e: print(name,str(e)[:85])
-          names=["black-forest-labs/FLUX.1-schnell","Tongyi-MAI/Z-Image-Turbo","multimodalart/FLUX.1-schnell"]
-          for term in ['ltx-video','text-to-video','wan-t2v','wan2.2-t2v','ltx-2-distilled','z-image-turbo']:
-              try:
-                  for s in get('https://huggingface.co/api/spaces?search='+term+'&sort=likes&direction=-1&limit=6'):
-                      names.append(s["id"])
-              except Exception as e: print(e)
-          with concurrent.futures.ThreadPoolExecutor(4) as pool: list(pool.map(info,dict.fromkeys(names)))
+                  root='https://'+name+'.hf.space/gradio_api/'
+                  info=json.load(u.urlopen(root+'info',timeout=15))["named_endpoints"]["/generate_video"]
+                  print(name,[(r.get("component"),r.get("label")) for r in info["returns"]])
+                  if not name.startswith('powolnik'): continue
+                  endpoint=root+'call/generate_video'
+                  req=u.Request(endpoint,data=json.dumps({"data":["A blue ocean wave breaking over rocks at sunset."]}).encode(),headers={"Content-Type":"application/json"})
+                  key=json.load(u.urlopen(req,timeout=30))["event_id"]
+                  print("Queue accepted")
+                  for line in u.urlopen(endpoint+'/'+key,timeout=280):
+                      if line.startswith(b'event:'):
+                          event=line.strip().decode()
+                          print(event)
+                      if line.startswith(b'data:') and event in ('event: complete','event: error'):
+                          data=json.loads(line[5:])
+                          if event.endswith("error"): print(str(data)[:160])
+                          else: print("Result fields",list(data[0]) if isinstance(data[0],dict) else type(data[0]))
+                          break
+              except Exception as e: print(name,str(e)[:150])
           PY
