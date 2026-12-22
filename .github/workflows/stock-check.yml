@@ -43,6 +43,7 @@ jobs:
                   if not url.startswith('https://upload.wikimedia.org/wikipedia/commons/') or info.get('mime') not in ('video/webm','video/mp4'): continue
                   if info.get('height',0)<480 or not 10000<=info.get('size',0)<=90000000: continue
                   print('Candidate',repr(page['title']),license,info['size'])
+                  if term=='temple India' and valid: continue
                   try:
                       if term=='direct temple lookup':
                           with get(url) as sample:
@@ -56,7 +57,7 @@ jobs:
                       if head.startswith(bytes.fromhex('1a45dfa3')) or head[4:8]==b'ftyp':
                           print('Video header verified:',term)
                           valid+=1
-                          break
+                          if term!="temple India": break
                   except urllib.error.HTTPError as e:
                       print('Media HTTP',e.code)
                       break
