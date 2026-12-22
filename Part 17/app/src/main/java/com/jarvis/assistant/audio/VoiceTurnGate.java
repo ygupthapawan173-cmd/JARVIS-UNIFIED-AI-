@@ -9,9 +9,24 @@ public final class VoiceTurnGate {
     private boolean verified;
     private boolean sealed;
     private boolean finalized;
+    private static final int MAX_ACTIONS = 64;
+    private final java.util.Set<String> claimedActions = new java.util.HashSet<>();
+
+    public enum ActionClaim { CLAIMED, DUPLICATE, UNAUTHORIZED, CAPACITY }
+
+    /** Reserve a simple action before dispatch, never release it after an uncertain outcome. */
+    public synchronized ActionClaim claimAction(long expected, boolean ownerRequired, String key) {
+        if (expected != turn || (!verified && ownerRequired)) return ActionClaim.UNAUTHORIZED;
+        if (key == null) return ActionClaim.CLAIMED; // Intentional autonomous steps are not deduplicated.
+        if (claimedActions.contains(key)) return ActionClaim.DUPLICATE;
+        if (claimedActions.size() >= MAX_ACTIONS) return ActionClaim.CAPACITY;
+        claimedActions.add(key);
+        return ActionClaim.CLAIMED;
+    }
 
     public synchronized long begin(boolean trustedInput, boolean inheritLease, long now) {
         turn++;
+        claimedActions.clear();
         verified = trustedInput || (inheritLease && leaseActive(now));
         sealed = false;
         finalized = false;

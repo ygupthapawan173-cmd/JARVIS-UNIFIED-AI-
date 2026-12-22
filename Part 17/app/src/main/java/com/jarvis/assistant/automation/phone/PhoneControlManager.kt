@@ -251,8 +251,15 @@ class PhoneControlManager(
                 brightnessValue
             )
 
-            Log.i(TAG, "Brightness set to $clamped% (float=$floatValue, raw=$brightnessValue, mode=MANUAL)")
-            "Screen brightness set to $clamped percent."
+            // Verify the Android system setting, not the panel's physical luminance.
+            val actual = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+            val mode = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, -1)
+            if (actual == brightnessValue && mode == Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL) {
+                Log.i(TAG, "Brightness setting verified: $clamped% (raw=$actual, mode=MANUAL)")
+                "Screen brightness set to $clamped percent."
+            } else {
+                "Could not verify the requested screen brightness setting."
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to set brightness: ${e.message}", e)
             "Failed to change brightness."
@@ -400,7 +407,8 @@ class PhoneControlManager(
             val cameraId = findTorchCameraId() ?: return "No flashlight hardware detected on this device."
             cameraManager.setTorchMode(cameraId, enabled)
             isFlashlightOn = enabled
-            if (enabled) "Flashlight turned on." else "Flashlight turned off."
+            // setTorchMode returning does not establish hardware state; the callback is asynchronous.
+            if (enabled) "Flashlight on requested; state not verified." else "Flashlight off requested; state not verified."
         } catch (e: Exception) {
             Log.e(TAG, "Error setting torch mode: ${e.message}", e)
             "Unable to access the flashlight."

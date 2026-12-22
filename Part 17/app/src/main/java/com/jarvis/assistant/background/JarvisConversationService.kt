@@ -819,7 +819,6 @@ class JarvisConversationService : Service() {
         _liveUserTranscript.value = ""
         _liveAssistantResponse.value = ""
         hasExecutedCommandInCurrentTurn = false
-        directCommand = null
         lastHandledCommandText = ""
         hasSpeechInCurrentUtterance = false
         hasSignalledUtteranceEnd = false
@@ -1203,7 +1202,6 @@ class JarvisConversationService : Service() {
                             currentTurnAssistantText.clear()
                             _liveAssistantResponse.value = ""
                             if (!userTurnInProgress) {
-                                directCommand = null
                                 hasExecutedCommandInCurrentTurn = false
                                 synchronized(currentTurnUserText) { currentTurnUserText.clear() }
                                 _liveUserTranscript.value = ""
@@ -1698,7 +1696,6 @@ class JarvisConversationService : Service() {
                     if (consecutiveVoicedFrames >= VAD_START_FRAMES) {
                         if (!hasSpeechInCurrentUtterance) {
                             beginOwnerTurn()
-                            directCommand = null
                             loopSuppressed = false
                             if (_conversationState.value != ConversationState.LISTENING) synchronized(currentTurnUserText) { currentTurnUserText.clear() }
                             currentTurnAssistantText.clear()
@@ -1880,7 +1877,6 @@ class JarvisConversationService : Service() {
         }
     }
 
-    @Volatile private var directCommand: JarvisCommand? = null
     private var lastHandledCommandText = ""
     @Volatile
     private var hasExecutedCommandInCurrentTurn = false
@@ -1939,16 +1935,14 @@ class JarvisConversationService : Service() {
                     val direct = CommandParser.directCommand(parsed, name)
                     if (direct != null) {
                         val response = JSONObject()
-                        if (direct == directCommand) {
-                            response.put("success", false).put("message", "Already requested this turn. Do not repeat.")
-                        } else {
-                            directCommand = direct
-                            val message = app.commandExecutor.execute(direct)
-                            response.put("message", message)
-                            response.put("success", CommandParser.controlSucceeded(message))
-                            Evolution.tool(app, name, response.optBoolean("success"))
-                            response.put("verified", direct is JarvisCommand.OpenApp && message.startsWith("Opened "))
+                        val action = executeTurnCommand(app, direct, turnId, true) {
+                            liveWebSocket === originatingSocket && originatingSocket.isToolCallCurrent(callId, name)
                         }
+                        response.put("message", action.message)
+                        response.put("success", action.success)
+                        response.put("verified", action.verified)
+                        response.put("duplicate", action.duplicate)
+                        if (action.dispatched) Evolution.tool(app, name, action.success)
                         response.put("system_directive", "Report the actual result once. Do not retry or start another action.")
                         originatingSocket.sendToolResponse(callId, name, response)
                         return@withTimeout
@@ -2476,9 +2470,16 @@ class JarvisConversationService : Service() {
                             result.put("message", "Invalid device control arguments. No action was taken.")
                             result.put("system_directive", "Ask the user if the requested setting is unclear. Do not guess a value.")
                         } else {
-                            val msg = app.commandExecutor.execute(command)
-                            result.put("success", CommandParser.controlSucceeded(msg))
-                            result.put("message", msg)
+                            val action = executeTurnCommand(app, command, turnId, !isAutonomousTaskRunning) {
+                                liveWebSocket === originatingSocket && originatingSocket.isToolCallCurrent(callId, name)
+                            }
+                            result.put("success", action.success)
+                            result.put("message", action.message)
+                            result.put("verified", action.verified)
+                            result.put("duplicate", action.duplicate)
+                            if (!action.dispatched || !action.verified) {
+                                result.put("system_directive", "Report the actual result. Do not retry the same action automatically.")
+                            }
                         }
                     }
 
@@ -3073,6 +3074,33 @@ class JarvisConversationService : Service() {
         serviceScope.launch { _events.emit(message) }
     }
 
+    private data class TurnCommandResult(
+        val message: String, val success: Boolean = false, val verified: Boolean = false,
+        val dispatched: Boolean = false, val duplicate: Boolean = false
+    )
+
+    /** Claim on the execution dispatcher, after queued work and before the device mutation. */
+    private suspend fun executeTurnCommand(
+        app: JarvisApp, command: JarvisCommand, turnId: Long, deduplicate: Boolean,
+        transportCurrent: () -> Boolean = { true }
+    ): TurnCommandResult = withContext(Dispatchers.Main.immediate) {
+        if (!transportCurrent()) return@withContext TurnCommandResult("Stale tool request. No action taken.")
+        val key = if (deduplicate) DeviceControlRouter.actionKey(command) else null
+        when (voiceTurnGate.claimAction(turnId, ownerCheckRequired(), key)) {
+            VoiceTurnGate.ActionClaim.DUPLICATE ->
+                TurnCommandResult("Already requested this turn. Do not repeat.", duplicate = true)
+            VoiceTurnGate.ActionClaim.UNAUTHORIZED ->
+                TurnCommandResult("Turn expired or not authorized. No action taken.")
+            VoiceTurnGate.ActionClaim.CAPACITY ->
+                TurnCommandResult("Too many distinct actions in this turn. No action taken.")
+            VoiceTurnGate.ActionClaim.CLAIMED -> {
+                val message = app.commandExecutor.execute(command)
+                TurnCommandResult(message, CommandParser.controlSucceeded(message),
+                    CommandParser.controlVerified(message), dispatched = true)
+            }
+        }
+    }
+
     private fun executeDetectedCommand(command: com.jarvis.assistant.automation.command.JarvisCommand, source: String, turnId: Long) {
         if (!voiceTurnGate.authorized(turnId, ownerCheckRequired())) return
         if (command is com.jarvis.assistant.automation.command.JarvisCommand.GoToBackground) {
@@ -3090,13 +3118,13 @@ class JarvisConversationService : Service() {
         serviceScope.launch {
             try {
                 if (!voiceTurnGate.authorized(turnId, ownerCheckRequired())) return@launch
-                val result = app.commandExecutor.execute(command)
-                if (command is JarvisCommand.Scroll || command is JarvisCommand.Back ||
-                    command is JarvisCommand.Flash || command is JarvisCommand.OpenApp ||
-                    command is JarvisCommand.Volume || command is JarvisCommand.Brightness) {
-                    Evolution.record(app, Area.DEVICE, if (CommandParser.controlSucceeded(result)) Outcome.OK else Outcome.ERROR)
-                    _events.emit(result)
-                }
+                val result = if (DeviceControlRouter.actionKey(command) != null) {
+                    val action = executeTurnCommand(app, command, turnId, true)
+                    if (!action.dispatched) return@launch
+                    Evolution.record(app, Area.DEVICE, if (action.success) Outcome.OK else Outcome.ERROR)
+                    _events.emit(action.message)
+                    action.message
+                } else app.commandExecutor.execute(command)
                 Log.i("JarvisService", "Local command result: $result")
                 app.memoryManager.addShortTermTurn(source, result)
             } catch (e: Exception) {
@@ -3138,7 +3166,6 @@ class JarvisConversationService : Service() {
         consecutiveVoicedFrames = 0
         totalVoicedFramesInCurrentUtterance = 0
         hasExecutedCommandInCurrentTurn = false
-        directCommand = null
         lastHandledCommandText = ""
         // Seal verification; retain the identity for already accepted actions and an
         // authorized autonomous continuation until actual new input opens a turn.

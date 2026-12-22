@@ -605,9 +605,12 @@ object CommandParser {
         return result.command.takeIf { tool == expected }
     }
 
-    internal fun controlSucceeded(message: String): Boolean =
-        listOf("Volume increased ", "Volume decreased ", "Volume set ", "Media volume muted.",
-            "Screen brightness set ", "Flashlight turned ", "Opened ", "Navigation requested.").any(message::startsWith)
+    internal fun controlVerified(message: String): Boolean =
+        listOf("Volume set ", "Media volume muted.", "Screen brightness set ", "Opened ").any(message::startsWith)
+
+    internal fun controlSucceeded(message: String): Boolean = controlVerified(message) ||
+        listOf("Flashlight on requested;", "Flashlight off requested;", "Navigation requested.",
+            "Launch requested ").any(message::startsWith)
 
     private fun parseNumericLevel(token: String): Int? {
         val clean = token.lowercase(Locale.ROOT).trim()

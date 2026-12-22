@@ -19,7 +19,7 @@ class CommandExecutor(
         private const val TAG = "CommandExecutor"
     }
 
-    suspend fun execute(command: JarvisCommand): String = withContext(Dispatchers.Main) {
+    suspend fun execute(command: JarvisCommand): String = withContext(Dispatchers.Main.immediate) {
         val started = CoreDiagnostics.start()
         Log.i(TAG, "Executing command type: ${command.javaClass.simpleName}")
         try {
