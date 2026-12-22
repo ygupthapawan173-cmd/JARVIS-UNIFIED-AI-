@@ -305,6 +305,8 @@ class JarvisConversationService : Service() {
     private val currentTurnUserText = StringBuilder()
     private val meetingDelegate = java.util.concurrent.atomic.AtomicReference<GeminiLiveWebSocket.Listener?>(null)
     private val sentQuestion = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val videoTurn = java.util.concurrent.atomic.AtomicLong(0L)
+    private val openedVideoForTurn = java.util.concurrent.atomic.AtomicBoolean(false)
     private val openedRoomForTurn = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var lastUserSpeechDetectedTime = 0L
     @Volatile private var lastPlaybackEndTime = 0L
@@ -1050,6 +1052,8 @@ class JarvisConversationService : Service() {
                             if (trimmed.isNotEmpty()) {
                                 val startsNewUserTurn = currentTurnUserText.isEmpty()
                                 if (startsNewUserTurn) {
+                                    videoTurn.incrementAndGet()
+                                    openedVideoForTurn.set(false)
                                     openedRoomForTurn.set(false)
                                     sentQuestion.set(false)
                                     meetingDelegate.set(null)
@@ -1094,6 +1098,22 @@ class JarvisConversationService : Service() {
                                 val utterance = _liveUserTranscript.value
                                 if (TeamRoom.inMeeting()) TeamRoom.heard(utterance)
                                 val route = TeamRoster.command(utterance)
+                                if (route == null && !TeamRoom.inMeeting() && ReelPlan.local(utterance)) {
+                                    val stamp = lastUserSpeechDetectedTime
+                                    val turn = videoTurn.get()
+                                    serviceScope.launch {
+                                        delay(1200)
+                                        if (_isSessionOn.value && turn == videoTurn.get() &&
+                                            stamp == lastUserSpeechDetectedTime && _liveUserTranscript.value == utterance &&
+                                            !TeamRoom.inMeeting() &&
+                                            (!preferences.isOwnerVoiceEnabled || !preferences.hasOwnerVoiceProfile() || isCurrentTurnOwnerVoiceVerified) &&
+                                            openedVideoForTurn.compareAndSet(false,true)) {
+                                            hasExecutedCommandInCurrentTurn =
+                                                com.jarvis.assistant.ui.teams.VideoStudio.voice(this@JarvisConversationService,utterance) ||
+                                                hasExecutedCommandInCurrentTurn
+                                        }
+                                    }
+                                }
                                 if (route == null && TeamRoom.inMeeting()) {
                                     val stamp = lastUserSpeechDetectedTime
                                     serviceScope.launch {
@@ -1272,6 +1292,7 @@ class JarvisConversationService : Service() {
                             val userUtterance = currentTurnUserText.toString().trim()
                             val meeting = TeamRoster.command(userUtterance)
                             if (meeting == null && !TeamRoom.inMeeting() && (JarvisApp.isAppForeground.value || ReelPlan.local(userUtterance)) &&
+                                (!ReelPlan.local(userUtterance) || openedVideoForTurn.compareAndSet(false,true)) &&
                                 com.jarvis.assistant.ui.teams.VideoStudio.voice(this@JarvisConversationService,userUtterance)) {
                                 hasExecutedCommandInCurrentTurn=true
                             }

@@ -16,9 +16,9 @@ internal object ReelPlan {
         val words=cleaned.split(" ")
         val subjects=when {
             "హనుమ" in first || "ఆంజనేయ" in first -> listOf("Hanuman temple","Hanuman")
-            "గుడి" in first || "దేవాలయ" in first || "ఆలయం" in first ||
+            "టెంపుల్" in first || "టెంపుల" in first || "గుడి" in first || "దేవాలయ" in first || "ఆలయం" in first ||
                 ("temple" in words && ("indian" in words || "india" in words)) ->
-                listOfNotNull(if("mountain" in raw || "కొండ" in raw) "mountain temple India" else null,"temple India")
+                listOfNotNull(if("మౌంటైన్" in raw || "mountain" in raw || "కొండ" in raw) "mountain temple India" else null,"temple India")
             else -> listOf(cleaned.ifBlank { first.trim() })
         }
         return subjects.filter { it.isNotBlank() }.map { it.take(100) }.distinct()
@@ -68,13 +68,26 @@ internal object ReelPlan {
     fun parse(raw:String):Order? {
         val s=raw.trim().lowercase().replace(Regex("""\s+""")," ")
         if(s.length !in 5..220 || '?' in s || Regex("""^(?:search|find|google|look up|గూగుల్|వెతుకు|సెర్చ్)\s""").containsMatchIn(s)) return null
-        if(explicitFlow(s) || Regex("""(?:runway|pika|canva|youtube|యూట్యూబ్|వద్దు|చేయొద్దు)""").containsMatchIn(s)) return null
-        val line=s.replace(Regex("""(?:ముప్పై|ముప్పయి)\s+సెక"""),"30 సెక")
-            .replace(Regex("""(\d+)\s*సెకండ్స్\s*(?:ది|లో)\s+"""),"$1 సెకండ్స్ ")
+        if(explicitFlow(s) || Regex("""(?:do not|don't|ఎలా|ఎందుకు|runway|pika|canva|youtube|యూట్యూబ్|వద్దు|చేయొద్దు)""").containsMatchIn(s)) return null
+        val line=s.replace(Regex("""(\d+)\s*సెకండ్స్\s*(?:ది|లో)\s+"""),"$1 సెకండ్స్ ")
+            .replace(Regex("""(?:పదిహేను|fifteen)\s*(?=సెక|second)"""),"15 ")
+            .replace(Regex("""(?:పది|ten)\s+(?=సెక|second)"""),"10 ")
+            .replace(Regex("""(?:సెకనుల|సెకండ్స్|సెకండులు|సెకండ్ల|సెకన్స్|సెకన్లు|సెకన్ల)\s+"""),"సెకన్ల ")
+            .replace(Regex("""(?:జెనరేట్|జెనరేటు|జనరేటు|జెనరేట్‌)"""),"జనరేట్")
+            .replace(Regex("""(?:ముప్పై|ముప్పయి)\s+సెక"""),"30 సెక")
+
             .replace(Regex("""\s+(మీద|గురించి|పై)\s+ఒక్క\s+""")," $1 ")
             .replace(Regex("""\s+(meeda|mida|gurinchi)\s+""")," మీద ")
             .replace(Regex("""\s+రీలు\s+""")," రీల్ ")
-        val m=order.matchEntire(line) ?: Regex("""^(?:make|create|generate) (?:a )?(?:(\d{1,3})[ -](?:sec|seconds?) )?(?:telugu )?(?:reel|video) (?:on|about|of) (.+)$""").matchEntire(s)?.let {
+        Regex("""^(?:make|create|generate) (?:an? )?(?:ai|wan) (?:video|reel) (?:of|about|on) (.+)$""")
+            .matchEntire(line)?.let { return request("AI "+it.groupValues[1],"") }
+        val normalized=line.replace(Regex("""^(.+?)\s+((?:\d+\s*(?:సెకన్ల|seconds?)\s+)?(?:వీడియో|విడియో|రీల్|video|reel)\s+(?:జనరేట్|క్రియేట్|తయారు|generate|create).+)$""")) { hit ->
+            val subject=hit.groupValues[1]
+            if(Regex("""(?:మీద|గురించి|పై|ఒక|తెలుగు|telugu|ఒక్క)$""").containsMatchIn(subject) ||
+                subject in setOf("నాకు","ఒక","please") || Regex("""(?:ఎలా|how|why|ఎందుకు|can you|don't|do not|without|వద్దు|కాదు)""").containsMatchIn(subject)) hit.value
+            else subject+" మీద "+hit.groupValues[2]
+        }
+        val m=order.matchEntire(line) ?: order.matchEntire(normalized) ?: Regex("""^(?:make|create|generate) (?:a )?(?:(\d{1,3})[ -](?:sec|seconds?) )?(?:telugu )?(?:reel|video) (?:on|about|of) (.+)$""").matchEntire(line)?.let {
             return request(it.groupValues[2],it.groupValues[1])
         } ?: return null
         return request(m.groupValues[1],m.groupValues[2])

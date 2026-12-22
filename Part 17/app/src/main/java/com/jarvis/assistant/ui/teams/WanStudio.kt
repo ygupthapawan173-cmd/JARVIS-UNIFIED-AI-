@@ -56,11 +56,12 @@ internal object WanStudio {
         val path=request(Request.Builder().url(base+"/gradio_api/upload").post(body).build()){JSONArray(it.string()).getString(0)}
         return JSONObject().put("path",path).put("meta",JSONObject().put("_type","gradio.FileData"))
     }
-    private suspend fun runModel(base:String,args:JSONArray,destination:File){
+    private suspend fun runModel(base:String,args:JSONArray,destination:File,status:(String)->Unit){
         val url=base+"/gradio_api/call/"+if(base==IMAGE)"infer" else "generate_video"
         val body=JSONObject().put("data",args).toString().toRequestBody("application/json".toMediaType())
         val id=request(Request.Builder().url(url).post(body).build()){JSONObject(it.string()).getString("event_id")}
         require(id.matches(Regex("[A-Za-z0-9_-]{1,128}")))
+        status(if(base==IMAGE) "FLUX • Request accepted, waiting for image" else "Wan • Request accepted, waiting for video")
         val result=request(Request.Builder().url(url+"/"+id).build()){stream->
             var event=""
             var output:String?=null
@@ -70,11 +71,12 @@ internal object WanStudio {
                 if(line.startsWith("event:")) event=line.substringAfter(':').trim()
                 if(line.startsWith("data:")) when(event){
                     "complete"->output=resultUrl(base,JSONArray(line.substringAfter(':').trim()))
-                    "error"->error("GPU job failed • queue or quota unavailable. No video was saved.")
+                    "error"->error("Model returned an error. No video was saved.")
                 }
             }
             requireNotNull(output)
         }
+        status(if(base==IMAGE) "Downloading generated image…" else "Downloading generated video…")
         request(Request.Builder().url(result).build()){stream->
             val max=if(base==IMAGE)16000000L else 90000000L
             destination.outputStream().use { out->
@@ -102,7 +104,7 @@ internal object WanStudio {
         try {
             if(frames.isEmpty()){
                 status("1 / 2 • FLUX portrait")
-                runModel(IMAGE,JSONArray(listOf(prompt,42,true,576,1024,4)),scratch)
+                runModel(IMAGE,JSONArray(listOf(prompt,42,true,576,1024,4)),scratch,status)
                 val size=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
                 android.graphics.BitmapFactory.decodeFile(scratch.path,size)
                 require(size.outWidth in 1..2048 && size.outHeight in 1..2048){"Invalid image size"}
@@ -117,7 +119,7 @@ internal object WanStudio {
             input.put(prompt).put(6).put("blurry, distorted, text, watermark").put(3.5).put(1).put(1).put(42).put(true)
             if(frames.size==2) input.put(6).put("UniPCMultistep").put(3.0).put(16).put("2xNomosUni_compact_otf_medium").put(1.0).put(true).put(true).put(true)
             status("Wan 2.2 • Waiting for GPU and video…")
-            runModel(base,input,clip)
+            runModel(base,input,clip,status)
             val uri=Uri.fromFile(clip)
             Shot(uri,"",base,ReelEngine.length(c,uri))
         } catch(e:Exception){clip.delete();throw e}

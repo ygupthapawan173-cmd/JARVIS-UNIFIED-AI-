@@ -124,6 +124,27 @@ class TeamRuntimeTest {
         } finally { file.delete() }
     }
 
+    @Test fun emptyTimelineStartsCreationAndVoiceWaitsForConsent(){
+        ActivityScenario.launch(VideoStudio::class.java).use { scenario ->
+            scenario.onActivity { a ->
+                val root=a.window.decorView
+                val prompt=views(root).filterIsInstance<android.widget.EditText>().first()
+                prompt.setText("Cinematic Indian temple on a mountain, golden sunrise, moving clouds, slow camera movement.")
+                label(root,"Create video").performClick()
+                assertTrue(label(root,"Not started • Choose AI").isShown)
+                assertFalse(views(root).filterIsInstance<TextView>().any { it.text.contains("Choose clips first") })
+            }
+        }
+        ActivityScenario.launch(VideoStudio::class.java).use { scenario ->
+            scenario.onActivity { a ->
+                assertTrue(VideoStudio.voice(a,"Jarvis, generate an AI video of mountain temple"))
+                val root=a.window.decorView
+                assertTrue(label(root,"Not started • Confirm to send").isShown)
+                assertFalse(views(root).filterIsInstance<android.widget.ProgressBar>().any{it.isShown})
+            }
+        }
+    }
+
     @Test fun editorLoads() {
         ActivityScenario.launch(VideoStudio::class.java).use { scenario ->
             scenario.onActivity { a ->
@@ -137,7 +158,7 @@ class TeamRuntimeTest {
                 assertTrue(label(root,"Create Telugu reel").isShown)
                 assertTrue(label(root,"AI shot • Wan").isShown)
                 label(root,"Find open clips")
-                label(root,"Export MP4")
+                label(root,"Create video")
                 label(root,"Replace")
                 label(root,"Create Telugu reel")
                 label(root,"My voice")

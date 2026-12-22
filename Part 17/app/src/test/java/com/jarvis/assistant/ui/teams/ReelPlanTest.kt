@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReelPlanTest {
+    @Test fun spokenTemple(){
+        for(s in listOf("జార్విస్, ఇండియన్ టెంపుల్ మీద పదిహేను సెకన్ల వీడియో తయారు చేయి.",
+            "ఇండియన్ టెంపుల్ 15 సెకండ్స్ వీడియో జెనరేట్ చేయి","ఇండియన్ టెంపుల్ మీద 15 సెకన్స్ వీడియో క్రియేట్ చెయ్")){
+            val order=requireNotNull(ReelPlan.parse(ReelPlan.clean(s))) {s}
+            assertEquals(15,order.seconds)
+            assertEquals(listOf("temple India"),ReelPlan.footageTerms(order.topic))
+        }
+        assertTrue(ReelPlan.local("Jarvis generate an AI video of mountain temple"))
+        assertFalse(ReelPlan.local("ఇండియన్ టెంపుల్ వీడియో ఎలా జనరేట్ చేయాలి"))
+        assertFalse(ReelPlan.local("ఇండియన్ టెంపుల్ వీడియో జనరేట్ చేయొద్దు"))
+    }
     @Test fun directorKeepsTheMainSubject(){
         assertTrue(ReelPlan.cinematic("Cinematic Indian temple on a mountain"))
         assertTrue(ReelPlan.cinematic("కొండ మీద గుడి, కదిలే మేఘాలు"))
