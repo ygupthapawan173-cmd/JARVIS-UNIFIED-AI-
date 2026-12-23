@@ -4,6 +4,7 @@ import android.graphics.PointF
 import android.graphics.Rect
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
+import com.jarvis.assistant.automation.accessibility.privateField
 import java.util.Locale
 import kotlin.math.abs
 
@@ -94,7 +95,9 @@ class UiGroundingEngine {
         val elements = mutableListOf<UiElementInfo>()
         var nextId = 1
 
-        fun traverse(node: AccessibilityNodeInfo) {
+        var visited = 0
+        fun traverse(node: AccessibilityNodeInfo, depthFromRoot: Int = 0) {
+            if (++visited > 750 || depthFromRoot > 48 || node.privateField()) return
             val bounds = Rect()
             node.getBoundsInScreen(bounds)
 
@@ -130,7 +133,7 @@ class UiGroundingEngine {
             }
 
             // Filter out 0-sized or offscreen invisible elements
-            val isVisible = bounds.width() > 5 && bounds.height() > 5
+            val isVisible = node.isVisibleToUser && bounds.width() > 5 && bounds.height() > 5
 
             val isInteractiveOrMeaningful = isVisible && (
                 isClickable || isCheckable || isEditable || isScrollable ||
@@ -157,7 +160,8 @@ class UiGroundingEngine {
 
             for (i in 0 until node.childCount) {
                 val child = node.getChild(i) ?: continue
-                traverse(child)
+                if (visited >= 750) break
+                traverse(child, depthFromRoot + 1)
             }
         }
 
@@ -467,10 +471,12 @@ class UiGroundingEngine {
     }
 
     private fun collectNodeText(node: AccessibilityNodeInfo, depth: Int = 0): List<String> {
-        if (depth > 3) return emptyList()
+        if (depth > 3 || node.privateField()) return emptyList()
         val list = mutableListOf<String>()
-        for (i in 0 until node.childCount) {
+        for (i in 0 until minOf(node.childCount, 16)) {
+            if (list.size >= 12) break
             val child = node.getChild(i) ?: continue
+            if (child.privateField() || !child.isVisibleToUser) continue
             val ct = child.text?.toString()?.trim() ?: child.contentDescription?.toString()?.trim() ?: ""
             if (ct.isNotBlank() && !list.contains(ct)) {
                 list.add(ct)

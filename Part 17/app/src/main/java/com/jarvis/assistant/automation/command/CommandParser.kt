@@ -101,23 +101,28 @@ object CommandParser {
         }
 
         // Only complete, explicit device commands. Do not match quoted or negated requests.
-        val ending = """(?:\s*(?:చేయి|చెయ్|చెయ్యి|చేయ్|చేయండి|చెయ్యండి|chey|cheyi|cheyyi|please))?"""
+        val ending = """(?:\s*(?:చేయి|చెయ్|చెయ్యి|చేయ్|చేయండి|చెయ్యండి|chey|cheyi|cheyyi|cheyyandi|cheyandi|please))?"""
         val torch = """(?:టార్చ్|టార్చి|ఫ్లాష్|ఫ్లాషు|ఫ్లాష్ లైట్|ఫ్లాష్లైట్|టార్చ్ లైట్|టార్చ్లైట్|లైట్|torch|flash|flash light|flashlight|torch light|light)"""
         val flashMatch = Regex("""$prefix$torch\s*(?:ని\s+)?(ఆన్|అన్|on|వెలిగించు|ఆఫ్|ఆఫు|off|ఆర్పు|ఆపేయ్)$ending""").matchEntire(deviceText)
         if (flashMatch != null) {
             val on = flashMatch.groupValues[1] in setOf("ఆన్", "అన్", "on", "వెలిగించు")
             return ParsedCommandResult(JarvisCommand.Flash(on), 0.99f, if (on) "FLASH_ON" else "FLASH_OFF")
         }
-        if (Regex("""$prefix(?:go back|back|press back|వెనక్కి వెళ్ళు|వెనక్కి వెళ్లు|వెనక్కి వెళ్ళి|బ్యాక్|బ్యాక్ కి వెళ్ళు|బ్యాక్ వెళ్ళు)$ending""").matches(deviceText)) {
+        if (Regex("""$prefix(?:go back|back|press back|venakki vellu|venakki vellu please|back ki vellu|వెనక్కి వెళ్ళు|వెనక్కి వెళ్లు|వెనక్కి వెళ్ళి|బ్యాక్|బ్యాక్ కి వెళ్ళు|బ్యాక్ వెళ్ళు)$ending""").matches(deviceText)) {
             return ParsedCommandResult(JarvisCommand.Back, 0.99f, "SCREEN_BACK")
         }
-        val direction = """(down|up|డౌన్|అప్|కిందికి|కిందకు|క్రిందికి|పైకి)"""
+        val direction = """(down|up|డౌన్|అప్|కిందికి|కిందకి|కిందకు|క్రిందికి|పైకి|kindaki|kindiki|kindaku|krindaki|paiki|paike|left|right|ఎడమకు|కుడికి|ఎడమవైపు|కుడివైపు|edamavaipu|kudivaipu)"""
         val scroll = Regex("""$prefix(?:(?:scroll|స్క్రోల్)\s+$direction|$direction\s+(?:స్క్రోల్|scroll))$ending""")
             .matchEntire(deviceText)
         if (scroll != null) {
             val token = scroll.groupValues[1].ifEmpty { scroll.groupValues[2] }
-            val up = token in setOf("up", "అప్", "పైకి")
-            return ParsedCommandResult(JarvisCommand.Scroll(if (up) "up" else "down"), 0.99f, "SCREEN_SCROLL")
+            val way = when (token) {
+                "up", "అప్", "పైకి", "paiki", "paike" -> "up"
+                "left", "ఎడమకు", "ఎడమవైపు", "edamavaipu" -> "left"
+                "right", "కుడికి", "కుడివైపు", "kudivaipu" -> "right"
+                else -> "down"
+            }
+            return ParsedCommandResult(JarvisCommand.Scroll(way), 0.99f, "SCREEN_SCROLL")
         }
         val control = Regex("""$prefix(వాల్యూమ్|వాల్యూం|సౌండ్|volume|బ్రైట్నెస్|బ్రైట్నెస్స్|బ్రైట్ నెస్|brightness)\s+(?:(?:ని|ను)\s+)?(పెంచు|తగ్గించు|పెంచండి|తగ్గించండి|[0-9౦-౯]{1,3})(?:\s*(?:%|శాతానికి|శాతం|పర్సెంట్(?:కి|కు)?|కి|కు))?(?:\s*(?:పెట్టు|పెట్టండి|సెట్))?$ending""").matchEntire(deviceText)
         if (control != null) {
@@ -606,7 +611,7 @@ object CommandParser {
     }
 
     internal fun controlVerified(message: String): Boolean =
-        listOf("Volume set ", "Media volume muted.", "Screen brightness set ", "Opened ").any(message::startsWith)
+        listOf("Volume set ", "Media volume muted.", "Screen brightness set ", "Opened ", "Screen scroll observed.").any(message::startsWith)
 
     internal fun controlSucceeded(message: String): Boolean = controlVerified(message) ||
         // App launches require foreground evidence. Legacy torch replies carry no readback.

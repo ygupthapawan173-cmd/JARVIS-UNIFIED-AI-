@@ -9,6 +9,8 @@ import android.util.Log
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService
+import com.jarvis.assistant.automation.accessibility.ScrollResult
+import com.jarvis.assistant.automation.accessibility.sameWindowAs
 import com.jarvis.assistant.automation.agent.AgentTaskEngine
 import com.jarvis.assistant.automation.agent.SerializedActionExecutor
 import com.jarvis.assistant.background.JarvisConversationService
@@ -85,6 +87,24 @@ class VisualTaskOrchestrator(
 
     private suspend fun mutateUi(name: String, operation: () -> Boolean): Boolean =
         AgentTaskEngine.executeUiMutation(name) { operation() }
+
+    // Resolve inside the mutation lock. A reordered list cannot reuse the previous row's ID.
+    private fun freshTap(service: JarvisAccessibilityService, before: AccessibilityNodeInfo?, old: UiElementInfo): Boolean {
+        val now = service.getActiveRootNode() ?: return false
+        if (before == null || !before.sameWindowAs(now) || AgentTaskEngine.isCancelled()) return false
+        val matches = groundingEngine.scanScreen(now).filter {
+            it.className == old.className && it.viewId == old.viewId &&
+                it.text == old.text && it.contentDescription == old.contentDescription &&
+                it.isChecked == old.isChecked && it.isClickable == old.isClickable &&
+                it.isEditable == old.isEditable && it.isCheckable == old.isCheckable
+        }
+        val candidate = if (old.text.isBlank() && old.contentDescription.isBlank()) {
+            matches.singleOrNull { it.bounds == old.bounds }
+        } else matches.singleOrNull()
+        if (candidate == null || !Rect.intersects(old.bounds, candidate.bounds)) return false
+        if (!now.sameWindowAs(service.getActiveRootNode()) || AgentTaskEngine.isCancelled()) return false
+        return service.performClickAtRect(candidate.bounds)
+    }
 
     private fun recordObservation(service: JarvisAccessibilityService, summary: String? = null) {
         val root = service.getActiveRootNode()
@@ -350,7 +370,7 @@ class VisualTaskOrchestrator(
                 val preCount = controls.size
                 AgentTaskEngine.setState(AgentTaskEngine.State.ACTING)
                 val dispatched = mutateUi("instagram-unlike:${identity.take(48)}") {
-                    service.performClickAtRect(target.bounds)
+                    freshTap(service, root, target)
                 }
                 if (!dispatched) {
                     AgentTaskEngine.recordAction("unlike:$identity", "UI action was not dispatched", false)
@@ -391,7 +411,11 @@ class VisualTaskOrchestrator(
             // No accessible Unlike action remains on this viewport. Scroll and require
             // fresh, usable observations; repeated unchanged signatures are the only end evidence.
             AgentTaskEngine.setState(AgentTaskEngine.State.ACTING)
-            val scrolled = mutateUi("instagram-bulk-scroll") { service.performSmartScroll("down", "large") }
+            val scrolled = AgentTaskEngine.executeUiMutation("instagram-bulk-scroll") {
+                service.windowScroll.run("down", "large") {
+                    !AgentTaskEngine.isCancelled() && root?.sameWindowAs(service.getActiveRootNode()) == true
+                } != ScrollResult.REJECTED
+            }
             if (!scrolled) {
                 AgentTaskEngine.recordCompletionEvidence(AgentTaskEngine.CompletionEvidence.NO_PROGRESS, "Instagram did not accept a scroll gesture")
                 AgentTaskEngine.failCurrentStep("Instagram did not accept a scroll gesture.", blocked = true)
@@ -687,7 +711,12 @@ class VisualTaskOrchestrator(
             Log.i(TAG, "Direct visual tap at normalized ($x, $y) -> physical ($physicalX, $physicalY)")
             val preTapSignature = com.jarvis.assistant.automation.agent.ScreenSignatureCalculator.computeSignature(rootBeforeVisualTap)
             AgentTaskEngine.setState(AgentTaskEngine.State.ACTING)
-            val clicked = mutateUi("visual-click:$targetName") { service.clickAt(physicalX, physicalY) }
+            val clicked = mutateUi("visual-click:$targetName") {
+                val fresh = service.getActiveRootNode()
+                rootBeforeVisualTap != null && rootBeforeVisualTap.sameWindowAs(fresh) &&
+                    preTapSignature.isEquivalentTo(com.jarvis.assistant.automation.agent.ScreenSignatureCalculator.computeSignature(fresh)) &&
+                    service.clickAt(physicalX, physicalY)
+            }
             val tapDelay = if (isBrowser) 800L else 400L
             delay(tapDelay)
             dispatchImmediateScreenFrame()
@@ -746,7 +775,7 @@ class VisualTaskOrchestrator(
             if (resultLinks.isNotEmpty()) {
                 val bestLink = resultLinks.first()
                 Log.i(TAG, "Re-routing search bar click on search results page to top result link: '${bestLink.primaryLabel}'")
-                val clicked = mutateUi("click-search-result") { service.performClickAtRect(bestLink.bounds) }
+                val clicked = mutateUi("click-search-result") { freshTap(service, root, bestLink) }
                 delay(700)
                 dispatchImmediateScreenFrame()
                 val rootAfter = service.getActiveRootNode()
@@ -818,7 +847,7 @@ class VisualTaskOrchestrator(
         if ((target == null || isBrowserOverflowMenu(target)) && isChrome && targetName.contains("settings", ignoreCase = true)) {
             val menuTarget = groundingEngine.findTargetElement(elementsBefore, "More options")
                 ?: groundingEngine.findTargetElement(elementsBefore, "Customize and control Chrome")
-            if (menuTarget == null || !mutateUi("open-chrome-menu") { service.performClickAtRect(menuTarget.bounds) }) {
+            if (menuTarget == null || !mutateUi("open-chrome-menu") { freshTap(service, rootBefore, menuTarget) }) {
                 return@withContext TaskActionResult(
                     success = false,
                     message = "Chrome's Settings menu button was not found; no tap was made.",
@@ -839,7 +868,7 @@ class VisualTaskOrchestrator(
                 )
             }
             val beforeSettings = com.jarvis.assistant.automation.agent.ScreenSignatureCalculator.computeSignature(menuRoot)
-            if (!mutateUi("open-chrome-settings") { service.performClickAtRect(settingsTarget.bounds) }) {
+            if (!mutateUi("open-chrome-settings") { freshTap(service, menuRoot, settingsTarget) }) {
                 return@withContext TaskActionResult(false, "Could not tap Chrome Settings.", groundingEngine.formatElementsSummary(menuElements, menuRoot), verified = false)
             }
             delay(700)
@@ -870,21 +899,28 @@ class VisualTaskOrchestrator(
             // stops changing repeatedly, or the bounded safety ceiling is reached.
             Log.d(TAG, "Target '$targetName' not visible on current screen. Running auto-scroll search...")
             var foundTarget: UiElementInfo? = null
-            var prevSig: com.jarvis.assistant.automation.agent.ScreenSignature? = null
+            var prevSig: com.jarvis.assistant.automation.agent.ScreenSignature? =
+                com.jarvis.assistant.automation.agent.ScreenSignatureCalculator.computeSignature(rootBefore)
             var noProgressCount = 0
 
             for (scrollStep in 1..20) {
                 AgentTaskEngine.setState(AgentTaskEngine.State.ACTING)
-                val scrolled = mutateUi("auto-scroll-search:$targetName") { service.performSmartScroll("down", "medium") }
+                val scrolled = AgentTaskEngine.executeUiMutation("auto-scroll-search") {
+                    service.windowScroll.run("down", "medium") {
+                        !AgentTaskEngine.isCancelled() && rootBefore?.sameWindowAs(service.getActiveRootNode()) == true
+                    } != ScrollResult.REJECTED
+                }
                 AgentTaskEngine.current()?.scrollCount = (AgentTaskEngine.current()?.scrollCount ?: 0) + 1
                 if (AgentTaskEngine.isCancelled()) break
                 if (!scrolled) break
-                delay(600)
-                val rootAfterScroll = service.getActiveRootNode()
+                val settled = waitForUiState(prevSig, rootBefore?.packageName?.toString(), 2_500L)
+                if (!settled.ready || AgentTaskEngine.isCancelled()) break
+                val rootAfterScroll = settled.root
+                if (rootBefore?.sameWindowAs(rootAfterScroll) != true) break
                 val currentSig = com.jarvis.assistant.automation.agent.ScreenSignatureCalculator.computeSignature(rootAfterScroll)
                 if (prevSig != null && currentSig.isEquivalentTo(prevSig)) {
                     noProgressCount++
-                    if (noProgressCount >= 3) {
+                    if (noProgressCount >= 2) {
                         Log.i(TAG, "Stopping target search after $noProgressCount consecutive unchanged screen signatures.")
                         break
                     }
@@ -898,7 +934,7 @@ class VisualTaskOrchestrator(
                     elements = elementsAfterScroll,
                     targetName = targetName,
                     isToggleIntent = isToggle,
-                    elementId = elementId
+                    elementId = null // IDs are local to the pre-scroll snapshot.
                 )
                 if (targetAfterScroll != null) {
                     foundTarget = targetAfterScroll
@@ -909,7 +945,7 @@ class VisualTaskOrchestrator(
 
             if (foundTarget != null) {
                 AgentTaskEngine.setState(AgentTaskEngine.State.ACTING)
-                val clicked = mutateUi("click-after-scroll:$targetName") { service.performClickAtRect(foundTarget.bounds) }
+                val clicked = mutateUi("click-after-scroll:$targetName") { freshTap(service, rootBefore, foundTarget) }
                 delay(300)
                 dispatchImmediateScreenFrame()
                 return@withContext TaskActionResult(
@@ -947,12 +983,12 @@ class VisualTaskOrchestrator(
 
         val initialCheckedState = target.isChecked
         AgentTaskEngine.setState(AgentTaskEngine.State.ACTING)
-        val clickOk = mutateUi("click:${target.primaryLabel}") { service.performClickAtRect(target.bounds) }
+        val clickOk = mutateUi("grounded-click") { freshTap(service, rootBefore, target) }
 
         if (!clickOk) {
             return@withContext TaskActionResult(
                 success = false,
-                message = "Failed to tap coordinates for '${target.primaryLabel}'.",
+                message = "Target changed, ambiguous or unavailable. Inspect the current screen before choosing a new target.",
                 currentStateSummary = captureCurrentStateSummary(service)
             )
         }
@@ -995,8 +1031,7 @@ class VisualTaskOrchestrator(
             lastUnverifiedClickScreen = null
         }
 
-        val recentOtp = JarvisAccessibilityService.getRecentOtp()
-        val otpNotice = if (recentOtp != null) "\n[SYSTEM NOTICE: Detected incoming SMS/Notification OTP: '$recentOtp' (available for auto-entry)]" else ""
+
         val clickedLabelLower = target.primaryLabel.lowercase(Locale.ROOT)
         val isInstallOrDownload = clickedLabelLower == "install" || clickedLabelLower.contains("install") || clickedLabelLower == "download" || clickedLabelLower.contains("download")
         val isPlayStore = rootPkg.contains("vending", ignoreCase = true)
@@ -1026,7 +1061,7 @@ class VisualTaskOrchestrator(
             "Tapped '${target.primaryLabel}' once, but no screen change appeared after ${watchedMs / 1000.0}s. Do NOT tap it again blindly (it may be a toggle that already worked): call inspect_screen and look at the screen first."
         }
 
-        val summary = groundingEngine.formatElementsSummary(elementsAfter, rootAfter) + otpNotice
+        val summary = groundingEngine.formatElementsSummary(elementsAfter, rootAfter)
         recordObservation(service, summary)
         AgentTaskEngine.recordAction("click:${target.primaryLabel}", returnMessage, intendedResultVerified)
         AgentTaskEngine.setState(if (intendedResultVerified) AgentTaskEngine.State.CONTINUING else AgentTaskEngine.State.RECOVERING)
@@ -1248,7 +1283,8 @@ class VisualTaskOrchestrator(
             "type:${targetInputName ?: "focused-field"}",
             expectedGeneration = AgentTaskEngine.current()?.actionGeneration
         ) {
-            service.smartTypeText(text, targetRect, submit && !browserBeforeTyping && !composeField)
+            rootForTyping != null && rootForTyping.sameWindowAs(service.getActiveRootNode()) &&
+                service.smartTypeText(text, targetRect, submit && !browserBeforeTyping && !composeField)
         } == true
         val rootPkg = service.getActiveRootNode()?.packageName?.toString() ?: ""
         val isBrowser = browserBeforeTyping || rootPkg.contains("chrome", ignoreCase = true) || rootPkg.contains("browser", ignoreCase = true)
@@ -1361,19 +1397,33 @@ class VisualTaskOrchestrator(
 
         AgentTaskEngine.setState(AgentTaskEngine.State.ACTING)
         val preSignature = com.jarvis.assistant.automation.agent.ScreenSignatureCalculator.computeSignature(service.getActiveRootNode())
-        val success = mutateUi("scroll:$direction") { service.performSmartScroll(direction, distance) }
+        val priorRoot = service.getActiveRootNode()
+        var outcome = ScrollResult.REJECTED
+        val success = AgentTaskEngine.executeUiMutation("scroll:$direction") {
+            outcome = service.windowScroll.run(direction, distance) {
+                !AgentTaskEngine.isCancelled() && priorRoot?.sameWindowAs(service.getActiveRootNode()) == true
+            }
+            outcome != ScrollResult.REJECTED
+        }
+        if (!success || AgentTaskEngine.isCancelled()) return@withContext TaskActionResult(
+            false, "Scroll cancelled, rejected or window changed. Reinspect before continuing.", verified = false
+        )
         AgentTaskEngine.current()?.scrollCount = (AgentTaskEngine.current()?.scrollCount ?: 0) + 1
         dispatchImmediateScreenFrame()
-        val uiWait = waitForUiState(preSignature, expectedPackage = service.getActiveRootNode()?.packageName?.toString(), timeoutMs = 8_000L)
+        val uiWait = waitForUiState(preSignature, expectedPackage = priorRoot?.packageName?.toString(), timeoutMs = 3_000L)
         val rootAfter = uiWait.root ?: service.getActiveRootNode()
         val postSignature = uiWait.signature ?: com.jarvis.assistant.automation.agent.ScreenSignatureCalculator.computeSignature(rootAfter)
-        if (postSignature.isEquivalentTo(preSignature)) {
+        if (priorRoot?.sameWindowAs(rootAfter) != true || AgentTaskEngine.isCancelled()) {
+            return@withContext TaskActionResult(false, "Scroll window changed. Inspect again.", verified = false)
+        }
+        val observed = outcome == ScrollResult.MOVED && uiWait.ready
+        if (!observed && postSignature.isEquivalentTo(preSignature)) {
             AgentTaskEngine.current()?.noProgressCount = (AgentTaskEngine.current()?.noProgressCount ?: 0) + 1
         } else {
             AgentTaskEngine.current()?.noProgressCount = 0
         }
         recordObservation(service)
-        AgentTaskEngine.recordAction("scroll:$direction", if (success) "scroll dispatched" else "scroll not dispatched", success && !postSignature.isEquivalentTo(preSignature))
+        AgentTaskEngine.recordAction("scroll:$direction", if (success) "scroll dispatched" else "scroll not dispatched", observed)
         AgentTaskEngine.setState(AgentTaskEngine.State.CONTINUING)
         val elementsAfter = groundingEngine.scanScreen(rootAfter)
         val dynamicElements = elementsAfter.filter { it.bounds.top > 350 }
@@ -1383,14 +1433,14 @@ class VisualTaskOrchestrator(
             elementsAfter.takeLast(6).joinToString("|") { "${it.id}:${it.primaryLabel}@${it.bounds.top}" }
         }
 
-        if (currentSignature.isNotBlank() && currentSignature == lastScreenSignature) {
+        if (!observed && currentSignature.isNotBlank() && currentSignature == lastScreenSignature) {
             duplicateSignatureCount++
             if (duplicateSignatureCount >= 2) {
                 resetScrollCount()
                 val (pkg, title) = groundingEngine.extractScreenContext(rootAfter, elementsAfter)
                 return@withContext TaskActionResult(
                     success = false,
-                    message = "Reached end of screen in direction '$direction'. Cannot scroll further in this view. Current screen: '$title' in app '$pkg'. If looking for a photo/document, try opening another folder like 'WhatsApp Images', 'Screenshots', or 'Downloads'.",
+                    message = "Repeated unchanged screen in '$pkg'. Stop scrolling and inspect '$title' for another path.",
                     currentStateSummary = groundingEngine.formatElementsSummary(elementsAfter, rootAfter)
                 )
             }
@@ -1401,9 +1451,10 @@ class VisualTaskOrchestrator(
 
         return@withContext TaskActionResult(
             success = success && uiWait.ready,
-            message = "Scrolled screen $direction (scroll #$consecutiveScrollCount, distance: $distance).",
+            message = if (observed) "Screen scroll observed: $direction." else
+                "Scroll requested. Movement unconfirmed. Inspect before any further action.",
             currentStateSummary = groundingEngine.formatElementsSummary(elementsAfter, rootAfter),
-            verified = success && uiWait.ready && !postSignature.isEquivalentTo(preSignature)
+            verified = observed
         )
     }
 
@@ -1452,8 +1503,7 @@ class VisualTaskOrchestrator(
         }
 
         dispatchImmediateScreenFrame()
-        val recentOtp = JarvisAccessibilityService.getRecentOtp()
-        val otpNotice = if (recentOtp != null) "\n[SYSTEM NOTICE: Detected incoming SMS/Notification OTP: '$recentOtp' (available for auto-entry)]" else ""
+
         val screenSource = if (screenCaptureManager.hasRecentFrame()) {
             "[Screen share active: a recent visual frame is being streamed.]\n"
         } else {
@@ -1464,17 +1514,16 @@ class VisualTaskOrchestrator(
                 "[Current accessibility labels are available. Use a unique labeled target for actions; image-only and unlabeled controls are unavailable.]\n"
             }
         }
-        val summary = screenSource + groundingEngine.formatElementsSummary(elements, root) + otpNotice
-        Log.i(TAG, "Screen inspection generated:\n$summary")
+        val summary = screenSource + groundingEngine.formatElementsSummary(elements, root)
+        Log.i(TAG, "Screen inspection complete (${elements.size} elements)")
         return@withContext summary
     }
 
     private fun captureCurrentStateSummary(service: JarvisAccessibilityService): String {
         val root = service.getActiveRootNode() ?: return "Screen empty or not accessible."
         val elements = groundingEngine.scanScreen(root)
-        val recentOtp = JarvisAccessibilityService.getRecentOtp()
-        val otpNotice = if (recentOtp != null) "\n[SYSTEM NOTICE: Detected incoming SMS/Notification OTP: '$recentOtp' (available for auto-entry)]" else ""
-        return groundingEngine.formatElementsSummary(elements, root) + otpNotice
+
+        return groundingEngine.formatElementsSummary(elements, root)
     }
 
     private fun isTogglePhrase(phrase: String): Boolean {

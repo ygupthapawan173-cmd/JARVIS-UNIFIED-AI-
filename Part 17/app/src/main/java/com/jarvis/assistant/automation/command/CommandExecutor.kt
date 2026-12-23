@@ -1,6 +1,7 @@
 package com.jarvis.assistant.automation.command
 
 import android.util.Log
+import com.jarvis.assistant.automation.accessibility.ScrollResult
 import com.jarvis.assistant.util.CoreDiagnostics
 import com.jarvis.assistant.automation.phone.PhoneControlManager
 import com.jarvis.assistant.automation.whatsapp.WhatsAppAssistant
@@ -19,7 +20,10 @@ class CommandExecutor(
         private const val TAG = "CommandExecutor"
     }
 
-    suspend fun execute(command: JarvisCommand): String = withContext(Dispatchers.Main.immediate) {
+    suspend fun execute(command: JarvisCommand): String = executeWhenCurrent(command) { true }
+
+    suspend fun executeWhenCurrent(command: JarvisCommand, current: () -> Boolean): String = withContext(Dispatchers.Main.immediate) {
+        if (!current()) return@withContext "Turn has expired."
         val started = CoreDiagnostics.start()
         Log.i(TAG, "Executing command type: ${command.javaClass.simpleName}")
         try {
@@ -42,11 +46,14 @@ class CommandExecutor(
             is JarvisCommand.Scroll, JarvisCommand.Back -> {
                 val service = com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.instance
                 if (service == null) "Enable JARVIS Accessibility to navigate the screen."
-                else {
-                    val sent = if (command is JarvisCommand.Scroll) service.performSmartScroll(command.direction)
-                        else service.performSystemGesture("back")
-                    if (sent) "Navigation requested." else "Navigation unavailable on this screen."
-                }
+                else if (command is JarvisCommand.Scroll) {
+                    when (service.windowScroll.run(command.direction, "small", current)) {
+                        ScrollResult.MOVED -> "Screen scroll observed."
+                        ScrollResult.REQUESTED -> "Navigation requested."
+                        ScrollResult.REJECTED -> "Scroll unavailable or cancelled."
+                    }
+                } else if (service.performSystemGesture("back")) "Navigation requested."
+                else "Navigation unavailable on this screen."
             }
             is JarvisCommand.Flash -> phoneManager.setFlashlight(command.enabled)
             is JarvisCommand.Brightness -> {

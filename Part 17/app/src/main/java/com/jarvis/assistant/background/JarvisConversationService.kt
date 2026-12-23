@@ -165,6 +165,7 @@ class JarvisConversationService : Service() {
                 if (_conversationState.value == ConversationState.SPEAKING) {
                     Log.i("JarvisService", "Manual interruption: stopping audio playback")
                     service.beginInterruption()
+                    service.cancelAllActiveTools()
                     _conversationState.value = ConversationState.LISTENING
                 }
             }
@@ -2141,10 +2142,10 @@ class JarvisConversationService : Service() {
                             if (isAlreadyInBrowser && lastOpenedWebUrl == directWebUrl && (now - lastOpenedWebTime < 20_000L)) {
                                 Log.i("JarvisService", "open_app: already on $directWebUrl in Chrome. Suppressing redundant re-open.")
                                 val orchestrator = com.jarvis.assistant.vision.VisualTaskOrchestrator.getInstance()
-                                val (_, summary) = waitForWebDestination(orchestrator, directWebUrl)
-                                result.put("success", true)
-                                result.put("verified", true)
-                                result.put("message", "Already on $directWebUrl in Chrome. The page is currently open on screen. DO NOT call open_app or open_website again! Locate UI elements on screen (e.g. '+ New project' or prompt box) and proceed.")
+                                val (ready, summary) = waitForWebDestination(orchestrator, directWebUrl)
+                                result.put("success", ready)
+                                result.put("verified", ready)
+                                result.put("message", if (ready) "Destination observed. Continue from the fresh screen." else "Recent launch is unverified. Inspect the screen before continuing. Do not relaunch automatically.")
                                 if (summary.isNotBlank()) result.put("current_screen_elements", summary)
                             } else {
                                 lastOpenedWebUrl = directWebUrl
@@ -2185,7 +2186,7 @@ class JarvisConversationService : Service() {
                                 if (summary.isNotBlank()) {
                                     result.put("current_screen_elements", summary)
                                 } else {
-                                    result.put("current_screen_elements", "Opened $appName. Use the latest available screen context; inspect_screen returns accessibility text unless Screen Share has a confirmed frame.")
+                                    result.put("current_screen_elements", "Launch requested. Foreground evidence is unavailable. Inspect before interacting.")
                                 }
                                 val foregroundPackage = com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.instance
                                     ?.getActiveRootNode()?.packageName?.toString().orEmpty()
@@ -2249,9 +2250,10 @@ class JarvisConversationService : Service() {
                         if (isAlreadyInBrowser && primaryUrl.isNotBlank() && lastOpenedWebUrl == primaryUrl && (now - lastOpenedWebTime < 20_000L)) {
                             Log.i("JarvisService", "open_website: already on $primaryUrl in Chrome. Suppressing redundant reload.")
                             val orchestrator = com.jarvis.assistant.vision.VisualTaskOrchestrator.getInstance()
-                            val (_, summary) = waitForWebDestination(orchestrator, primaryUrl)
-                            result.put("success", true)
-                            result.put("message", "Already on $primaryUrl in Chrome. The web page is currently loading/open on screen. DO NOT call open_website again! Look at current_screen_elements or video feed to type prompt or click buttons.")
+                            val (ready, summary) = waitForWebDestination(orchestrator, primaryUrl)
+                            result.put("success", ready)
+                            result.put("verified", ready)
+                            result.put("message", if (ready) "Destination observed. Continue from the fresh screen." else "Recent launch is unverified. Inspect the screen before continuing. Do not relaunch automatically.")
                             if (summary.isNotBlank()) result.put("current_screen_elements", summary)
                         } else {
                             if (primaryUrl.isNotBlank()) {
@@ -2763,8 +2765,7 @@ class JarvisConversationService : Service() {
                             blocked = result.optBoolean("requires_confirmation", false)
                         )
                     }
-                    val recentOtp = com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.getRecentOtp()
-                    val otpNotice = if (recentOtp != null) " [SYSTEM OTP DETECTED: '$recentOtp']" else ""
+                    // Notification codes must never be forwarded to a remote planner.
                     val goalObj = com.jarvis.assistant.automation.agent.TaskGoal.fromUserUtterance(autonomousTaskGoal)
                     val bulkNotice = if (goalObj.isBulkAction) " [PERSISTENT BULK ACTION MODE: Goal involves '${goalObj.bulkKeywords.joinToString()}'. Process ALL matching items by scrolling down iteratively! Do NOT declare completion after only one screen.]" else ""
                     result.put("step_number", autonomousStepCount)
@@ -2787,11 +2788,11 @@ class JarvisConversationService : Service() {
                         result.put("system_directive", "HARD STOP: you are repeating actions or failing repeatedly. Do NOT call any more tools. Tell the user honestly, in one or two short sentences, what you actually completed and what went wrong (do NOT claim success), then wait for their next instruction.")
                     } else if (toolSuccess) {
                         result.put("autonomous_status", "EXECUTED")
-                        result.put("system_directive", "AUTONOMOUS STEP $autonomousStepCount EXECUTED. OVERARCHING GOAL: '$autonomousTaskGoal'$otpNotice$bulkNotice. MANDATE: Inspect the screen. If the OVERARCHING GOAL is not yet 100% finished on screen, you MUST IMMEDIATELY take the next concrete action (click, type, scroll, wait for install/open). NEVER ABANDON THE TASK MID-WAY! NEVER call task_completed until the ultimate goal is fully achieved on screen!")
+                        result.put("system_directive", "AUTONOMOUS STEP $autonomousStepCount EXECUTED. OVERARCHING GOAL: '$autonomousTaskGoal'$bulkNotice. MANDATE: Inspect the screen. If the OVERARCHING GOAL is not yet 100% finished on screen, you MUST IMMEDIATELY take the next concrete action (click, type, scroll, wait for install/open). NEVER ABANDON THE TASK MID-WAY! NEVER call task_completed until the ultimate goal is fully achieved on screen!")
                     } else {
                         result.put("autonomous_status", "FAILED")
                         val failMsg = result.optString("message", "Action failed")
-                        result.put("system_directive", "CRITICAL WARNING: STEP $autonomousStepCount FAILED ($failMsg)$otpNotice. You MUST NOT claim the action succeeded, do NOT say you completed it, and do NOT call task_completed! Either retry the action, tap the field to focus it first, or truthfully inform the user.")
+                        result.put("system_directive", "CRITICAL WARNING: STEP $autonomousStepCount FAILED ($failMsg). You MUST NOT claim the action succeeded, do NOT say you completed it, and do NOT call task_completed! Inspect the current screen first. Do not repeat a possibly completed action. Stop if the target is ambiguous or requires a secret.")
                     }
                 }
 
@@ -2957,7 +2958,7 @@ class JarvisConversationService : Service() {
 
     private fun isStopCommand(text: String): Boolean {
         val clean = text.lowercase(Locale.ROOT).trim().trimEnd('.', '!', '?')
-        if (clean in setOf("ఆపు", "ఆగు", "ఆపేయ్", "ఒక్క నిమిషం", "జార్విస్ ఆపు", "జార్విస్ ఆగు")) return true
+        if (clean in setOf("ఆపు", "ఆగు", "ఆపేయ్", "ఒక్క నిమిషం", "జార్విస్ ఆపు", "జార్విస్ ఆగు", "ఆపెయ్", "ఆగండి", "aapu", "aagu", "jarvis aapu", "jarvis aagu")) return true
         val patterns = listOf(
             "stop", "ruk jao", "ruko", "cancel", "abort", "pause",
             "bas karo", "thahar", "hold on", "ruk ja", "band karo"
@@ -3094,7 +3095,9 @@ class JarvisConversationService : Service() {
             VoiceTurnGate.ActionClaim.CAPACITY ->
                 TurnCommandResult("Too many distinct actions in this turn. No action taken.")
             VoiceTurnGate.ActionClaim.CLAIMED -> {
-                val message = app.commandExecutor.execute(command)
+                val message = app.commandExecutor.executeWhenCurrent(command) {
+                    transportCurrent() && voiceTurnGate.authorized(turnId, ownerCheckRequired())
+                }
                 TurnCommandResult(message, CommandParser.controlSucceeded(message),
                     CommandParser.controlVerified(message), dispatched = true)
             }

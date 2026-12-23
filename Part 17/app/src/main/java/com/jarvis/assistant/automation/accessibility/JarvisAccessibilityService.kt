@@ -227,8 +227,11 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
     }
 
+    internal val windowScroll = WindowScroll(this)
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
+        windowScroll.note(event)
         val pkg = event.packageName?.toString().orEmpty()
         if (event.eventType in setOf(
                 AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
@@ -240,26 +243,7 @@ class JarvisAccessibilityService : AccessibilityService() {
             _uiChanges.value = UiChange(previous.revision + 1, pkg, event.eventType, System.currentTimeMillis())
         }
 
-        // Auto-extract incoming OTP / verification codes from notifications (SMS, WhatsApp, banking)
-        if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
-            try {
-                val texts = event.text
-                val fullText = texts.joinToString(" ")
-                if (fullText.isNotBlank()) {
-                    val otpRegex = Regex("""\b(?:OTP|code|verification|passcode|is|pin|password)[^\d]*(\d{4,8})\b""", RegexOption.IGNORE_CASE)
-                    val match = otpRegex.find(fullText) ?: Regex("""\b(\d{4,6})\b""").find(fullText)
-                    if (match != null) {
-                        val code = match.groupValues.lastOrNull { it.isNotBlank() && it.all { c -> c.isDigit() } }
-                        if (code != null && code.length in 4..8) {
-                            Log.i(TAG, "Auto-detected incoming OTP/code from notification ($pkg): $code")
-                            latestExtractedOtp = ExtractedOtp(code, System.currentTimeMillis(), pkg)
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.d(TAG, "Error inspecting notification for OTP: ${e.message}")
-            }
-        }
+        // Never harvest notification codes for automation or model prompts.
 
         if (isWaitingForWhatsAppSend && (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b")) {
             if (System.currentTimeMillis() - whatsAppArmTime < 14000) {
@@ -1593,6 +1577,8 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
 
         val appRoot = getAppRootNode() ?: getActiveRootNode() ?: return false
+        if (!appRoot.sameWindowAs(getActiveRootNode()) ||
+            appRoot.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.privateField() == true) return false
         val inBrowser = (appRoot.packageName?.toString() ?: "").let {
             it.contains("chrome", ignoreCase = true) || it.contains("browser", ignoreCase = true)
         }
@@ -1612,6 +1598,7 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
 
         var target = editableAt(appRoot)
+        if (target?.privateField() == true) return false
         if (target != null && isUrlBarNode(target)) {
             Log.w(TAG, "smartTypeText refused browser URL/address bar")
             return false
@@ -1621,9 +1608,13 @@ class JarvisAccessibilityService : AccessibilityService() {
             return false
         }
 
+        val initialField = target
         fun currentTarget(): AccessibilityNodeInfo? {
             val freshRoot = getActiveRootNode() ?: getAppRootNode() ?: return null
-            return editableAt(freshRoot)
+            if (!appRoot.sameWindowAs(freshRoot)) return null
+            val candidate = editableAt(freshRoot) ?: return null
+            if (candidate != initialField || candidate.privateField() || isUrlBarNode(candidate)) return null
+            return candidate
         }
         fun textEqualsExpected(node: AccessibilityNodeInfo?): Boolean {
             val current = node?.text?.toString()?.replace("\r\n", "\n")?.trim().orEmpty()
@@ -1662,7 +1653,7 @@ class JarvisAccessibilityService : AccessibilityService() {
             } else {
                 // Paste fallback is safe only after the current field has been verified empty.
                 // Clearing is done with ACTION_SET_TEXT, never by tapping an ambiguous clear icon.
-                val fresh = currentTarget() ?: target
+                val fresh = currentTarget() ?: return false
                 val currentText = fresh.text?.toString().orEmpty()
                 if (currentText.isNotBlank()) {
                     val cleared = try { setValue(fresh, "") } catch (_: Exception) { false }
@@ -1678,11 +1669,10 @@ class JarvisAccessibilityService : AccessibilityService() {
 
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 try {
+                    val pasteTarget = currentTarget() ?: return false
                     clipboard?.setPrimaryClip(ClipData.newPlainText("JarvisInput", textToType))
-                    val pasteTarget = currentTarget() ?: target ?: return false
                     if (isUrlBarNode(pasteTarget)) return false
-                    val pasted = pasteTarget.performAction(AccessibilityNodeInfo.ACTION_PASTE) ||
-                        pasteTarget.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_PASTE.id)
+                    val pasted = pasteTarget.performAction(AccessibilityNodeInfo.ACTION_PASTE)
                     if (!pasted) {
                         Log.w(TAG, "Safe paste unavailable; no second typing strategy was attempted")
                         return false
