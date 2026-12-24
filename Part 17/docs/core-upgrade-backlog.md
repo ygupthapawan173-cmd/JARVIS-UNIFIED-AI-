@@ -124,3 +124,7 @@ Device acceptance pending: verify Android 16 mixed-language scroll, nested lists
 ## 9.0.32 — Internal screens locked
 
 Settings, Memory, Voice enrollment, API, Persona, Permissions, Overlay, Privacy, Hands-free and the other in-app screens are no longer exported. The launcher, widget, accessibility service, notification listener, call screening and boot receiver stay exported. Automatic Android backup is off. No new permission, dependency or signing key.
+
+## 9.0.33 — Telugu voice listening
+
+Live transcription now prefers Telugu and Indian English, with a short vocabulary for everyday commands. When the spoken language is set to Telugu, the reply voice is te-IN. The voice prompt treats Telugu and Tinglish as normal speech and maps common commands without asking for English. No new model, permission or dependency.

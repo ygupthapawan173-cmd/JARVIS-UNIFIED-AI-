@@ -4,10 +4,47 @@ import org.json.JSONObject
 
 /** Input and output transcripts must be requested separately from streaming PCM. */
 internal object LiveStreamGuard {
-    fun requestTranscripts(setup: JSONObject) {
-        setup.put("inputAudioTranscription", JSONObject())
+    fun requestTranscripts(setup: JSONObject, spokenLanguage: String = "Auto") {
+        setup.put("inputAudioTranscription", JSONObject().apply {
+            put("languageCodes", org.json.JSONArray().apply {
+                inputLanguageCodes(spokenLanguage).forEach { put(it) }
+            })
+            put("customVocabulary", org.json.JSONArray().apply {
+                TELUGU_COMMAND_HINTS.forEach { put(it) }
+            })
+        })
         setup.put("outputAudioTranscription", JSONObject())
     }
+
+    /** Bias the recognizer without locking Auto users into one reply language. */
+    fun inputLanguageCodes(language: String): List<String> = when (language.trim().lowercase()) {
+        "hindi", "hinglish" -> listOf("hi-IN", "en-IN")
+        "tamil" -> listOf("ta-IN", "en-IN")
+        "kannada" -> listOf("kn-IN", "en-IN")
+        "malayalam" -> listOf("ml-IN", "en-IN")
+        "bengali" -> listOf("bn-IN", "en-IN")
+        "marathi" -> listOf("mr-IN", "en-IN")
+        "english" -> listOf("en-IN", "te-IN")
+        else -> listOf("te-IN", "en-IN")
+    }
+
+    fun outputLanguageCode(language: String): String? = when (language.trim().lowercase()) {
+        "telugu" -> "te-IN"
+        "hindi" -> "hi-IN"
+        "tamil" -> "ta-IN"
+        "kannada" -> "kn-IN"
+        "malayalam" -> "ml-IN"
+        "bengali" -> "bn-IN"
+        "marathi" -> "mr-IN"
+        "english" -> "en-IN"
+        else -> null
+    }
+
+    private val TELUGU_COMMAND_HINTS = listOf(
+        "జార్విస్", "వాల్యూమ్", "బ్రైట్‌నెస్", "యూట్యూబ్", "వాట్సాప్", "టార్చ్",
+        "పెంచు", "తగ్గించు", "ఓపెన్ చెయ్", "ఆన్ చెయ్", "ఆఫ్ చెయ్", "వెనక్కి వెళ్ళు",
+        "స్క్రోల్", "ఆగు", "పాట ప్లే చెయ్", "volume penchu", "volume tagginchu"
+    )
 
     /** Preserve every PCM byte, including a partial sample; align only at PlaybackQueue. */
     fun decodePcmChunk(encoded: String): ByteArray? {

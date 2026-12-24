@@ -37,6 +37,7 @@ class VoiceRegressionTest {
         LiveStreamGuard.requestTranscripts(setup)
         assertEquals("AUDIO", setup.getString("mode"))
         assertNotNull(setup.optJSONObject("inputAudioTranscription"))
+        assertEquals("te-IN", setup.getJSONObject("inputAudioTranscription").getJSONArray("languageCodes").getString(0))
         assertNotNull(setup.optJSONObject("outputAudioTranscription"))
     }
 

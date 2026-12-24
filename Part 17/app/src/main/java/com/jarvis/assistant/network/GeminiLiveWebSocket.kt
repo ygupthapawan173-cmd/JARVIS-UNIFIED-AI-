@@ -21,6 +21,7 @@ class GeminiLiveWebSocket(
     private val model: String,
     private val voiceName: String,
     private val systemPrompt: String,
+    private val spokenLanguage: String = GeminiConstants.DEFAULT_LANGUAGE,
     private val listener: Listener
 ) {
     interface Listener {
@@ -278,7 +279,7 @@ class GeminiLiveWebSocket(
         val setup = JSONObject().apply {
             put("setup", JSONObject().apply {
                 put("model", activeModel)
-                LiveStreamGuard.requestTranscripts(this)
+                LiveStreamGuard.requestTranscripts(this, spokenLanguage)
                 put("system_instruction", JSONObject().apply {
                     put("parts", JSONArray().put(JSONObject().put("text", effectivePrompt)))
                 })
@@ -290,6 +291,7 @@ class GeminiLiveWebSocket(
                                 put("voice_name", voiceName)
                             })
                         })
+                        LiveStreamGuard.outputLanguageCode(spokenLanguage)?.let { put("language_code", it) }
                     })
                     put("temperature", 0.6)
                     // Gemini 2.5 Flash native audio has thinking enabled by default (budget=2048),

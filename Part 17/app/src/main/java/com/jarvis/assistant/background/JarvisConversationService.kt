@@ -959,6 +959,7 @@ class JarvisConversationService : Service() {
                     model = preferences.aiModel,
                     voiceName = preferences.voice,
                     systemPrompt = systemPrompt,
+                    spokenLanguage = preferences.language,
                     listener = object : GeminiLiveWebSocket.Listener {
                         private var hasConnectionAttempt = false
                         override fun onConnectionStateChanged(status: String) {
