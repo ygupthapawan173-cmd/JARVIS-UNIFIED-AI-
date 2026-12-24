@@ -56,7 +56,7 @@ object ScheduledTaskLauncher {
         scope.launch {
             val hasGemini = AiSettings.key(activity, AiProvider.GEMINI).isNotEmpty()
             if (!hasGemini) {            // no live voice possible: still do the thinking part and report it
-                val r = AiClient.chat(activity, "You are JARVIS. A scheduled task is due. Do what can be done by text (answer, research, plan) and report briefly.", listOf(AiMessage("user", task)))
+                val r = AiClient.chat(activity, "You are THOR. A scheduled task is due. Do what can be done by text (answer, research, plan) and report briefly.", listOf(AiMessage("user", task)))
                 ChatNotifier.show(activity, "Scheduled task", task + "\n\n" + (r.text ?: r.error ?: ""), onlyInBackground = false)
                 return@launch
             }

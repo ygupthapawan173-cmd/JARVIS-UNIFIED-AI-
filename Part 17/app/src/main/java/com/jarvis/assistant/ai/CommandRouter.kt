@@ -29,7 +29,7 @@ Commands (type them in chat):
 /memory <word>        search what I remember
 /status <option|off>  set "Now I am ..." (e.g. /status Sleeping)
 /remind HH:mm <text>  one-time reminder today/tomorrow
-/schedule HH:mm <task>  Jarvis DOES the task at that time (add 'daily' at the end to repeat)
+/schedule HH:mm <task>  THOR DOES the task at that time (add 'daily' at the end to repeat)
 /note <text>   /notes   /notes clear
 /todo add <task>   /todo   /todo done <number>
 /weather <city>

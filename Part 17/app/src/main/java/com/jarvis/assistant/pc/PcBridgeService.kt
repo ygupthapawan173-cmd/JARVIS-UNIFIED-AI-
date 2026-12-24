@@ -28,7 +28,7 @@ import org.json.JSONObject
 
 /**
  * Keeps the phone <-> PC link alive in the background (starts with the phone and with the app).
- * PC -> phone: long-polls the PC agent, shows PC messages as notifications and answers "Ask Jarvis" questions.
+ * PC -> phone: long-polls the PC agent, shows PC messages as notifications and answers "Ask THOR" questions.
  * Phone -> PC: the normal tools (run command, files, plugins) keep working through PhoneLink.
  */
 class PcBridgeService : Service() {
@@ -76,7 +76,7 @@ class PcBridgeService : Service() {
         }
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_mic_jarvis)
-            .setContentTitle("JARVIS PC Control")
+            .setContentTitle("THOR PC Control")
             .setContentText(text)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -127,7 +127,7 @@ class PcBridgeService : Service() {
             val answer = r.text ?: ("Could not answer: " + (r.error ?: "unknown error") +
                 if (!AiSettings.isReady(this)) "" else "")
             PhoneLink.call(this, "/reply", JSONObject().put("to", id).put("text", answer), 20L)
-            ChatNotifier.show(this, "PC asked Jarvis", text.take(80) + "\n\n" + answer)
+            ChatNotifier.show(this, "PC asked THOR", text.take(80) + "\n\n" + answer)
         } else {
             ChatNotifier.show(this, "Message from your PC", text, onlyInBackground = false)
         }

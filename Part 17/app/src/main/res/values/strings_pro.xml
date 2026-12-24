@@ -10,7 +10,7 @@
     <string name="pro_vision_hint">What do you want to know?</string>
     <string name="pro_working">Working…</string>
     <string name="pro_coding_title">Coding Agent</string>
-    <string name="pro_coding_desc">Jarvis writes code, edits project files and tests it: JavaScript on the phone, any language on your PC through Phone Link.</string>
+    <string name="pro_coding_desc">THOR writes code, edits project files and tests it: JavaScript on the phone, any language on your PC through Phone Link.</string>
     <string name="pro_coding_files">%1$d file(s) in the workspace</string>
     <string name="pro_coding_view">View files</string>
     <string name="pro_coding_empty">The workspace is empty</string>
@@ -24,7 +24,7 @@
     <string name="pro_auto_added">Reminder set</string>
     <string name="pro_auto_none">Nothing is scheduled</string>
     <string name="pro_link_title">Phone Link</string>
-    <string name="pro_link_desc">Control your PC from this phone over the same Wi-Fi: run commands, open things, read and write files. Run the JARVIS PC Agent on the PC and paste its pairing code here.</string>
+    <string name="pro_link_desc">Control your PC from this phone over the same Wi-Fi: run commands, open things, read and write files. Run the THOR PC Agent on the PC and paste its pairing code here.</string>
     <string name="pro_link_paired">Paired with %1$s</string>
     <string name="pro_link_not_paired">Not paired</string>
     <string name="pro_link_code_hint">Paste pairing code</string>
@@ -34,14 +34,14 @@
     <string name="pro_link_ok">Connected to your PC</string>
     <string name="pro_link_saved">Pairing saved</string>
     <string name="pro_sec_title">Security</string>
-    <string name="pro_sec_desc">Jarvis never runs destructive commands without your permission. Strict asks before every PC or file action; Normal asks only for destructive ones.</string>
+    <string name="pro_sec_desc">THOR never runs destructive commands without your permission. Strict asks before every PC or file action; Normal asks only for destructive ones.</string>
     <string name="pro_sec_strict">Strict</string>
     <string name="pro_sec_normal">Normal</string>
     <string name="pro_sec_log">Security log</string>
     <string name="pro_sec_log_empty">No actions yet</string>
     <string name="pro_sec_clear">Clear log</string>
     <string name="pro_off_title">Offline Mode</string>
-    <string name="pro_off_desc">With no internet Jarvis still understands a few English voice commands: flashlight, time, battery, volume, timer and open an app.</string>
+    <string name="pro_off_desc">With no internet THOR still understands a few English voice commands: flashlight, time, battery, volume, timer and open an app.</string>
     <string name="pro_off_on">On</string>
     <string name="pro_off_off">Off</string>
     <string name="pro_off_try">Try an offline command</string>

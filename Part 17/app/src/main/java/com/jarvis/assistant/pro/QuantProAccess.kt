@@ -7,7 +7,7 @@ import com.jarvis.assistant.data.preferences.AppPreferences
 /** Persona-scoped access for first-party QUANT OMEGA X. Not a subscription or server auth. */
 object QuantProAccess {
     const val PLUGIN_ID = "jarvis_quant_omega_x"
-    const val REQUIRED_MESSAGE = "QUANT OMEGA X is available only in Jarvis Pro mode."
+    const val REQUIRED_MESSAGE = "QUANT OMEGA X is available only in THOR mode."
 
     internal fun allowsPlugin(personality: String, id: String): Boolean =
         id != PLUGIN_ID || personality == GeminiConstants.PERSONALITY_ASSISTANT

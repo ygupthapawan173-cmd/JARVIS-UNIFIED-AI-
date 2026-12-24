@@ -22,7 +22,7 @@
     <string name="math_camera_denied">Izin kamera diperlukan</string>
     <string name="eyes_on">👁 Mata AKTIF</string>
     <string name="eyes_off">👁 Mata MATI</string>
-    <string name="eyes_toast_on">Jarvis kini bisa melihat lewat kamera depan selama aplikasi terbuka</string>
-    <string name="eyes_toast_off">Mata Jarvis mati</string>
-    <string name="eyes_need_permission">Izinkan kamera agar Jarvis bisa melihat Anda</string>
+    <string name="eyes_toast_on">THOR kini bisa melihat lewat kamera depan selama aplikasi terbuka</string>
+    <string name="eyes_toast_off">Mata THOR mati</string>
+    <string name="eyes_need_permission">Izinkan kamera agar THOR bisa melihat Anda</string>
 </resources>

@@ -81,7 +81,7 @@ object ActivityLauncherHelper {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     val channel = NotificationChannel(
                         LAUNCHER_CHANNEL_ID,
-                        "Jarvis Action Launcher",
+                        "THOR Action Launcher",
                         NotificationManager.IMPORTANCE_HIGH
                     ).apply {
                         setSound(null, null)

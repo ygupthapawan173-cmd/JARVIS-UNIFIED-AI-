@@ -24,7 +24,7 @@ class PcControlActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val col = UiKit.page(this, "PC Control")
         col.addView(UiKit.label(this,
-            "1. On the PC run JARVIS-PC-Agent.exe (from the Part 12 release).\n" +
+            "1. On the PC run THOR-PC-Agent.exe (from the Part 12 release).\n" +
                 "2. Type the 6-digit code from its window here. Phone and PC must be on the same Wi-Fi.\n" +
                 "After that both sides start by themselves and stay in the background: the phone controls the PC, " +
                 "and the PC can send messages or questions to the phone.", 13f, muted = true))

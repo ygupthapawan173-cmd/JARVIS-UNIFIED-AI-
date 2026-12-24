@@ -114,7 +114,7 @@ class CallAssistantService : Service() {
             if (nm.getNotificationChannel(CHANNEL) == null) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Call assistant", NotificationManager.IMPORTANCE_LOW))
         }
         val n: Notification = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_mic_jarvis)
-            .setContentTitle("Jarvis Call Assistant").setContentText(text).setOngoing(true).setPriority(NotificationCompat.PRIORITY_LOW).build()
+            .setContentTitle("THOR Call Assistant").setContentText(text).setOngoing(true).setPriority(NotificationCompat.PRIORITY_LOW).build()
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(4712, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(4712, n)
             return true
@@ -187,7 +187,7 @@ class CallAssistantService : Service() {
         val missing = missingPermissions(app)
         if (missing.isNotEmpty()) { CallAssistantStore.trace(app, "ringing $shown: missing permission " + missing.joinToString { it.substringAfterLast('.') }); return }
         if (!CallActions.claim(number)) { CallAssistantStore.trace(app, "ringing $shown: already handled by call screening"); return }
-        CallAssistantStore.trace(app, "ringing $shown: Jarvis answers (you are: $sel)")
+        CallAssistantStore.trace(app, "ringing $shown: THOR answers (you are: $sel)")
         launchHandle(number, false)
     }
 
@@ -310,9 +310,9 @@ Listen to the audio and answer ONLY with JSON (no markdown):
         CallAssistantStore.addLog(ctx, CallAssistantStore.LogEntry(System.currentTimeMillis(), name.ifBlank { number }, status, reason, language))
         val text = (if (status == CallAssistantStore.NOTHING) "$name called." else "$name called while you were $status.") + "\nMessage: $reason" + if (language.isNotBlank()) "\nLanguage: $language" else ""
         val fwd = CallAssistantStore.forwardNumber(ctx)
-        if (fwd.isNotBlank()) sendSms(fwd, "JARVIS: " + text.replace("\n", " | "))
-        ChatNotifier.show(ctx, "Call handled by Jarvis", text, onlyInBackground = false)
-        if (PhoneLink.isConfigured(ctx)) kotlinx.coroutines.runBlocking { PhoneLink.call(ctx, "/notify", JSONObject().put("title", "Call handled by Jarvis").put("text", text), 10L) }
+        if (fwd.isNotBlank()) sendSms(fwd, "THOR: " + text.replace("\n", " | "))
+        ChatNotifier.show(ctx, "Call handled by THOR", text, onlyInBackground = false)
+        if (PhoneLink.isConfigured(ctx)) kotlinx.coroutines.runBlocking { PhoneLink.call(ctx, "/notify", JSONObject().put("title", "Call handled by THOR").put("text", text), 10L) }
         CallAssistantStore.trace(ctx, "done: notification sent and saved in the call log")
     }
 

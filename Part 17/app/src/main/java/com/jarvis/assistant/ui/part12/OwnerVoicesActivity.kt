@@ -22,9 +22,9 @@ class OwnerVoicesActivity : AppCompatActivity() {
 
     private fun render() {
         col.removeAllViews()
-        col.addView(UiKit.label(this, "Voice Match: up to 3 people can give Jarvis commands. Any other voice, a song or a TV gets no answer. " +
+        col.addView(UiKit.label(this, "Voice Match: up to 3 people can give THOR commands. Any other voice, a song or a TV gets no answer. " +
             "Choose an owner, tap Start, and say each phrase while the words light up. Do it in a quiet place.", 12f, muted = true))
         col.addView(OwnerVoiceStep(this, { mic.launch(Manifest.permission.RECORD_AUDIO) }, { render() }).build())
-        if (OwnerVoices.count(this) == 0) col.addView(UiKit.label(this, "No owner recorded: Jarvis answers every voice.", 12f, muted = true))
+        if (OwnerVoices.count(this) == 0) col.addView(UiKit.label(this, "No owner recorded: THOR answers every voice.", 12f, muted = true))
     }
 }

@@ -6,8 +6,8 @@
         <item>Top</item>
         <item>Bottom</item>
     </string-array>
-    <string name="app_name">JARVIS UNIFIED AI</string>
-    <string name="jarvis_title">JARVIS</string>
+    <string name="app_name">THOR AI</string>
+    <string name="jarvis_title">THOR</string>
 
     <string name="state_idle">IDLE</string>
     <string name="state_listening">LISTENING</string>
@@ -28,7 +28,7 @@
     <string name="voice_label">Voice</string>
     <string name="personality_label">Personality</string>
     <string name="username_label">User Name</string>
-    <string name="username_hint">e.g. Tony Stark, Sir, Boss (optional)</string>
+    <string name="username_hint">e.g. Pawan (optional)</string>
 
     <string name="chat_history_title">Conversation History</string>
     <string name="no_history">No conversation turns yet.</string>
@@ -41,9 +41,9 @@
     <string name="btn_save">Save</string>
     <string name="btn_paste">Paste from clipboard</string>
     <string name="chat_label_you">YOU</string>
-    <string name="chat_label_jarvis">JARVIS</string>
+    <string name="chat_label_jarvis">THOR</string>
 
-    <string name="accessibility_service_desc">Provides automation for sending WhatsApp messages and executing approved hands-free actions for JARVIS.</string>
+    <string name="accessibility_service_desc">Provides automation for sending WhatsApp messages and executing approved hands-free actions for THOR.</string>
     <string name="memory_title">MEMORY CORE</string>
     <string name="memory_subtitle">Long-Term &amp; Contextual Knowledge</string>
     <string name="search_memories">Search memories&#8230;</string>

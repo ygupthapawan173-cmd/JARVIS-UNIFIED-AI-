@@ -62,7 +62,7 @@ class CallAssistantActivity : AppCompatActivity() {
     private fun render() {
         col.removeAllViews()
         col.addView(UiKit.label(this,
-            "When someone calls and an option below is selected, Jarvis (in your current persona) answers, asks your question, listens, " +
+            "When someone calls and an option below is selected, THOR (in your current persona) answers, asks your question, listens, " +
                 "then tells the caller what you are doing in the caller's language and sends you the reason as a notification.", 12f, muted = true))
 
         // ---- on/off + permissions
@@ -82,19 +82,19 @@ class CallAssistantActivity : AppCompatActivity() {
             top.addView(UiKit.label(this, "Permissions are missing (phone state, call log, answer calls, microphone).", 12f, muted = true))
             top.addView(UiKit.button(this, "Allow permissions") { askPermissions() })
         } else {
-            top.addView(UiKit.label(this, "Permissions OK. Tip: turn off battery optimization for JARVIS so it can wake for calls.", 12f, muted = true))
+            top.addView(UiKit.label(this, "Permissions OK. Tip: turn off battery optimization for THOR so it can wake for calls.", 12f, muted = true))
         }
         col.addView(top)
 
         // ---- how to answer
         val m = UiKit.card(this)
-        m.addView(UiKit.label(this, "How should Jarvis answer?", 15f, bold = true))
+        m.addView(UiKit.label(this, "How should THOR answer?", 15f, bold = true))
         val mode = CallAssistantStore.mode(this)
         val mr = LinearLayout(this)
         mr.addView(UiKit.chip(this, "Voice answer", mode == "voice") { CallAssistantStore.setMode(this, "voice"); render() })
         mr.addView(UiKit.chip(this, "SMS only", mode == "sms") { CallAssistantStore.setMode(this, "sms"); render() })
         m.addView(mr)
-        m.addView(UiKit.label(this, if (mode == "voice") "Voice (experimental): JARVIS attempts to answer. Android may block cellular call audio; SMS fallback is recommended." else "SMS only: JARVIS declines eligible calls and submits a text. Requires SMS permission and carrier support.", 12f, muted = true))
+        m.addView(UiKit.label(this, if (mode == "voice") "Voice (experimental): THOR attempts to answer. Android may block cellular call audio; SMS fallback is recommended." else "SMS only: THOR declines eligible calls and submits a text. Requires SMS permission and carrier support.", 12f, muted = true))
         val fb = Switch(this).apply {
             text = "Voice answer: also text the caller when I could not hear them"; isChecked = CallAssistantStore.smsFallback(this@CallAssistantActivity)
             setTextColor(UiKit.primary(this@CallAssistantActivity)); textSize = 13f
@@ -152,7 +152,7 @@ class CallAssistantActivity : AppCompatActivity() {
         val s = UiKit.card(this)
         s.addView(UiKit.label(this, "3. Now I am ...", 15f, bold = true))
         val sel = CallAssistantStore.selected(this)
-        s.addView(UiKit.label(this, if (sel == null) "No option selected: every call rings you." else if (sel == CallAssistantStore.NOTHING) "\"Nothing\" (default): Jarvis answers, asks your question and forwards the message to you. Tap it again to switch Jarvis off for calls." else "Selected: $sel. Jarvis tells the caller what you are doing. Tap again to unselect.", 12f, muted = true))
+        s.addView(UiKit.label(this, if (sel == null) "No option selected: every call rings you." else if (sel == CallAssistantStore.NOTHING) "\"Nothing\" (default): THOR answers, asks your question and forwards the message to you. Tap it again to switch THOR off for calls." else "Selected: $sel. THOR tells the caller what you are doing. Tap again to unselect.", 12f, muted = true))
         var row = LinearLayout(this)
         val all = CallAssistantStore.statuses(this)
         all.forEachIndexed { i, name ->
@@ -177,7 +177,7 @@ class CallAssistantActivity : AppCompatActivity() {
         // ---- test + log
         val t = UiKit.card(this)
         t.addView(UiKit.label(this, "Test", 15f, bold = true))
-        t.addView(UiKit.label(this, "Runs the whole flow without a real call: Jarvis asks your question, then you answer as the caller.", 12f, muted = true))
+        t.addView(UiKit.label(this, "Runs the whole flow without a real call: THOR asks your question, then you answer as the caller.", 12f, muted = true))
         t.addView(UiKit.button(this, "Test the call flow") {
             if (CallAssistantStore.selected(this) == null) Toast.makeText(this, "Select a \"Now I am\" option first", Toast.LENGTH_LONG).show()
             else CallAssistantService.start(this, "", true)
@@ -204,7 +204,7 @@ class CallAssistantActivity : AppCompatActivity() {
         check(androidx.core.content.ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED, "SMS permission (for SMS mode / fallback)")
         val pm = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
         val ignoring = pm.isIgnoringBatteryOptimizations(packageName)
-        check(ignoring, "Battery optimization is off for JARVIS")
+        check(ignoring, "Battery optimization is off for THOR")
         if (!ignoring) d.addView(UiKit.button(this, "Turn off battery optimization") {
             try { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).setData(android.net.Uri.parse("package:$packageName"))) } catch (e: Exception) { }
         })

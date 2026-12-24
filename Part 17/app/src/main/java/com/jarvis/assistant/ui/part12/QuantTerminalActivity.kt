@@ -349,7 +349,7 @@ class QuantTerminalActivity : AppCompatActivity() {
         })
         if (rows.length() == 0) body.addView(section().apply {
             addView(label("Awaiting research", 18f, white, true))
-            addView(label("Ask JARVIS Pro for a stock or crypto analysis. Verified crypto quote snapshots and research notes will appear here. No sample prices are displayed.", 14f, muted))
+            addView(label("Ask THOR Pro for a stock or crypto analysis. Verified crypto quote snapshots and research notes will appear here. No sample prices are displayed.", 14f, muted))
         })
         for (i in 0 until rows.length()) {
             val row = rows.optJSONObject(i) ?: continue

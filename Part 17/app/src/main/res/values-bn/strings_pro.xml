@@ -24,7 +24,7 @@
     <string name="pro_auto_added">রিমাইন্ডার সেট হয়েছে</string>
     <string name="pro_auto_none">কিছু নির্ধারিত নেই</string>
     <string name="pro_link_title">ফোন লিংক</string>
-    <string name="pro_link_desc">একই ওয়াই-ফাই দিয়ে এই ফোন থেকে পিসি নিয়ন্ত্রণ: কমান্ড চালানো, কিছু খোলা, ফাইল পড়া ও লেখা। পিসিতে JARVIS PC Agent চালিয়ে তার পেয়ারিং কোড এখানে পেস্ট করুন।</string>
+    <string name="pro_link_desc">একই ওয়াই-ফাই দিয়ে এই ফোন থেকে পিসি নিয়ন্ত্রণ: কমান্ড চালানো, কিছু খোলা, ফাইল পড়া ও লেখা। পিসিতে THOR PC Agent চালিয়ে তার পেয়ারিং কোড এখানে পেস্ট করুন।</string>
     <string name="pro_link_paired">%1$s এর সাথে যুক্ত</string>
     <string name="pro_link_not_paired">যুক্ত নয়</string>
     <string name="pro_link_code_hint">পেয়ারিং কোড পেস্ট করুন</string>

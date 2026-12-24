@@ -129,7 +129,7 @@ internal object QuantNseInfo {
     suspend fun fetch(raw:String):Snapshot {
         val selection=requireNotNull(select(raw)){"Invalid NSE identifier"}
         val init=post("initialize",JSONObject().put("protocolVersion","2025-03-26")
-            .put("capabilities",JSONObject()).put("clientInfo",JSONObject().put("name","JARVIS Quant Info").put("version","1.0")),1,null,null)
+            .put("capabilities",JSONObject()).put("clientInfo",JSONObject().put("name","THOR Quant Info").put("version","1.0")),1,null,null)
         val version=checked(requireNotNull(init.json),1).getString("protocolVersion")
         require(version in versions)
         val session=init.session

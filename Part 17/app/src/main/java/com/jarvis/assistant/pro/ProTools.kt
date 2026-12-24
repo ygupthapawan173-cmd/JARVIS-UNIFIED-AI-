@@ -63,7 +63,7 @@ object ProTools {
         ),
         FeatureTools.decl(
             "schedule_task",
-            "Schedules ANY task for a later time: when the time comes JARVIS opens by itself and does it with its tools " +
+            "Schedules ANY task for a later time: when the time comes THOR opens by itself and does it with its tools " +
                 "(e.g. at 8:00 call Rahim, at 6 pm play a song on YouTube, tomorrow 9:00 send a WhatsApp message to mom, every morning tell me the weather).",
             mapOf(
                 "prompt" to p("STRING", "The question or task to run."),
@@ -80,7 +80,7 @@ object ProTools {
             mapOf("number" to p("INTEGER", "1-based number shown by list_scheduled.")),
             listOf("number")
         ),
-        FeatureTools.decl("pc_status", "Checks whether the paired PC (JARVIS PC Agent on the same Wi-Fi) is reachable and returns its name and system."),
+        FeatureTools.decl("pc_status", "Checks whether the paired PC (THOR PC Agent on the same Wi-Fi) is reachable and returns its name and system."),
         FeatureTools.decl(
             "pc_run",
             "Runs a shell command on the paired PC (Phone Link) inside its workspace folder, for example running tests: 'pytest', 'npm test'. " +
@@ -147,7 +147,7 @@ object ProTools {
             listOf("code")
         ),
         FeatureTools.decl("plugin_list", "Lists the installed user plugins (extra tools) and what each one does."),
-        FeatureTools.decl("qox_open_terminal", "Open the separate Sovereign trading terminal only when the user explicitly asks to OPEN or SHOW the trading terminal/dashboard/screen. Never call automatically after analysis. Jarvis Pro only."),
+        FeatureTools.decl("qox_open_terminal", "Open the separate Sovereign trading terminal only when the user explicitly asks to OPEN or SHOW the trading terminal/dashboard/screen. Never call automatically after analysis. THOR Pro only."),
         FeatureTools.decl("qox_record_research", "Record a concise market research note in the local terminal journal after the user explicitly requests stock or crypto analysis. Do not open the screen. Label uncertain or unavailable data; do not store secrets or raw conversation.", mapOf("market" to p("STRING", "NSE, BSE or CRYPTO"), "symbol" to p("STRING", "Asset ticker"), "note" to p("STRING", "Concise research, source/time, conditions and uncertainty; not a verified signal")), listOf("market", "symbol", "note")),
         FeatureTools.decl("qox_track_levels", "Save hypothetical price levels ONLY when the user explicitly requests tracking specified levels. Does not place orders or open screen. No automatic alerts. Do not invent missing levels.", mapOf("market" to p("STRING","NSE, BSE or CRYPTO"), "symbol" to p("STRING","Ticker"), "direction" to p("STRING","LONG or SHORT"), "entry" to p("NUMBER","Explicit entry level"), "target" to p("NUMBER","Explicit target level"), "stop" to p("NUMBER","Explicit stop level")), listOf("market","symbol","direction","entry","target","stop")),
         FeatureTools.decl("qox_backend_report","Fetch keyless research evidence for an explicit request. Crypto uses public closed candles and local cache; NSE/BSE use imported authorized historical datasets; NFT uses public Solana collection snapshots or authorized historical imports. No data credentials or server. Never claim live stock or NFT data. Does not open terminal.",mapOf("market" to p("STRING","NSE, BSE, CRYPTO or NFT; use NIFTY50 or BANKNIFTY for NSE index"),"symbol" to p("STRING","Asset ticker, Solana collection slug or imported NFT collection identifier")),listOf("market","symbol"))

@@ -126,7 +126,7 @@ object UiKit {
             isChecked = allowed && com.jarvis.assistant.pro.JvaPlugins.isEnabled(ctx, id)
             isEnabled = allowed
             text = when {
-                !allowed -> "Requires Jarvis Pro"
+                !allowed -> "Requires THOR Pro"
                 isChecked -> "Installed · ON"
                 else -> "Installed · OFF"
             }

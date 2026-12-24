@@ -35,17 +35,17 @@ class UpdatesFragment : Fragment() {
         val ctx = requireContext()
         val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty()
         val features = listOf(
-            FeatureNotice("Installed version", "JARVIS " + installed,
+            FeatureNotice("Installed version", "THOR " + installed,
                 "Downloads are checked against the release checksum and your installed app’s signing certificate before Android opens the installer."),
             FeatureNotice("Voice and controls", "Telugu and English",
-                "Try “Hey Jarvis, volume up” or “స్క్రోల్ పైకి చేయి”. Screen navigation needs Accessibility access."),
+                "Try “Thor, volume up” or “స్క్రోల్ పైకి చేయి”. Screen navigation needs Accessibility access."),
             FeatureNotice("Plugins", "Restore missing voice tools",
                 "Open Settings → Plugins and choose Repair tools. The installed version and ON/OFF setting stay the same.")
         )
         val list = binding.updatesList
         list.removeAllViews()
         list.addView(android.widget.Button(requireContext()).apply {
-            text = "View JARVIS UNIFIED AI releases"
+            text = "View THOR AI releases"
             isAllCaps = false
             setOnClickListener {
                 try {

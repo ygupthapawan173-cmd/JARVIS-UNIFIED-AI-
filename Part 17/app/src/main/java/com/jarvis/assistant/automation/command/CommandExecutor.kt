@@ -45,7 +45,7 @@ class CommandExecutor(
             // Phone Controls
             is JarvisCommand.Scroll, JarvisCommand.Back -> {
                 val service = com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.instance
-                if (service == null) "Enable JARVIS Accessibility to navigate the screen."
+                if (service == null) "Enable THOR Accessibility to navigate the screen."
                 else if (command is JarvisCommand.Scroll) {
                     when (service.windowScroll.run(command.direction, "small", current)) {
                         ScrollResult.MOVED -> "Screen scroll observed."

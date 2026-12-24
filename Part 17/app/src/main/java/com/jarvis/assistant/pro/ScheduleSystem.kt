@@ -165,7 +165,7 @@ object ScheduleManager {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, "Jarvis reminders", NotificationManager.IMPORTANCE_HIGH)
+                    NotificationChannel(CHANNEL_ID, "THOR reminders", NotificationManager.IMPORTANCE_HIGH)
                 )
             }
             val open = PendingIntent.getActivity(

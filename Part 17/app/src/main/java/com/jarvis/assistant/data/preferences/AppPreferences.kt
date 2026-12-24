@@ -190,7 +190,10 @@ class AppPreferences(context: Context) {
         get() {
             val stored = prefs.getString(KEY_PERSONALITY, GeminiConstants.PERSONALITY_ASSISTANT) ?: GeminiConstants.PERSONALITY_ASSISTANT
             // "Trina Mode" was removed in Part 12 (use a custom persona instead).
-            return if (stored == "Trina Mode") GeminiConstants.PERSONALITY_ASSISTANT else stored
+            return when (stored) {
+                "Trina Mode", "Friday", "FRIDAY", "Friday Mode", "Jarvis", "JARVIS" -> GeminiConstants.PERSONALITY_ASSISTANT
+                else -> stored
+            }
         }
         set(value) = prefs.edit().putString(KEY_PERSONALITY, value).apply()
 

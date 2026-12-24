@@ -85,7 +85,7 @@ class MainActivity : AppCompatActivity() {
         if (result.resultCode == RESULT_OK && result.data != null) {
             try {
                 if (!JarvisConversationService.isSessionOn.value || JarvisConversationService.connectionStatus.value != "LIVE") {
-                    Toast.makeText(this, "Start Jarvis and wait for LIVE before sharing your screen.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Start THOR and wait for LIVE before sharing your screen.", Toast.LENGTH_LONG).show()
                     return@registerForActivityResult
                 }
                 if (!JarvisConversationService.elevateToMediaProjection()) {
@@ -108,7 +108,7 @@ class MainActivity : AppCompatActivity() {
                     val captureManager = com.jarvis.assistant.vision.ScreenCaptureManager.getInstance()
                     if (!captureManager.isSharing.value) return@launch
                     if (captureManager.hasReceivedFrame.value) {
-                        Toast.makeText(this@MainActivity, "Screen sharing is live. Jarvis is receiving screen frames.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this@MainActivity, "Screen sharing is live. THOR is receiving screen frames.", Toast.LENGTH_LONG).show()
                     } else {
                         JarvisConversationService.stopScreenCapture()
                         Toast.makeText(this@MainActivity, "No screen frames arrived, so sharing was stopped. Please try again.", Toast.LENGTH_LONG).show()
@@ -133,7 +133,7 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Screen sharing stopped.", Toast.LENGTH_SHORT).show()
         } else {
             if (!JarvisConversationService.isSessionOn.value || JarvisConversationService.connectionStatus.value != "LIVE") {
-                Toast.makeText(this, "Start Jarvis and wait for LIVE before sharing your screen.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Start THOR and wait for LIVE before sharing your screen.", Toast.LENGTH_LONG).show()
                 return
             }
             screenCaptureLauncher.launch(mediaProjectionManager.createScreenCaptureIntent())

@@ -17,7 +17,7 @@ import com.jarvis.assistant.security.SecurityGate
 import com.jarvis.assistant.util.ThemeManager
 
 /**
- * "Allow JARVIS to do this?" card. Back, outside tap or Deny = denied. Closing it = denied.
+ * "Allow THOR to do this?" card. Back, outside tap or Deny = denied. Closing it = denied.
  */
 class ConfirmActivity : AppCompatActivity() {
 
@@ -92,7 +92,7 @@ class ConfirmActivity : AppCompatActivity() {
         }
 
         val title = TextView(this).apply {
-            text = (if (destructive) "\u26A0 " else "\uD83D\uDD12 ") + "Allow JARVIS to do this?"
+            text = (if (destructive) "\u26A0 " else "\uD83D\uDD12 ") + "Allow THOR to do this?"
             setTextColor(tone)
             textSize = 16f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)

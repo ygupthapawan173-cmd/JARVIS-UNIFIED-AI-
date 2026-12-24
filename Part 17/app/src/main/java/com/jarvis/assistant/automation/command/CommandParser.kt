@@ -40,11 +40,13 @@ object CommandParser {
     }
 
     fun parse(input: String, isAwaitingConfirmation: Boolean = false, isAwaitingDisambiguation: Boolean = false): ParsedCommandResult {
-        val clean = input.trim()
-            .replace(Regex("[\\u200B-\\u200D]"), "")
-            .replace(Regex("\\s+"), " ")
-            .replace(Regex("^(?:హే\\s+)?(?:జార్విస్|జార్వీస్)[,\\s]+"), "")
-            .replace(Regex("(?i)^(hey jarvis|hi jarvis|hello jarvis|ok jarvis|jarvis)(?:[,\\s]+|$)"), "")
+        val clean = com.jarvis.assistant.thor.ThorBrain.stripSpokenPrefix(
+            input.trim()
+                .replace(Regex("[\\u200B-\\u200D]"), "")
+                .replace(Regex("\\s+"), " ")
+                .replace(Regex("^(?:హే\\s+)?(?:జార్విస్|జార్వీస్)[,\\s]+"), "")
+                .replace(Regex("(?i)^(hey jarvis|hi jarvis|hello jarvis|ok jarvis|jarvis)(?:[,\\s]+|$)"), "")
+        )
             .replace(Regex("[.,!?:;\"'\\s]+$"), "")
             .trim()
             .lowercase(Locale.ROOT)

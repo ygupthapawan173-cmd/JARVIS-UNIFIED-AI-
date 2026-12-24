@@ -85,7 +85,7 @@ object PluginManager {
         val name = o.optString("name", "").trim()
         if (!NAME_RE.matches(name)) return Pair(null, "\"name\" must be 2-32 characters: a-z, 0-9 and _ only.")
         val description = o.optString("description", "").trim()
-        if (description.isEmpty()) return Pair(null, "\"description\" is required (it tells Jarvis when to use the plugin).")
+        if (description.isEmpty()) return Pair(null, "\"description\" is required (it tells THOR when to use the plugin).")
         val method = o.optString("method", "GET").uppercase(Locale.ROOT)
         if (method !in setOf("GET", "POST", "PUT", "PATCH")) return Pair(null, "\"method\" must be GET, POST, PUT or PATCH.")
         val url = o.optString("url", "").trim()

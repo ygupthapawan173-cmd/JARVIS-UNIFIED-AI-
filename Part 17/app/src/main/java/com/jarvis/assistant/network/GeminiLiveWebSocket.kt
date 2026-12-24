@@ -308,7 +308,7 @@ class GeminiLiveWebSocket(
                         // Native development only opens a reviewed workflow; never authorizes GitHub writes.
                         put(JSONObject().apply {
                             put("name", "native_development")
-                            put("description", "For an explicit user request to discover feature ideas, plan selected feature IDs, read JARVIS native source, upgrade JARVIS itself, repair its own code, or add a native feature, or create a separate JARVIS plugin. create_plugin prepares a plugin file or offline draft, not a native upgrade. discover_tools searches the public web, GitHub, npm and Maven for useful tools and libraries without installation or execution. Discovery and planning are read-only. prepare_features opens the existing reviewed builder for explicitly requested numbered features. Other development operations also open the builder. Does not approve, test, push or install changes. For Telugu or English requests use this tool, not general app-opening or PC coding tools.")
+                            put("description", "For an explicit user request to discover feature ideas, plan selected feature IDs, read THOR native source, upgrade THOR itself, repair its own code, or add a native feature, or create a separate THOR plugin. create_plugin prepares a plugin file or offline draft, not a native upgrade. discover_tools searches the public web, GitHub, npm and Maven for useful tools and libraries without installation or execution. Discovery and planning are read-only. prepare_features opens the existing reviewed builder for explicitly requested numbered features. Other development operations also open the builder. Does not approve, test, push or install changes. For Telugu or English requests use this tool, not general app-opening or PC coding tools.")
                             put("parameters", JSONObject().apply {
                                 put("type", "OBJECT")
                                 put("properties", JSONObject().apply {
@@ -401,7 +401,7 @@ class GeminiLiveWebSocket(
                         // 4. search_and_play_youtube
                         put(JSONObject().apply {
                             put("name", "search_and_play_youtube")
-                            put("description", "Searches YouTube and IMMEDIATELY OPENS AND PLAYS the requested video or song. Use whenever the user directly commands you to PLAY a video or song (e.g. \"play Tum Hi Ho\", \"play Believer on YouTube\", \"play XYZ song or youtube\", \"YouTube pe Arijit Singh chalao\", \"Jarvis video play karo\"). CRITICAL RULE: If the user says 'play', ALWAYS use search_and_play_youtube, NEVER use search_youtube. STRICT PROHIBITION: NEVER use this tool when the user is casually conversing or humming without an explicit play command.")
+                            put("description", "Searches YouTube and IMMEDIATELY OPENS AND PLAYS the requested video or song. Use whenever the user directly commands you to PLAY a video or song (e.g. \"play Tum Hi Ho\", \"play Believer on YouTube\", \"play XYZ song or youtube\", \"YouTube pe Arijit Singh chalao\", \"THOR video play karo\"). CRITICAL RULE: If the user says 'play', ALWAYS use search_and_play_youtube, NEVER use search_youtube. STRICT PROHIBITION: NEVER use this tool when the user is casually conversing or humming without an explicit play command.")
                             put("parameters", JSONObject().apply {
                                 put("type", "OBJECT")
                                 put("properties", JSONObject().apply {
@@ -583,7 +583,7 @@ class GeminiLiveWebSocket(
                         // 13. builtin_chrome_search
                         put(JSONObject().apply {
                             put("name", "builtin_chrome_search")
-                            put("description", "Performs invisible, background web research using JARVIS's built-in Chrome engine. Use whenever the user asks a question, topic, real-time factual query, news, weather, or live information that you don't know off-hand.")
+                            put("description", "Performs invisible, background web research using THOR's built-in Chrome engine. Use whenever the user asks a question, topic, real-time factual query, news, weather, or live information that you don't know off-hand.")
                             put("parameters", JSONObject().apply {
                                 put("type", "OBJECT")
                                 put("properties", JSONObject().apply {
@@ -599,7 +599,7 @@ class GeminiLiveWebSocket(
                         // 14. go_to_background
                         put(JSONObject().apply {
                             put("name", "go_to_background")
-                            put("description", "Sends JARVIS to the background, minimizes the app to the home screen, and enters standby wake-word listening. Use immediately whenever user says 'go to background', 'go background', 'minimize', 'close', 'background me jao', 'go to home screen', 'go to sleep', or 'enter standby'.")
+                            put("description", "Sends THOR to the background, minimizes the app to the home screen, and enters standby wake-word listening. Use immediately whenever user says 'go to background', 'go background', 'minimize', 'close', 'background me jao', 'go to home screen', 'go to sleep', or 'enter standby'.")
                             put("parameters", JSONObject().apply {
                                 put("type", "OBJECT")
                                 put("properties", JSONObject())

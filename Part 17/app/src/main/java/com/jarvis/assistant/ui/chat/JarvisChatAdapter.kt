@@ -65,14 +65,14 @@ class JarvisChatAdapter(
                 if (turn.jarvisResponse == com.jarvis.assistant.ai.ChatEngine.THINKING) {
                     binding.layoutAssistantBody.removeAllViews()
                     binding.layoutAssistantBody.addView(android.widget.TextView(context).apply {
-                        text = "Jarvis is thinking ..."; setTextColor(textColor); alpha = 0.7f
+                        text = "THOR is thinking ..."; setTextColor(textColor); alpha = 0.7f
                     })
                 } else {
                     MarkdownRenderer.render(context, binding.layoutAssistantBody, turn.jarvisResponse, textColor)
                 }
 
                 binding.btnAssistantCopy.setOnClickListener {
-                    copyToClipboard(context, "Jarvis response", turn.jarvisResponse)
+                    copyToClipboard(context, "THOR response", turn.jarvisResponse)
                 }
 
                 binding.btnAssistantPlay.setOnClickListener {

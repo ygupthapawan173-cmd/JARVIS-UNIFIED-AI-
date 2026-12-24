@@ -22,7 +22,7 @@ import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 
 /**
- * "Jarvis Eyes": while switched on, the FRONT camera sends one small picture per second to the
+ * "THOR Eyes": while switched on, the FRONT camera sends one small picture per second to the
  * live Gemini session so Jarvis can see you and your surroundings.
  *
  * Rules (privacy and Android limits):

@@ -66,7 +66,7 @@ class SettingsFragment : Fragment() {
     private fun loadUserData() {
         val userName = preferences.userName.ifBlank { "Boss" }
         binding.tvProfileName.text = userName
-        binding.tvProfileSubtitle.text = "JARVIS OPERATOR • PRIMARY USER"
+        binding.tvProfileSubtitle.text = "THOR OPERATOR • PRIMARY USER"
 
         // Owner Voice Profile Status
         val hasVoiceProfile = preferences.hasOwnerVoiceProfile()
@@ -205,7 +205,7 @@ class SettingsFragment : Fragment() {
         binding.tvFooterCredit.setOnClickListener {
             MaterialAlertDialogBuilder(requireContext())
                 .setTitle("Open-source attribution")
-                .setMessage("JARVIS UNIFIED AI is a modified version maintained by Y Guptha. Original upstream copyright and MIT license notices are retained in the source repository.")
+                .setMessage("THOR AI is a modified version maintained by Y Guptha. Original upstream copyright and MIT license notices are retained in the source repository.")
                 .setPositiveButton("View licenses") { _, _ ->
                     openUrl("https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/blob/main/LICENSE")
                 }
@@ -234,7 +234,7 @@ class SettingsFragment : Fragment() {
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Wake Words & Sensitivity")
             .setMessage(
-                "Wake words: 'Jarvis', 'Hey Jarvis', 'Hello Jarvis'\n\n" +
+                "Wake word: Thor or థోర్. Hey is not required.\n\n" +
                     com.jarvis.assistant.audio.WakeDiagnostics.report(requireContext())
             )
             .setPositiveButton("Got It", null)
@@ -244,7 +244,7 @@ class SettingsFragment : Fragment() {
     private fun showAppAutomationDialog() {
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Autonomous App Automation")
-            .setMessage("Jarvis is integrated with your device capabilities:\n\n• WhatsApp: Hands-free messaging & calls\n• YouTube: Search and playback automation\n• Phone Controls: Flashlight, Volume, Brightness, Bluetooth\n• Apps & Tools: Launch, search, and manage apps via voice")
+            .setMessage("THOR is integrated with your device capabilities:\n\n• WhatsApp: Hands-free messaging & calls\n• YouTube: Search and playback automation\n• Phone Controls: Flashlight, Volume, Brightness, Bluetooth\n• Apps & Tools: Launch, search, and manage apps via voice")
             .setPositiveButton("Close", null)
             .show()
     }
@@ -256,7 +256,7 @@ class SettingsFragment : Fragment() {
         }
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Operator Name")
-            .setMessage("Enter the name Jarvis should use to address you:")
+            .setMessage("Enter the name THOR should use to address you:")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
                 val newName = input.text.toString().trim()

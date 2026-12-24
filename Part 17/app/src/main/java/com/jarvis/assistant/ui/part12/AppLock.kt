@@ -33,7 +33,7 @@ object AppLock {
         val cover = FrameLayout(activity).apply { isClickable = true; elevation = 500f }
         ThemeManager.applyDynamicBackground(cover)
         val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        col.addView(TextView(activity).apply { text = "JARVIS is locked"; textSize = 22f; setTextColor(UiKit.primary(activity)); gravity = Gravity.CENTER })
+        col.addView(TextView(activity).apply { text = "THOR is locked"; textSize = 22f; setTextColor(UiKit.primary(activity)); gravity = Gravity.CENTER })
         col.addView(UiKit.button(activity, "Unlock") { prompt(activity, cover, root) })
         cover.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { setMargins(UiKit.dp(activity, 48), 0, UiKit.dp(activity, 48), 0) })
         root.addView(cover); overlay = cover
@@ -45,7 +45,7 @@ object AppLock {
     @Suppress("DEPRECATION")
     private fun prompt(activity: Activity, cover: FrameLayout, root: ViewGroup) {
         if (Build.VERSION.SDK_INT >= 30) {
-            val p = BiometricPrompt.Builder(activity).setTitle("Unlock JARVIS")
+            val p = BiometricPrompt.Builder(activity).setTitle("Unlock THOR")
                 .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
             p.authenticate(CancellationSignal(), activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) { done(cover, root) }
@@ -53,7 +53,7 @@ object AppLock {
         } else {
             val km = activity.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
             if (!km.isDeviceSecure) { done(cover, root); return }          // no screen lock set on the phone: nothing to ask
-            @Suppress("DEPRECATION") val i = km.createConfirmDeviceCredentialIntent("Unlock JARVIS", null)
+            @Suppress("DEPRECATION") val i = km.createConfirmDeviceCredentialIntent("Unlock THOR", null)
             if (i != null) { pendingCover = cover to root; activity.startActivityForResult(i, 7712) } else done(cover, root)
         }
     }

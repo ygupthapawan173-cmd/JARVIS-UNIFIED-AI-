@@ -30,7 +30,7 @@ class ScheduledTasksActivity : AppCompatActivity() {
 
     private fun render() {
         col.removeAllViews()
-        col.addView(UiKit.label(this, "Choose what Jarvis should do and when. At that time JARVIS opens by itself and does it: " +
+        col.addView(UiKit.label(this, "Choose what THOR should do and when. At that time THOR opens by itself and does it: " +
             "call someone, send a WhatsApp message, play a song, open an app, search the web ... You can also say it: \"kal shokal 8 tay Rahim ke call dao\".", 12f, muted = true))
         col.addView(UiKit.button(this, "+ Schedule a task") { edit() })
         val fmt = SimpleDateFormat("EEE, d MMM yyyy  HH:mm", Locale.getDefault())
@@ -39,7 +39,7 @@ class ScheduledTasksActivity : AppCompatActivity() {
         for (it in items) {
             val c = UiKit.card(this)
             c.addView(UiKit.label(this, (if (it.type == "task") "\u25B6 " else "\u23F0 ") + it.text, 15f, bold = true))
-            c.addView(UiKit.label(this, fmt.format(Date(it.atMillis)) + (if (it.repeat != "none") "  \u00B7  repeats " + it.repeat else "") + "  \u00B7  " + (if (it.type == "task") "Jarvis does it" else "reminder"), 12f, muted = true))
+            c.addView(UiKit.label(this, fmt.format(Date(it.atMillis)) + (if (it.repeat != "none") "  \u00B7  repeats " + it.repeat else "") + "  \u00B7  " + (if (it.type == "task") "THOR does it" else "reminder"), 12f, muted = true))
             val row = LinearLayout(this)
             if (it.type == "task") row.addView(UiKit.chip(this, "Run now", true) { ScheduledTaskLauncher.launch(this, it.text) })
             row.addView(UiKit.chip(this, "Delete", false) { ScheduleManager.cancel(this, it.id); ScheduleStore.remove(this, it.id); render() })
@@ -53,12 +53,12 @@ class ScheduledTasksActivity : AppCompatActivity() {
         val cal = Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(UiKit.dp(this@ScheduledTasksActivity, 20), UiKit.dp(this@ScheduledTasksActivity, 8), UiKit.dp(this@ScheduledTasksActivity, 20), 0) }
         val scroll = android.widget.ScrollView(this).apply { addView(box) }
-        val what = UiKit.input(this, "What should Jarvis do? e.g. Call Rahim").apply { setSingleLine(false); minLines = 2 }
+        val what = UiKit.input(this, "What should THOR do? e.g. Call Rahim").apply { setSingleLine(false); minLines = 2 }
         val fmt = SimpleDateFormat("EEE d MMM yyyy, HH:mm", Locale.getDefault())
         fun redraw() {
             box.removeAllViews(); box.addView(what)
             val k = LinearLayout(this)
-            k.addView(UiKit.chip(this, "Jarvis does it", kind == "task") { kind = "task"; redraw() })
+            k.addView(UiKit.chip(this, "THOR does it", kind == "task") { kind = "task"; redraw() })
             k.addView(UiKit.chip(this, "Reminder only", kind == "reminder") { kind = "reminder"; redraw() })
             box.addView(k)
             box.addView(UiKit.button(this, "Date and time: " + fmt.format(cal.time)) {

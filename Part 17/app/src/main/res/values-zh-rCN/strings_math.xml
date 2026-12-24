@@ -22,7 +22,7 @@
     <string name="math_camera_denied">需要相机权限</string>
     <string name="eyes_on">👁 眼睛开启</string>
     <string name="eyes_off">👁 眼睛关闭</string>
-    <string name="eyes_toast_on">应用打开时，Jarvis 现在可以通过前置摄像头看到你</string>
-    <string name="eyes_toast_off">Jarvis 的眼睛已关闭</string>
-    <string name="eyes_need_permission">请允许相机，Jarvis 才能看到你</string>
+    <string name="eyes_toast_on">应用打开时，THOR 现在可以通过前置摄像头看到你</string>
+    <string name="eyes_toast_off">THOR 的眼睛已关闭</string>
+    <string name="eyes_need_permission">请允许相机，THOR 才能看到你</string>
 </resources>

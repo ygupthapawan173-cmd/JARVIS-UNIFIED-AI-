@@ -221,7 +221,7 @@ class HomeFragment : Fragment() {
         if (!isPageLoaded || !uiPolicy.visible) return
         activity?.runOnUiThread {
             if (_binding == null || !uiPolicy.visible) return@runOnUiThread
-            binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setState('$state');", null)
+            binding.orbWebView.evaluateJavascript("window.THOROrb && window.THOROrb.setState('$state');", null)
         }
     }
 
@@ -232,7 +232,7 @@ class HomeFragment : Fragment() {
         activity?.runOnUiThread {
             if (_binding == null || !uiPolicy.visible) return@runOnUiThread
             if (themeKey == "custom" && !customHex.isNullOrBlank()) {
-                binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setBackground(${org.json.JSONObject.quote(customHex)});", null)
+                binding.orbWebView.evaluateJavascript("window.THOROrb && window.THOROrb.setBackground(${org.json.JSONObject.quote(customHex)});", null)
             } else {
                 val mapped = when (themeKey) {
                     "dark" -> "dark"
@@ -240,7 +240,7 @@ class HomeFragment : Fragment() {
                     "sunset" -> "sunset"
                     else -> "light"
                 }
-                binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setTheme('$mapped');", null)
+                binding.orbWebView.evaluateJavascript("window.THOROrb && window.THOROrb.setTheme('$mapped');", null)
             }
         }
     }
@@ -257,7 +257,7 @@ class HomeFragment : Fragment() {
         if (!uiPolicy.acceptFrame(now)) return
         activity?.runOnUiThread {
             if (_binding == null || !uiPolicy.visible) return@runOnUiThread
-            binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setExternalAudio($amp, $bass, $high);", null)
+            binding.orbWebView.evaluateJavascript("window.THOROrb && window.THOROrb.setExternalAudio($amp, $bass, $high);", null)
         }
     }
 
@@ -291,7 +291,7 @@ class HomeFragment : Fragment() {
     private fun setOrbPowerSaving() {
         val orb = _binding?.orbWebView ?: return
         if (isPageLoaded && uiPolicy.visible) {
-            orb.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setPowerSaving(${uiPolicy.isPowerSaving});", null)
+            orb.evaluateJavascript("window.THOROrb && window.THOROrb.setPowerSaving(${uiPolicy.isPowerSaving});", null)
         }
     }
 
@@ -299,7 +299,7 @@ class HomeFragment : Fragment() {
         val orb = _binding?.orbWebView ?: return
         if (isPageLoaded) {
             if (active) setOrbPowerSaving()
-            orb.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setActive($active);", null)
+            orb.evaluateJavascript("window.THOROrb && window.THOROrb.setActive($active);", null)
         }
     }
 
@@ -449,7 +449,7 @@ class HomeFragment : Fragment() {
                     }.collect { status ->
                         if (!status.isOn) {
                             setOrbState("idle")
-                            binding.tvListeningStatus.text = "JARVIS OFF • TAP TO START"
+                            binding.tvListeningStatus.text = "THOR OFF • TAP TO START"
                             binding.tvListeningStatus.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_subtle))
                             binding.tvHoldHint.text = "Tap mic or orb to power on"
                             binding.tvHoldHint.visibility = View.VISIBLE
@@ -477,7 +477,7 @@ class HomeFragment : Fragment() {
                             )
                         } else if (status.isStandby) {
                             setOrbState("idle")
-                            binding.tvListeningStatus.text = "STANDBY • SAY 'HEY JARVIS'"
+                            binding.tvListeningStatus.text = "STANDBY • SAY 'HEY THOR'"
                             binding.tvListeningStatus.setTextColor(Color.parseColor("#3B82F6"))
                             binding.tvHoldHint.text = "Listening for wake word • Hold mic to power off"
                             binding.tvHoldHint.visibility = View.VISIBLE
@@ -498,7 +498,7 @@ class HomeFragment : Fragment() {
                                 }
                                 ConversationState.SPEAKING -> {
                                     setOrbState("speaking")
-                                    binding.tvListeningStatus.text = "JARVIS SPEAKING..."
+                                    binding.tvListeningStatus.text = "THOR SPEAKING..."
                                     binding.tvListeningStatus.setTextColor(Color.parseColor("#06B6D4"))
                                     binding.tvHoldHint.text = "Tap mic to interrupt"
                                     binding.dotStatusGlow.backgroundTintList = ColorStateList.valueOf(
@@ -644,7 +644,7 @@ class HomeFragment : Fragment() {
             visibility = View.GONE
         }
         panel.addView(android.widget.TextView(requireContext()).apply {
-            text = "JARVIS AGENT PROGRESS"
+            text = "THOR AGENT PROGRESS"
             textSize = 11f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(android.graphics.Color.rgb(103, 232, 249))
@@ -666,7 +666,7 @@ class HomeFragment : Fragment() {
                         android.net.Uri.parse("package:${requireContext().packageName}")
                     ))
                 } catch (_: Exception) {
-                    android.widget.Toast.makeText(requireContext(), "Open Android Settings → Apps → JARVIS → Display over other apps.", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(requireContext(), "Open Android Settings → Apps → THOR → Display over other apps.", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }, android.widget.LinearLayout.LayoutParams(-2, dp(44)))

@@ -547,9 +547,9 @@ object JvaPlugins {
             if (o.optString("python").isNotBlank()) out.add("run a script on your PC (you must tap Allow each time)")
             if (o.optString("html").isNotBlank()) out.add("open an offline app / game (no internet, no file access)")
             val ins = o.optString("instructions")
-            if (ins.isNotBlank()) out.add("add instructions to Jarvis's brain")
-            if (Regex("screen_(tap|swipe|hold)|click_ui_element|press_key", RegexOption.IGNORE_CASE).containsMatchIn(ins)) out.add("let Jarvis control your screen (taps and swipes)")
-            if (Regex("pc_|run_command|/run|delete", RegexOption.IGNORE_CASE).containsMatchIn(ins)) out.add("ask Jarvis to act on your PC")
+            if (ins.isNotBlank()) out.add("add instructions to THOR's brain")
+            if (Regex("screen_(tap|swipe|hold)|click_ui_element|press_key", RegexOption.IGNORE_CASE).containsMatchIn(ins)) out.add("let THOR control your screen (taps and swipes)")
+            if (Regex("pc_|run_command|/run|delete", RegexOption.IGNORE_CASE).containsMatchIn(ins)) out.add("ask THOR to act on your PC")
         } catch (e: Exception) { out.add("(could not read the plugin)") }
         return out.ifEmpty { listOf("add a description only") }
     }

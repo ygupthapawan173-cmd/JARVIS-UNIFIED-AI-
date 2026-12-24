@@ -538,10 +538,10 @@ object FeatureTools {
         val text = JSONObject().put("app", "JARVIS").put("memories", arr).toString(2)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "JARVIS memories backup")
+            putExtra(Intent.EXTRA_SUBJECT, "THOR memories backup")
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        val chooser = Intent.createChooser(send, "JARVIS memories")
+        val chooser = Intent.createChooser(send, "THOR memories")
         if (launch(context, chooser)) ok(result, "Share sheet opened with ${memories.size} memories.")
         else fail(result, "Could not open the share sheet.")
     }

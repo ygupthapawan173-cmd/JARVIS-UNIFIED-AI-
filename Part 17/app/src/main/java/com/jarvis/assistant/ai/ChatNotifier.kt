@@ -25,8 +25,8 @@ object ChatNotifier {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (nm.getNotificationChannel(CHANNEL) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL, "Jarvis replies", NotificationManager.IMPORTANCE_HIGH)
-                        .apply { description = "Answers from Jarvis chat and from your PC" }
+                    NotificationChannel(CHANNEL, "THOR replies", NotificationManager.IMPORTANCE_HIGH)
+                        .apply { description = "Answers from THOR chat and from your PC" }
                 )
             }
         }
@@ -35,7 +35,7 @@ object ChatNotifier {
     fun show(context: Context, title: String, text: String, onlyInBackground: Boolean = true) {
         val app = context.applicationContext
         // Part 13: the paired PC gets the same push notification.
-        if (title != "Call handled by Jarvis" && com.jarvis.assistant.pro.PhoneLink.isConfigured(app)) {
+        if (title != "Call handled by THOR" && com.jarvis.assistant.pro.PhoneLink.isConfigured(app)) {
             com.jarvis.assistant.JarvisApp.instance.appScope.launch {
                 com.jarvis.assistant.pro.PhoneLink.call(app, "/notify", org.json.JSONObject().put("title", title).put("text", text.take(500)), 10L)
             }

@@ -31,7 +31,7 @@ class AiProvidersActivity : AppCompatActivity() {
         val col = UiKit.page(this, "AI Providers")
         col.addView(UiKit.label(this,
             "Pick the AI that answers chat, math, web research and PC questions. Use your own API key. " +
-                "The live voice conversation still runs on Gemini Live, so keep a Gemini key too if you want to talk to Jarvis.",
+                "The live voice conversation still runs on Gemini Live, so keep a Gemini key too if you want to talk to THOR.",
             12f, muted = true))
         val top = UiKit.card(this)
         top.addView(UiKit.label(this, "Active provider", 13f, muted = true))

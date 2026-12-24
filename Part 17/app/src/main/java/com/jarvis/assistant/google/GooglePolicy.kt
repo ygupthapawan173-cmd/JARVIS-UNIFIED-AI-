@@ -24,7 +24,7 @@ object GooglePolicy {
            Package name: $PACKAGE_ID
            SHA-1: $SHA1
            This SHA-1 is from the published release certificate, not a private key.
-        5. Open JARVIS and say "connect Google" again, then pick the same account.
+        5. Open THOR and say "connect Google" again, then pick the same account.
         Scopes used: gmail.modify, calendar.events, drive.metadata.readonly.
         Permanent Gmail delete is not requested.
     """.trimIndent()

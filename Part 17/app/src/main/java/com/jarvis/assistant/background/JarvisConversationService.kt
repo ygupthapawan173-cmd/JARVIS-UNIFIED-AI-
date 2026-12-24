@@ -179,6 +179,7 @@ class JarvisConversationService : Service() {
         }
 
         fun restartSession() {
+            com.jarvis.assistant.thor.ThorBrain.onExplicitRestart()
             activeInstance?.let { service ->
                 if (_isSessionOn.value) {
                     service.stopActiveConversation()
@@ -232,7 +233,7 @@ class JarvisConversationService : Service() {
         }
 
         /**
-         * Front-camera frame from "Jarvis Eyes". Only sent while a live session is ready
+         * Front-camera frame from "THOR Eyes". Only sent while a live session is ready
          * and only when the user switched Eyes on (CameraEyes controls that).
          */
         fun sendCameraFrame(jpegBytes: ByteArray) {
@@ -602,7 +603,7 @@ class JarvisConversationService : Service() {
                 val shown = taskProgressOverlay?.update(snapshot, showIdleAvatar) == true
                 if (snapshot != null && !shown && overlayPermissionWarningTaskId != snapshot.taskId) {
                     overlayPermissionWarningTaskId = snapshot.taskId
-                    _events.emit("Task progress is shown inside JARVIS Home. Allow Display over other apps if you want the floating task panel over Instagram, Spotify, and Chrome.")
+                    _events.emit("Task progress is shown inside THOR Home. Allow Display over other apps if you want the floating task panel over Instagram, Spotify, and Chrome.")
                 }
             }
         }
@@ -615,7 +616,7 @@ class JarvisConversationService : Service() {
                         !PermissionHelper.hasNotificationPermission(this@JarvisConversationService))) {
                     Log.w("JarvisService", "A required runtime permission was revoked during the live session; stopping the session")
                     stopActiveConversation()
-                    serviceScope.launch { _events.emit("Jarvis paused because a required permission was turned off. Re-enable it in System Permissions to continue.") }
+                    serviceScope.launch { _events.emit("THOR paused because a required permission was turned off. Re-enable it in System Permissions to continue.") }
                 }
                 if (com.jarvis.assistant.automation.agent.AgentTaskEngine.current() != null &&
                     !PermissionHelper.isAccessibilityServiceEnabled(this@JarvisConversationService)) {
@@ -784,7 +785,7 @@ class JarvisConversationService : Service() {
                 personality = preferences.personality,
                 userName = preferences.userName,
                 memoryContext = memoryContext + pendingPlan + Evolution.voice(app) +
-                    "\nWhen asked to check JARVIS for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
+                    "\nWhen asked to check THOR for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
                 favoriteSong = favSong,
                 userBirthday = preferences.userBirthday,
                 userLocation = preferences.userLocation,
@@ -866,7 +867,7 @@ class JarvisConversationService : Service() {
         if (apiKey.isBlank()) {
             _liveError.value = JarvisLiveError(
                 title = "API KEY MISSING",
-                message = "No Gemini API Key configured. Please enter your API Key in Settings to activate Jarvis.",
+                message = "No Gemini API Key configured. Please enter your API Key in Settings to activate THOR.",
                 errorCode = "API_KEY_MISSING",
                 actionText = "OPEN SETTINGS"
             )
@@ -878,11 +879,11 @@ class JarvisConversationService : Service() {
         if (!PermissionHelper.hasConversationPermissions(this)) {
             _liveError.value = JarvisLiveError(
                 title = "PERMISSIONS REQUIRED",
-                message = "Jarvis requires Microphone and Notification permissions to run. Please grant them in Authorizations.",
+                message = "THOR requires Microphone and Notification permissions to run. Please grant them in Authorizations.",
                 errorCode = "PERMISSIONS_MISSING",
                 actionText = "GRANT PERMISSIONS"
             )
-            serviceScope.launch { _events.emit("Please allow all required permissions in Settings to use Jarvis.") }
+            serviceScope.launch { _events.emit("Please allow all required permissions in Settings to use THOR.") }
             fullStop()
             return
         }
@@ -963,6 +964,7 @@ class JarvisConversationService : Service() {
                     spokenLanguage = preferences.language,
                     listener = object : GeminiLiveWebSocket.Listener {
                         private var hasConnectionAttempt = false
+                        private var openingCueSent = false
                         override fun onConnectionStateChanged(status: String) {
                             if (!isCurrentAudioSession()) return
                             _connectionStatus.value = status
@@ -989,10 +991,19 @@ class JarvisConversationService : Service() {
                                 if (_conversationState.value != ConversationState.SPEAKING && _conversationState.value != ConversationState.THINKING) {
                                     setConversationState(ConversationState.IDLE)
                                 }
-                                if (isPendingWakeGreeting) {
-                                    isPendingWakeGreeting = false
+                                if (!openingCueSent) {
+                                    openingCueSent = true
                                     if (!hasSpeechInCurrentUtterance) {
-                                        liveWebSocket?.sendClientContent("Hey Jarvis")
+                                        val kind = if (isPendingWakeGreeting) {
+                                            com.jarvis.assistant.thor.ThorBrain.Kind.WAKE
+                                        } else {
+                                            com.jarvis.assistant.thor.ThorBrain.Kind.POWER_ON
+                                        }
+                                        isPendingWakeGreeting = false
+                                        val cue = com.jarvis.assistant.thor.ThorBrain.cue(kind, false)
+                                        if (!cue.isNullOrBlank()) liveWebSocket?.sendClientContent(cue)
+                                    } else {
+                                        isPendingWakeGreeting = false
                                     }
                                 }
                             }
@@ -1496,7 +1507,7 @@ class JarvisConversationService : Service() {
                                 "API_KEY_MISSING" -> {
                                     _liveError.value = JarvisLiveError(
                                         title = "API KEY MISSING",
-                                        message = "No Gemini API key found. Enter your BYOK key in Settings to activate Jarvis.",
+                                        message = "No Gemini API key found. Enter your BYOK key in Settings to activate THOR.",
                                         errorCode = "API_KEY_MISSING",
                                         actionText = "OPEN SETTINGS"
                                     )
@@ -1847,7 +1858,7 @@ class JarvisConversationService : Service() {
                                             setConversationState(ConversationState.IDLE)
                                             lastResponseTimedOut = true
                                             updateNotification()
-                                            serviceScope.launch { _events.emit("Jarvis did not receive a reply. Check the connection and repeat your request.") }
+                                            serviceScope.launch { _events.emit("THOR did not receive a reply. Check the connection and repeat your request.") }
                                         }
                                     }
                                 }
@@ -2015,7 +2026,7 @@ class JarvisConversationService : Service() {
                             operation !in setOf("read_source","discover_tools","discover_features","plan_features")) {
                             val locked = keyguard?.isDeviceLocked == true
                             result.put("success", !locked)
-                            result.put("message", if (locked) "Unlock to read the JARVIS error report."
+                            result.put("message", if (locked) "Unlock to read the THOR error report."
                                 else com.jarvis.assistant.pro.VoiceBuild.localReport(applicationContext))
                             result.put("system_directive","Read-only diagnostics. Briefly summarize recorded issues in the user's language. Do not open the builder, generate changes or run any further tools.")
                         } else if (operation == "discover_tools" && request.isNotBlank() && request.length <= 6000) {
@@ -2446,7 +2457,7 @@ class JarvisConversationService : Service() {
                             is com.jarvis.assistant.util.ContactCaller.CallResult.Success -> Pair(true, "Calling ${callResult.contact.name}.")
                             is com.jarvis.assistant.util.ContactCaller.CallResult.NoMatch -> Pair(false, "Could not find contact $contact.")
                             is com.jarvis.assistant.util.ContactCaller.CallResult.MultipleMatches -> Pair(false, "Multiple contacts found for $contact.")
-                            is com.jarvis.assistant.util.ContactCaller.CallResult.MissingContactsPermission -> Pair(false, "Contacts permission is not granted, so JARVIS cannot look up that saved contact.")
+                            is com.jarvis.assistant.util.ContactCaller.CallResult.MissingContactsPermission -> Pair(false, "Contacts permission is not granted, so THOR cannot look up that saved contact.")
                             is com.jarvis.assistant.util.ContactCaller.CallResult.MissingCallPermission -> Pair(false, "Phone call permission is not granted.")
                             is com.jarvis.assistant.util.ContactCaller.CallResult.CallFailed -> Pair(false, "Could not place phone call.")
                         }
@@ -2485,7 +2496,7 @@ class JarvisConversationService : Service() {
                         val userAskedForStandby = isExplicitStandbyCommand(requestTranscript)
                         if (!userAskedForStandby) {
                             result.put("success", false)
-                            result.put("message", "REFUSED: The user's current request did not explicitly ask Jarvis to go to standby. Keep the conversation active and continue the requested task.")
+                            result.put("message", "REFUSED: The user's current request did not explicitly ask THOR to go to standby. Keep the conversation active and continue the requested task.")
                         } else if (isAutonomousTaskRunning) {
                             // Going to standby mid-task stopped the conversation and left the task unfinished.
                             result.put("success", false)
@@ -2494,7 +2505,7 @@ class JarvisConversationService : Service() {
                             minimizeToHomeScreen()
                             enterStandby(announce = false)
                             result.put("success", true)
-                            result.put("message", "Sent JARVIS to background standby mode.")
+                            result.put("message", "Sent THOR to background standby mode.")
                         }
                     }
 
@@ -3293,7 +3304,7 @@ class JarvisConversationService : Service() {
         try {
             standbyActivatedTime = System.currentTimeMillis()
             // Phrase grammar: allow single-word "jarvis", multi-syllable wake phrases, and [unk]
-            val grammar = "[\"jarvis\", \"hey jarvis\", \"hi jarvis\", \"hello jarvis\", \"ok jarvis\", \"okay jarvis\", \"wake up jarvis\", \"sun jarvis\", \"jarvis jarvis\", \"jervis\", \"hey jervis\", \"[unk]\"]"
+            val grammar = com.jarvis.assistant.thor.ThorBrain.voskGrammar()
             val rec = Recognizer(model, 16000.0f, grammar)
             rec.setWords(true)
             val spkModel = VoskModelManager.speakerModel
@@ -3327,7 +3338,7 @@ class JarvisConversationService : Service() {
             ""
         }
         val partial = rawPartial.trim().lowercase(Locale.ROOT)
-        val hasWakeWord = partial.split(" ").any { it == "jarvis" || it == "jervis" }
+        val hasWakeWord = com.jarvis.assistant.thor.ThorBrain.containsWakeWord(partial)
         if (!hasWakeWord) {
             partialWakeText = ""
             partialWakeSinceMs = 0L
@@ -3411,19 +3422,6 @@ class JarvisConversationService : Service() {
         }
     }
 
-    private val VALID_WAKE_PHRASES = setOf(
-        "jarvis",
-        "hey jarvis",
-        "hi jarvis",
-        "hello jarvis",
-        "ok jarvis",
-        "okay jarvis",
-        "wake up jarvis",
-        "sun jarvis",
-        "suno jarvis",
-        "jarvis jarvis"
-    )
-
     private fun checkVoskHypothesis(hypothesisJson: String?) {
         if (hypothesisJson.isNullOrBlank() || !_isStandby.value) return
         if (isPhoneCallActive()) return
@@ -3455,7 +3453,7 @@ class JarvisConversationService : Service() {
                 val wObj = resultArr.getJSONObject(i)
                 val conf = wObj.optDouble("conf", 0.0)
                 val rawWord = wObj.optString("word", "").trim().lowercase(Locale.ROOT)
-                val w = if (rawWord == "jervis") "jarvis" else rawWord
+                val w = rawWord.trim().lowercase(Locale.ROOT)
                 if (w.isNotEmpty() && w != "[unk]") {
                     totalConf += conf
                     wordList.add(w)
@@ -3466,53 +3464,15 @@ class JarvisConversationService : Service() {
             if (wordList.isEmpty()) return
 
             val cleanPhrase = wordList.joinToString(" ")
-            val isMatch = cleanPhrase in VALID_WAKE_PHRASES ||
-                    VALID_WAKE_PHRASES.any { cleanPhrase.contains(it) } ||
-                    wordList.contains("jarvis")
-
-            if (!isMatch) {
-                Log.d("JarvisService", "WAKE REJECTED: '$cleanPhrase' is not an exact valid wake phrase.")
-                com.jarvis.assistant.audio.WakeDiagnostics.record("heard '$cleanPhrase' - not a wake phrase")
-                return
-            }
-
             val avgConf = totalConf / wordList.size
             val firstStart = resultArr.getJSONObject(0).optDouble("start", 0.0)
             val lastEnd = resultArr.getJSONObject(resultArr.length() - 1).optDouble("end", 0.0)
             val duration = lastEnd - firstStart
-
             Log.i("JarvisService", "Vosk candidate hypothesis: '$cleanPhrase' (words=$wordList, avgConf=$avgConf, duration=${duration}s)")
-
-            // 4. Acoustic Verification:
-            // 4. Acoustic Verification:
-            // "jarvis" must be specifically recognized with confidence
-            val jarvisConf = wordConfMap["jarvis"] ?: 0.0
-            if (jarvisConf < 0.45) {
-                Log.w("JarvisService", "WAKE REJECTED: 'jarvis' word confidence too low ($jarvisConf < 0.45). Ignored.")
-                com.jarvis.assistant.audio.WakeDiagnostics.record(
-                    "heard '$cleanPhrase' - rejected, confidence " + String.format(Locale.US, "%.2f", jarvisConf) + " < 0.45"
-                )
+            if (!com.jarvis.assistant.thor.ThorBrain.passesConfidence(cleanPhrase, wordConfMap, avgConf)) {
+                Log.d("JarvisService", "WAKE REJECTED: '$cleanPhrase' is not THOR.")
+                com.jarvis.assistant.audio.WakeDiagnostics.record("heard '$cleanPhrase' - not THOR")
                 return
-            }
-
-            if (wordList.size == 1 && wordList[0] == "jarvis") {
-                // Standalone single-word "jarvis"
-                if (avgConf < 0.50) {
-                    Log.w("JarvisService", "WAKE REJECTED: Standalone 'jarvis' failed checks (conf=$avgConf). Ignored.")
-                    com.jarvis.assistant.audio.WakeDiagnostics.record(
-                        "heard 'jarvis' - rejected, confidence " + String.format(Locale.US, "%.2f", avgConf) + " < 0.50"
-                    )
-                    return
-                }
-            } else {
-                // Multi-word phrases like "hey jarvis", "hello jarvis", "ok jarvis"
-                if (avgConf < 0.45) {
-                    Log.w("JarvisService", "WAKE REJECTED: Wake phrase failed checks (conf=$avgConf). Ignored.")
-                    com.jarvis.assistant.audio.WakeDiagnostics.record(
-                        "heard '$cleanPhrase' - rejected, confidence " + String.format(Locale.US, "%.2f", avgConf) + " < 0.45"
-                    )
-                    return
-                }
             }
 
             // 5. Owner Voice check (if enabled). A single short word gives a weak voice print, so at
@@ -3648,6 +3608,7 @@ class JarvisConversationService : Service() {
     // ---------------------------------------------------------------------
 
     private fun fullStop() {
+        com.jarvis.assistant.thor.ThorBrain.onPowerOff()
         stopActiveConversation()
         exitStandbyListening()
         _isStandby.value = false
@@ -3713,6 +3674,7 @@ class JarvisConversationService : Service() {
         val clean = text.lowercase(Locale.ROOT).trim()
         val patterns = listOf(
             "shut down yourself", "shutdown yourself", "shut yourself down", "shut down jarvis", "shutdown jarvis", "shut jarvis down",
+            "shut down thor", "shutdown thor", "turn off thor", "exit thor", "quit thor",
             "turn yourself off", "turn off yourself", "turn off jarvis", "power off yourself", "close yourself", "exit jarvis", "quit jarvis",
             "nijeke bondho koro", "nijeke band koro", "bondho hoye jao", "band ho jao", "khud ko band karo", "apne aap ko band karo"
         )
@@ -3734,7 +3696,7 @@ class JarvisConversationService : Service() {
             "go to background", "go background", "go in background", "go in the background",
             "background me jao", "background mein jao", "send to background", "move to background",
             "minimize", "go home", "go to home", "go to home screen",
-            "go to sleep", "sleep jarvis", "enter standby", "standby mode", "go to standby",
+            "go to sleep", "sleep jarvis", "sleep thor", "enter standby", "standby mode", "go to standby",
             "take a break", "so jao"
         )
         return patterns.any { containsPhrase(clean, it) }
@@ -3757,9 +3719,9 @@ class JarvisConversationService : Service() {
         val app = application as? JarvisApp
         val movedBack = app?.moveAppToBack() == true
         if (movedBack) {
-            Log.i("JarvisService", "JARVIS foreground activity moved to back safely")
+            Log.i("JarvisService", "THOR foreground activity moved to back safely")
         } else {
-            Log.i("JarvisService", "JARVIS going to background standby; leaving active foreground app intact")
+            Log.i("JarvisService", "THOR going to background standby; leaving active foreground app intact")
         }
     }
 
@@ -3790,7 +3752,7 @@ class JarvisConversationService : Service() {
 
     private fun createChannel() {
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Jarvis", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_ID, "THOR", NotificationManager.IMPORTANCE_LOW)
         )
     }
 
@@ -3801,20 +3763,20 @@ class JarvisConversationService : Service() {
 
     private fun buildNotification(): android.app.Notification {
         val (title, text) = when {
-            _isStandby.value -> "Jarvis is in the background" to "Say \"Hey Jarvis\" to wake me up"
+            _isStandby.value -> "THOR is in the background" to "Say \"Thor\" or \"థోర్\" to wake me up"
             _isSessionOn.value && !_connectionStatus.value.equals("LIVE", ignoreCase = true) ->
-                "Jarvis is reconnecting" to "Connection: ${_connectionStatus.value}. Requests may not be heard yet."
+                "THOR is reconnecting" to "Connection: ${_connectionStatus.value}. Requests may not be heard yet."
             _isSessionOn.value && lastResponseTimedOut ->
-                "Jarvis did not reply" to "Connection is active. Repeat your request."
+                "THOR did not reply" to "Connection is active. Repeat your request."
             _isSessionOn.value && _conversationState.value == ConversationState.SPEAKING ->
-                "Jarvis is replying" to "Audio response is playing"
+                "THOR is replying" to "Audio response is playing"
             _isSessionOn.value && _conversationState.value == ConversationState.THINKING ->
-                "Jarvis is thinking" to "Processing your request"
+                "THOR is thinking" to "Processing your request"
             _isSessionOn.value && _conversationState.value == ConversationState.LISTENING ->
-                "Jarvis is listening" to "Speak your request now"
+                "THOR is listening" to "Speak your request now"
             _isSessionOn.value ->
-                "Jarvis is ready" to "Connected. Say your request or \"Hey Jarvis\"."
-            else -> "Jarvis" to "Starting up\u2026"
+                "THOR is ready" to "Connected. Say your request, or say Thor."
+            else -> "THOR" to "Starting up\u2026"
         }
         val contentIntent = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),

@@ -31,7 +31,7 @@ object LoadingOverlay {
             gravity = Gravity.CENTER
         }
         col.addView(TextView(ctx).apply {
-            text = "JARVIS"; textSize = 34f; typeface = Typeface.DEFAULT_BOLD
+            text = "THOR"; textSize = 34f; typeface = Typeface.DEFAULT_BOLD
             letterSpacing = 0.25f; setTextColor(UiKit.primary(ctx)); gravity = Gravity.CENTER
         })
         col.addView(TextView(ctx).apply {

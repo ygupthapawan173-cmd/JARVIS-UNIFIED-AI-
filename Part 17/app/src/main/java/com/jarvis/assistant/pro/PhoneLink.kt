@@ -88,7 +88,7 @@ object PhoneLink {
     /** Settings > PC Control: type the 6 digits shown on the PC. Returns an error text or null on success. */
     suspend fun pairWithCode(context: Context, rawCode: String): String? = withContext(Dispatchers.IO) {
         val code = rawCode.filter { it.isDigit() }
-        if (code.length != 6) return@withContext "Type the 6 digits shown in the JARVIS PC window."
+        if (code.length != 6) return@withContext "Type the 6 digits shown in the THOR PC window."
         val found = discover(code, 3500)
             ?: return@withContext "No PC answered with this code. Check: agent is running, same Wi-Fi, code is correct " +
                 "(some routers block device-to-device traffic: turn off 'AP isolation')."
@@ -177,7 +177,7 @@ object PhoneLink {
             if (!isConfigured(context)) {
                 return@withContext Reply(
                     false,
-                    "Phone Link is not set up. Run the JARVIS PC Agent on the PC, then open Settings > PC Control and type the 6-digit code shown on the PC."
+                    "Phone Link is not set up. Run the THOR PC Agent on the PC, then open Settings > PC Control and type the 6-digit code shown on the PC."
                 )
             }
             try {
@@ -202,7 +202,7 @@ object PhoneLink {
                 }
                 Reply(
                     false,
-                    "Cannot reach the PC (" + e.javaClass.simpleName + "). Is the JARVIS PC Agent running, " +
+                    "Cannot reach the PC (" + e.javaClass.simpleName + "). Is the THOR PC Agent running, " +
                         "and are the phone and PC on the same Wi-Fi?"
                 )
             }

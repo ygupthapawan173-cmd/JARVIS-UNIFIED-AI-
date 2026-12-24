@@ -112,7 +112,7 @@ class MathActivity : AppCompatActivity() {
         binding.btnCopy.setOnClickListener {
             if (lastSolutionText.isNotBlank()) {
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("JARVIS math", lastSolutionText))
+                cm.setPrimaryClip(ClipData.newPlainText("THOR math", lastSolutionText))
                 Toast.makeText(this, R.string.popup_copied, Toast.LENGTH_SHORT).show()
             }
         }

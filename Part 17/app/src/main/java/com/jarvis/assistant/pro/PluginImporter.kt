@@ -63,7 +63,7 @@ object PluginImporter {
                 o.has("tools") || o.has("functions") -> fromToolList(base, o.optJSONArray("tools") ?: o.optJSONArray("functions") ?: JSONArray())
                 o.has("mcpServers") -> Result(null, "MCP server configs start local programs, which a phone cannot run. Export the server's tools as OpenAPI JSON, or run the server on the PC and use a .jva with a python part.")
                 o.has("name") && (o.has("parameters") || o.has("input_schema") || o.has("inputSchema")) -> fromToolList(base, JSONArray().put(o))
-                else -> Result(null, "I could not recognise this plugin format. Supported: .jva, JARVIS tool JSON, OpenAPI JSON, ChatGPT ai-plugin.json, tool lists, .html, .py, .md/.txt.")
+                else -> Result(null, "I could not recognise this plugin format. Supported: .jva, THOR tool JSON, OpenAPI JSON, ChatGPT ai-plugin.json, tool lists, .html, .py, .md/.txt.")
             }
         } catch (e: Exception) {
             return Result(null, "Could not read the file: " + (e.message ?: e.javaClass.simpleName).take(120))

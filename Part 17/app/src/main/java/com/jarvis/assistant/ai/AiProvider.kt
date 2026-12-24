@@ -4,7 +4,7 @@ import android.content.Context
 
 /**
  * Part 12: JARVIS is no longer tied to Gemini. Any of these providers can power chat, math,
- * web research, the setup helper and the PC "ask Jarvis" feature.
+ * web research, the setup helper and the PC "ask THOR" feature.
  * (The real-time voice conversation still uses Gemini Live, so a Gemini key is needed only for that.)
  */
 enum class AiProvider(

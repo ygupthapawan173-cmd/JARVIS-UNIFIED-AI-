@@ -22,7 +22,7 @@
     <string name="math_camera_denied">Kamera izni gerekli</string>
     <string name="eyes_on">👁 Gözler AÇIK</string>
     <string name="eyes_off">👁 Gözler KAPALI</string>
-    <string name="eyes_toast_on">Uygulama açıkken Jarvis artık ön kameradan görebilir</string>
-    <string name="eyes_toast_off">Jarvis\'in gözleri kapalı</string>
-    <string name="eyes_need_permission">Jarvis\'in sizi görebilmesi için kameraya izin verin</string>
+    <string name="eyes_toast_on">Uygulama açıkken THOR artık ön kameradan görebilir</string>
+    <string name="eyes_toast_off">THOR\'in gözleri kapalı</string>
+    <string name="eyes_need_permission">THOR\'in sizi görebilmesi için kameraya izin verin</string>
 </resources>

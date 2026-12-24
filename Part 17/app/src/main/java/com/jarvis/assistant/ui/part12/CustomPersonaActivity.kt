@@ -65,7 +65,7 @@ class CustomPersonaActivity : AppCompatActivity() {
         voiceCard.addView(UiKit.label(this, "Copy the style of a real voice", 15f, bold = true))
         voiceCard.addView(UiKit.label(this,
             "Record about 10 seconds of the person talking. The app measures pitch, speed, volume and expressiveness on your phone " +
-                "(nothing is uploaded), picks the closest built-in voice and then tunes the pitch and speed of Jarvis's speech to match it. " +
+                "(nothing is uploaded), picks the closest built-in voice and then tunes the pitch and speed of THOR's speech to match it. " +
                 "The tone of the voice (timbre) cannot be copied exactly.", 12f, muted = true))
         status = UiKit.label(this, if (notes.isNotBlank()) notes else "No recording yet", 12f, muted = true)
         voiceCard.addView(UiKit.button(this, "Record and analyze a voice") { startAnalysis() })

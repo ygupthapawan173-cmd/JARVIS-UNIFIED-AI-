@@ -49,7 +49,7 @@ class RecoveryActivity : Activity() {
             val pad = (24 * resources.displayMetrics.density).toInt()
             setPadding(pad,pad,pad,pad)
         }
-        val title = TextView(this).apply { text = "JARVIS recovery"; textSize = 23f }
+        val title = TextView(this).apply { text = "THOR recovery"; textSize = 23f }
         val status = TextView(this).apply { textSize = 16f }
         val retry = Button(this).apply { text = "Restore previous release" }
         val leave = Button(this).apply {
@@ -61,7 +61,7 @@ class RecoveryActivity : Activity() {
         fun restore() {
             if (!retry.isEnabled) return
             if (!packageManager.canRequestPackageInstalls()) {
-                status.text = "Allow installation for JARVIS, return here and tap Restore."
+                status.text = "Allow installation for THOR, return here and tap Restore."
                 retry.text = "Installation settings"
                 retry.setOnClickListener {
                     if (packageManager.canRequestPackageInstalls()) restore()

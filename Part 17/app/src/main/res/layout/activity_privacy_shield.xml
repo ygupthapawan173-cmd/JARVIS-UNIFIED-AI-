@@ -77,13 +77,13 @@
                     android:layout_height="48dp"
                     android:src="@drawable/ic_jarvis_logo"
                     android:scaleType="fitCenter"
-                    android:contentDescription="Jarvis Logo" />
+                    android:contentDescription="THOR Logo" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="JARVIS UNIFIED AI"
+                    android:text="THOR AI"
                     android:textColor="?attr/themeTextPrimary"
                     android:textSize="16sp"
                     android:textStyle="bold"
@@ -323,7 +323,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:text="JARVIS UNIFIED AI\nCustom edition maintained by Y Guptha"
+                android:text="THOR AI\nCustom edition maintained by Y Guptha"
                 android:textColor="?attr/themeTextMuted"
                 android:textSize="11.5sp"
                 android:lineSpacingExtra="3dp"

@@ -65,7 +65,7 @@ class OnboardingActivity : AppCompatActivity() {
             ObjectAnimator.ofFloat(orb, prop, 0.9f, 1.12f).apply { duration = 1400; repeatCount = ObjectAnimator.INFINITE; repeatMode = ObjectAnimator.REVERSE; start() }
         }
         root.addView(TextView(this).apply {
-            text = "JARVIS"; textSize = 22f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.3f; setTextColor(UiKit.primary(this@OnboardingActivity)); gravity = Gravity.CENTER
+            text = "THOR"; textSize = 22f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.3f; setTextColor(UiKit.primary(this@OnboardingActivity)); gravity = Gravity.CENTER
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { topMargin = UiKit.dp(this@OnboardingActivity, 176) })
 
         dots = LinearLayout(this).apply { gravity = Gravity.CENTER }
@@ -154,7 +154,7 @@ class OnboardingActivity : AppCompatActivity() {
         val (scroll, col) = page()
         heading(col, "Choose a persona", "How should I speak with you? You can make your own voice persona later in Settings.")
         val options = listOf(
-            Triple(GeminiConstants.PERSONALITY_ASSISTANT, "Jarvis Pro", "Smart, witty, does things for you"),
+            Triple(GeminiConstants.PERSONALITY_ASSISTANT, "THOR", "Calm, loyal, gets things done"),
             Triple(GeminiConstants.PERSONALITY_GIRLFRIEND, "Pari", "Warm, caring, affectionate"),
             Triple(GeminiConstants.PERSONALITY_BOYFRIEND, "Kabir", "Confident, supportive, caring"),
             Triple(GeminiConstants.PERSONALITY_PROFESSIONAL, "Professional", "Formal, precise, efficient"),
@@ -221,7 +221,7 @@ class OnboardingActivity : AppCompatActivity() {
 
     private fun ownerCard(): View {
         val (scroll, col) = page()
-        heading(col, "Voice Match", "Say each phrase out loud and watch the words light up. Up to 3 people can set up their voice. Jarvis answers only these voices. At least one is required.")
+        heading(col, "Voice Match", "Say each phrase out loud and watch the words light up. Up to 3 people can set up their voice. THOR answers only these voices. At least one is required.")
         val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val msg = UiKit.label(this, "", 12f, muted = true)
         lateinit var rebuild: () -> Unit

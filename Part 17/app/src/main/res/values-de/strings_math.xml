@@ -22,7 +22,7 @@
     <string name="math_camera_denied">Kameraberechtigung erforderlich</string>
     <string name="eyes_on">👁 Augen AN</string>
     <string name="eyes_off">👁 Augen AUS</string>
-    <string name="eyes_toast_on">Jarvis kann jetzt mit der Frontkamera sehen, solange die App offen ist</string>
-    <string name="eyes_toast_off">Jarvis\' Augen sind aus</string>
-    <string name="eyes_need_permission">Kamera erlauben, damit Jarvis dich sehen kann</string>
+    <string name="eyes_toast_on">THOR kann jetzt mit der Frontkamera sehen, solange die App offen ist</string>
+    <string name="eyes_toast_off">THOR\' Augen sind aus</string>
+    <string name="eyes_need_permission">Kamera erlauben, damit THOR dich sehen kann</string>
 </resources>

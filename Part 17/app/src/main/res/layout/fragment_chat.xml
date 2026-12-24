@@ -49,7 +49,7 @@
             android:id="@+id/tvChatSubtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Jarvis • AI chat"
+            android:text="THOR • AI chat"
             android:textColor="?attr/themeTextMuted"
             android:textSize="12sp"
             android:fontFamily="sans-serif" />
@@ -107,7 +107,7 @@
             android:id="@+id/etMessageInput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Message Jarvis"
+            android:hint="Message THOR"
             android:textColorHint="?attr/themeTextMuted"
             android:textColor="?attr/themeTextPrimary"
             android:textSize="15sp"

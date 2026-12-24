@@ -127,7 +127,7 @@ class PluginsActivity : AppCompatActivity() {
                 else AlertDialog.Builder(this).setTitle("Choose plugin")
                     .setItems(choices.map { it.name }.toTypedArray()) { _, i -> builder(choices[i].id) }.show()
             })
-            col.addView(PluginUi.button(this, "Upgrade JARVIS") { builder(native = true) })
+            col.addView(PluginUi.button(this, "Upgrade THOR") { builder(native = true) })
             return
         }
         val items = JvaPlugins.list(this)
