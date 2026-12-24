@@ -99,9 +99,9 @@ class PluginStoreActivity : AppCompatActivity() {
     private var category = ""
     private var loading = false
     private val page = Color.WHITE
-    private val text = Color.rgb(28, 31, 38)
+    private val ink = Color.rgb(28, 31, 38)
     private val muted = Color.rgb(107, 114, 128)
-    private val line = Color.rgb(230, 232, 238)
+    private val hair = Color.rgb(230, 232, 238)
     private val wash = Color.rgb(244, 245, 247)
     private fun dp(n: Int) = UiKit.dp(this, n)
     private fun gradient(a: Int, b: Int = a, r: Int = 18) =
@@ -111,14 +111,14 @@ class PluginStoreActivity : AppCompatActivity() {
     private fun card() = GradientDrawable().apply {
         setColor(page)
         cornerRadius = dp(16).toFloat()
-        setStroke(dp(1), line)
+        setStroke(dp(1), hair)
     }
     private fun stack(horizontal: Boolean = false) = LinearLayout(this).apply {
         orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         if (horizontal) gravity = Gravity.CENTER_VERTICAL
     }
     private fun flex() = LinearLayout.LayoutParams(0, -2, 1f)
-    private fun label(value: String, size: Int = 14, tint: Int = text, bold: Boolean = false) =
+    private fun label(value: String, size: Int = 14, tint: Int = ink, bold: Boolean = false) =
         TextView(this).apply {
             text = value
             textSize = size.toFloat()
@@ -126,7 +126,7 @@ class PluginStoreActivity : AppCompatActivity() {
             if (bold) typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(3), 0, dp(3))
         }
-    private fun action(value: String, click: () -> Unit) = label(value, 14, text).apply {
+    private fun action(value: String, click: () -> Unit) = label(value, 14, ink).apply {
         gravity = Gravity.CENTER
         minHeight = dp(36)
         setPadding(dp(8), dp(4), dp(8), dp(4))
@@ -171,7 +171,7 @@ class PluginStoreActivity : AppCompatActivity() {
         root.addView(header)
         search = UiKit.input(this, "Search plugins", savedInstanceState?.getString("query").orEmpty()).apply {
             background = gradient(wash, r = 12)
-            setTextColor(text)
+            setTextColor(ink)
             setHintTextColor(muted)
             setPadding(dp(16), dp(8), dp(12), dp(8))
             minHeight = dp(40)
@@ -370,7 +370,7 @@ class PluginStoreActivity : AppCompatActivity() {
         return label(symbol, size / 3).apply {
             gravity = Gravity.CENTER
             background = gradient(wash, r = size / 2)
-            setTextColor(text)
+            setTextColor(ink)
             layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -441,7 +441,7 @@ class PluginStoreActivity : AppCompatActivity() {
             else -> line.addView(label("Installed", 13, muted))
         }
         col.addView(line)
-        col.addView(View(this).apply { setBackgroundColor(line) }, -1, dp(1))
+        col.addView(View(this).apply { setBackgroundColor(hair) }, -1, dp(1))
     }
 
     private fun render(reset: Boolean = false) {
@@ -449,7 +449,7 @@ class PluginStoreActivity : AppCompatActivity() {
         col.removeAllViews()
         tabs.forEachIndexed { i, button ->
             button.isSelected = i == tab
-            button.setTextColor(if (i == tab) text else muted)
+            button.setTextColor(if (i == tab) ink else muted)
             button.typeface = Typeface.DEFAULT
             button.paintFlags = if (i == tab) button.paintFlags or Paint.UNDERLINE_TEXT_FLAG
                 else button.paintFlags and Paint.UNDERLINE_TEXT_FLAG.inv()
@@ -548,7 +548,7 @@ class PluginStoreActivity : AppCompatActivity() {
         if (installed != null) {
             content.addView(label("Installed " + installed.version, 15, muted))
             content.addView(UiKit.pluginSwitch(this, p.id, p.name) { dialog.dismiss(); render() }.apply {
-                setTextColor(text)
+                setTextColor(ink)
             })
             if (p.id in missing) content.addView(UiKit.repairToolsButton(this, p.id, p.name) {
                 dialog.dismiss()
