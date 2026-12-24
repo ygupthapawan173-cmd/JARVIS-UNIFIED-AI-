@@ -120,3 +120,7 @@ Independent implementation using the existing accessibility service and Gemini s
 Revalidate named targets under the task lock, discard old element IDs after scrolling, bound unchanged searches, and recheck the foreground before typing. Preserve existing multi-app routing and active voice cancellation, add Telugu/Tinglish directions and stop phrases, and cancel active tools on manual interruption. Exclude recognized secret fields from the accessibility summary and smart typing, remove notification code extraction and prompt injection in this path, and avoid retrying an uncertain paste. These checks do not redact arbitrary images, all app text or independent user-enabled screen sharing.
 
 Device acceptance pending: verify Android 16 mixed-language scroll, nested lists, app handoff, cancel mid-task, negative commands and a dummy password field. Verify locked-screen restrictions and avoid real payment/credential data during tests.
+
+## 9.0.32 — Internal screens locked
+
+Settings, Memory, Voice enrollment, API, Persona, Permissions, Overlay, Privacy, Hands-free and the other in-app screens are no longer exported. The launcher, widget, accessibility service, notification listener, call screening and boot receiver stay exported. Automatic Android backup is off. No new permission, dependency or signing key.
