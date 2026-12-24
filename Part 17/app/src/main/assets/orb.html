@@ -33,6 +33,7 @@ button.on{color:#fff;background:linear-gradient(135deg,var(--t1),var(--t2));box-
 #status,
 #toast,
 #err,
+#shadow,
 header {
   display: none !important;
 }
@@ -73,7 +74,7 @@ if (isEmbedded) {
   document.body.style.background = "transparent";
 }
 
-const FOV=45, VIS=3.1, ORBIT=36, COUNT=6000;
+const FOV=45, VIS=3.1, COUNT=6000;
 const STATES={
   idle:     {scale:1.00,speed:.35,cyan:.35,purple:.45,bright:1.00,glow:.50,ring:.15,wob:0},
   listening:{scale:1.05,speed:.85,cyan:1.00,purple:.25,bright:1.12,glow:.95,ring:.35,wob:0},
@@ -131,7 +132,7 @@ const pointsMesh=buildParticles();
 orb.add(pointsMesh);scene.add(orb);
 
 /* ---------- Glow (outer halo only) ---------- */
-let glowMat,glow,orbitPts,ptData=[];
+let glowMat,glow;
 function createGlow(){
   glowMat=new THREE.ShaderMaterial({
     vertexShader:"varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
@@ -143,20 +144,7 @@ void main(){vec2 c=vUv-.5;float d=length(c)*2.,a=atan(c.y,c.x);
     transparent:true,depthWrite:false,depthTest:false,uniforms:{uTime:{value:0},uStrength:{value:.5},uMix:{value:.3},uA:U.BLUE,uB:U.PURP,uC:U.CYAN}});
   glow=new THREE.Mesh(new THREE.PlaneGeometry(VIS,VIS),glowMat);glow.position.z=-.05;glow.renderOrder=-2;scene.add(glow);
 }
-function createParticles(){
-  const pos=new Float32Array(ORBIT*3),size=new Float32Array(ORBIT),alpha=new Float32Array(ORBIT),color=new Float32Array(ORBIT*3);
-  const pal=[[.1,.7,1],[.2,.4,1],[.55,.3,.95]];
-  for(let i=0;i<ORBIT;i++){color.set(pal[i%3],i*3);size[i]=.02+Math.random()*.045;
-    ptData.push({a:Math.random()*6.283,r:1.5+Math.random()*.55,sp:(.08+Math.random()*.18)*(Math.random()<.5?-1:1),ph:Math.random()*6.283,tilt:(Math.random()-.5)*1.2,y:(Math.random()-.5)*1.1,fs:.2+Math.random()*.4});}
-  const g=new THREE.BufferGeometry();
-  g.setAttribute("position",new THREE.BufferAttribute(pos,3));g.setAttribute("aSize",new THREE.BufferAttribute(size,1));
-  g.setAttribute("aAlpha",new THREE.BufferAttribute(alpha,1));g.setAttribute("aColor",new THREE.BufferAttribute(color,3));
-  orbitPts=new THREE.Points(g,new THREE.ShaderMaterial({
-    vertexShader:"attribute float aSize,aAlpha;attribute vec3 aColor;uniform float uPx;varying float vA;varying vec3 vC;void main(){vA=aAlpha;vC=aColor;vec4 mv=modelViewMatrix*vec4(position,1.);gl_PointSize=max(aSize*uPx/(-mv.z),1.);gl_Position=projectionMatrix*mv;}",
-    fragmentShader:dotF,transparent:true,depthWrite:false,uniforms:{uPx:U.uPx}}));
-  orbitPts.frustumCulled=false;orbitPts.renderOrder=3;scene.add(orbitPts);
-}
-createGlow();createParticles();
+createGlow();
 
 /* ---------- Themes / background ---------- */
 const LIGHTPAL=[[.04,.12,.55],[.08,.35,1],[.62,.70,.78],[.75,.82,.90]];
@@ -168,7 +156,7 @@ const THEMES={
 };
 let themeName="light";
 function setBlend(add){
-  [pointsMesh.material,orbitPts.material,glowMat].forEach(m=>{m.blending=add?THREE.AdditiveBlending:THREE.NormalBlending;m.needsUpdate=true;});
+  [pointsMesh.material,glowMat].forEach(m=>{m.blending=add?THREE.AdditiveBlending:THREE.NormalBlending;m.needsUpdate=true;});
 }
 function applyTheme(name,custom){
   let t=THEMES[name]||THEMES.light;
@@ -224,9 +212,6 @@ function applyTheme(name,custom){
   r.setProperty("--fg",t.fg);r.setProperty("--sub",t.sub);r.setProperty("--glass",t.glass);r.setProperty("--gb",t.gb);r.setProperty("--chip",t.chip);
   r.setProperty("--t1",t.t[0]);r.setProperty("--t2",t.t[1]);r.setProperty("--t3",t.t[2]);r.setProperty("--sh",t.sh);
   ["DEEP","BLUE","CYAN","PURP"].forEach((k,i)=>U[k].value.setRGB(t.pal[i][0],t.pal[i][1],t.pal[i][2]));
-  const oc=orbitPts.geometry.attributes.aColor,cols=[t.pal[2],t.pal[1],t.pal[3]];
-  for(let i=0;i<ORBIT;i++) oc.setXYZ(i,cols[i%3][0],cols[i%3][1],cols[i%3][2]);
-  oc.needsUpdate=true;
   setBlend(t.add);
   document.querySelectorAll("[data-t]").forEach(b=>b.classList.toggle("on",!custom&&b.dataset.t===themeName));
 }
@@ -326,17 +311,6 @@ function updateOrb(dt){
   glowMat.uniforms.uStrength.value=cur.glow+audio.level*.6+idlePulse*2;
   shadowEl.style.width=Math.round(pxPerUnit*1.5*s)+"px";
 }
-function updateParticles(dt){
-  const P=orbitPts.geometry.attributes,boost=.6+cur.speed*.8+(state==="thinking"?1.2:0);
-  for(let i=0;i<ORBIT;i++){
-    const d=ptData[i];d.a+=d.sp*dt*boost;
-    const r=d.r+Math.sin(time*d.fs+d.ph)*.12-(state==="thinking"?.15:0)+audio.level*.1;
-    const x=Math.cos(d.a)*r,z=Math.sin(d.a)*r*.6,y=d.y*.8+Math.sin(d.a*1.3+d.ph)*.18+x*d.tilt*.25;
-    P.position.setXYZ(i,x,y,z);
-    P.aAlpha.setX(i,Math.pow(.5+.5*Math.sin(time*d.fs*1.6+d.ph),1.5)*(.55+cur.glow*.3));
-  }
-  P.position.needsUpdate=true;P.aAlpha.needsUpdate=true;
-}
 
 /* ---------- Resize / loop ---------- */
 function handleResize(){
@@ -374,7 +348,7 @@ function animate(now){
   // In power saver, preserve animation time while avoiding extra GPU renders.
   if(powerSaving && now-last < 33) return;
   const dt=Math.min(Math.max((now-last)/1000,0),.05);last=now;
-  updateOrb(dt);updateParticles(dt);renderer.render(scene,camera);
+  updateOrb(dt);renderer.render(scene,camera);
 }
 
 document.querySelectorAll("[data-s]").forEach(b=>b.addEventListener("click",()=>setOrbState(b.dataset.s)));

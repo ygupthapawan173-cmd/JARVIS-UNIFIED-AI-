@@ -26,9 +26,9 @@ android {
         minSdk = 26
         targetSdk = 34
         // Reserve the following build number for a signed recovery APK.
-        // 358 is the recovery build reserved by 9.0.40. 360 is reserved for this release's recovery APK.
-        versionCode = 359
-        versionName = "9.0.41"
+        // 360 is the recovery build reserved by 9.0.41. 362 is reserved for this release's recovery APK.
+        versionCode = 361
+        versionName = "9.0.42"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
