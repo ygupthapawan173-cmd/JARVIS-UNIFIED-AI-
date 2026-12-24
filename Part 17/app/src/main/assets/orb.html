@@ -131,7 +131,7 @@ const pointsMesh=buildParticles();
 orb.add(pointsMesh);scene.add(orb);
 
 /* ---------- Glow (outer halo only) ---------- */
-let glowMat,glow,ring1,ring2,orbitPts,ptData=[];
+let glowMat,glow,orbitPts,ptData=[];
 function createGlow(){
   glowMat=new THREE.ShaderMaterial({
     vertexShader:"varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
@@ -142,17 +142,6 @@ void main(){vec2 c=vUv-.5;float d=length(c)*2.,a=atan(c.y,c.x);
  gl_FragColor=vec4(col,clamp(g*uStrength*.5,0.,.55));}`,
     transparent:true,depthWrite:false,depthTest:false,uniforms:{uTime:{value:0},uStrength:{value:.5},uMix:{value:.3},uA:U.BLUE,uB:U.PURP,uC:U.CYAN}});
   glow=new THREE.Mesh(new THREE.PlaneGeometry(VIS,VIS),glowMat);glow.position.z=-.05;glow.renderOrder=-2;scene.add(glow);
-}
-function createRing(r0,r1,segs,seed,alpha){
-  const m=new THREE.Mesh(new THREE.RingGeometry(r0,r1,128,1),new THREE.ShaderMaterial({
-    vertexShader:"varying vec2 vP;void main(){vP=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-    fragmentShader:`varying vec2 vP;uniform float uAlpha,uSeed,uSegs;uniform vec3 uA,uB,uC;
-void main(){float a=atan(vP.y,vP.x);
- float m=smoothstep(-.25,.35,sin(a*uSegs+uSeed))*smoothstep(-.9,-.2,sin(a+uSeed*.7));
- vec3 col=mix(mix(uC,uA,.5+.5*sin(a+uSeed)),uB,.5+.5*sin(a*2.-uSeed));
- gl_FragColor=vec4(col,m*uAlpha);}`,
-    transparent:true,depthWrite:false,side:THREE.DoubleSide,uniforms:{uAlpha:{value:alpha},uSeed:{value:seed},uSegs:{value:segs},uA:U.BLUE,uB:U.PURP,uC:U.CYAN}}));
-  m.renderOrder=0;scene.add(m);return m;
 }
 function createParticles(){
   const pos=new Float32Array(ORBIT*3),size=new Float32Array(ORBIT),alpha=new Float32Array(ORBIT),color=new Float32Array(ORBIT*3);
@@ -167,7 +156,7 @@ function createParticles(){
     fragmentShader:dotF,transparent:true,depthWrite:false,uniforms:{uPx:U.uPx}}));
   orbitPts.frustumCulled=false;orbitPts.renderOrder=3;scene.add(orbitPts);
 }
-createGlow();ring1=createRing(1.255,1.272,2,0,.5);ring2=createRing(1.38,1.388,3,2.1,.3);createParticles();
+createGlow();createParticles();
 
 /* ---------- Themes / background ---------- */
 const LIGHTPAL=[[.04,.12,.55],[.08,.35,1],[.62,.70,.78],[.75,.82,.90]];
@@ -179,7 +168,7 @@ const THEMES={
 };
 let themeName="light";
 function setBlend(add){
-  [pointsMesh.material,orbitPts.material,glowMat,ring1.material,ring2.material].forEach(m=>{m.blending=add?THREE.AdditiveBlending:THREE.NormalBlending;m.needsUpdate=true;});
+  [pointsMesh.material,orbitPts.material,glowMat].forEach(m=>{m.blending=add?THREE.AdditiveBlending:THREE.NormalBlending;m.needsUpdate=true;});
 }
 function applyTheme(name,custom){
   let t=THEMES[name]||THEMES.light;
@@ -318,11 +307,11 @@ const endDrag=()=>{dragging=false;canvas.style.cursor="grab";};
 canvas.addEventListener("pointerup",endDrag);canvas.addEventListener("pointercancel",endDrag);
 
 /* ---------- Update ---------- */
-let time=0,flow=0,r1a=0,r2a=0,pxPerUnit=300;
+let time=0,flow=0,pxPerUnit=300;
 function updateOrb(dt){
   const k=1-Math.exp(-dt*2.1);
   for(const key in cur) cur[key]+=(tgt[key]-cur[key])*k;
-  time+=dt;flow+=dt*cur.speed;r1a+=dt*(.12+cur.ring*.6);r2a-=dt*(.08+cur.ring*.35);
+  time+=dt;flow+=dt*cur.speed;
   readAudio(time,dt);
   const idlePulse=Math.pow(Math.max(0,Math.sin(time*.5)),12)*.15*(1-cur.wob);
   const s=cur.scale*(1+.018*Math.sin(time*1.2)+audio.level*.07+cur.wob*.025*Math.sin(time*3.6));
@@ -335,11 +324,6 @@ function updateOrb(dt){
   U.uCyan.value=cur.cyan;U.uPurple.value=cur.purple;U.uBright.value=cur.bright+idlePulse;
   glowMat.uniforms.uTime.value=time;glowMat.uniforms.uMix.value=cur.cyan;
   glowMat.uniforms.uStrength.value=cur.glow+audio.level*.6+idlePulse*2;
-  const pulse=cur.ring*.5*(.5+.5*Math.sin(time*4))+audio.bass*.8;
-  ring1.rotation.z=r1a;ring2.rotation.z=r2a;
-  ring1.scale.setScalar(s*(1+pulse*.03));ring2.scale.setScalar(s*(1+pulse*.02));
-  ring1.material.uniforms.uAlpha.value=.4+cur.ring*.3+audio.level*.35;
-  ring2.material.uniforms.uAlpha.value=.22+cur.ring*.2+audio.level*.2;
   shadowEl.style.width=Math.round(pxPerUnit*1.5*s)+"px";
 }
 function updateParticles(dt){

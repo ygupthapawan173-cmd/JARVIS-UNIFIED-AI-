@@ -27,12 +27,12 @@ A **fully free** Android voice assistant built with Kotlin and Google Gemini Liv
 | 14 | [Part 14](Part%2014) | 5.0.0 | Plugin Store, screen game buddy, fixed Call Assistant + diagnostics, Routines (silent times, reminders), Live Translator, PC Tools, persona speaks when no key |
 | 15 | [Part 15](Part%2015) | 6.0.0 | animated welcome (name, persona, API), real-physics games (Carrom, Pool, Air Hockey), call screening + SMS mode, slash commands, deep thinking / research, PDF, plugin permissions + AI builder, app lock, backup, PC dashboard; see FEATURES.md |
 | 16 | [Part 16](Part%2016) | 7.0.0 | non-skippable welcome (name, persona, API, 3 owner voices), Call Assistant "Nothing" + forward, scheduled tasks Jarvis performs, stop / background / shutdown voice controls, Math tab merged into Chat |
-| 17 | [Part 17](Part%2017) | 9.0.40 | ✅ **Final:** THOR AI. Thunder T icon, Thor wake word, Odin line once, personality through voice and tools. |
+| 17 | [Part 17](Part%2017) | 9.0.41 | ✅ **Final:** THOR AI. Thunder T icon, Thor wake word, no black orb ring, Odin line once. |
 
 ### ✨ Features
 
 **Voice and AI**
-- Real-time voice conversation (Gemini Live), hands-free mode, wake word "Hey Jarvis" with a diagnostics screen
+- Real-time voice conversation (Gemini Live), hands-free mode, wake word "Thor" or "థోర్" with a diagnostics screen
 - Owner voice lock (offline speaker recognition with Vosk)
 - Personalities: Jarvis Pro, **Trina** (soft, cute **female** voice, default user name **Tajim**), Girlfriend, Boyfriend, Companion, Professional, Focus
 - Understands and answers in any language; the UI is translated into 15 languages
@@ -119,7 +119,7 @@ Released under the [MIT License](LICENSE). Bundled libraries (Vosk, Three.js, Ca
 > ⬇️ **ডাউনলোড:** **Releases** পেজ থেকে সর্বশেষ `JARVIS-v….apk` (Android 8.0+) ও `JARVIS-PC-Agent.exe` (Windows) নামাও। অথবা **Actions** থেকে সর্বশেষ build artifact নামাও।
 
 ### ✨ ফিচার
-- 🎙️ রিয়েল-টাইম ভয়েস কথোপকথন (Gemini Live), hands-free মোড, "Hey Jarvis" wake word (diagnostics স্ক্রিনসহ), owner voice lock
+- 🎙️ রিয়েল-টাইম ভয়েস কথোপকথন (Gemini Live), hands-free মোড, "Thor" / "థోర్" wake word (diagnostics স্ক্রিনসহ), owner voice lock
 - 🎭 পার্সোনালিটি: Jarvis Pro, **Trina** (নরম, কিউট **নারী কণ্ঠ**, ডিফল্ট ইউজার নাম **Tajim**), Girlfriend, Boyfriend, Companion, Professional, Focus
 - 🌍 যেকোনো ভাষা বোঝে ও সেই ভাষায় উত্তর দেয়; UI ১৫টা ভাষায়
 - 🏠 Home এর ৫টা tab: Screen, Memories, Language, **Currency** (লাইভ crypto ও ১৬০+ মুদ্রার কনভার্টার), **Math** (লেখা, গ্যালারির ছবি বা **লাইভ ক্যামেরা** থেকে যেকোনো অঙ্ক সমাধান)

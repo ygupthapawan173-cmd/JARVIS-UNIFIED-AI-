@@ -1110,7 +1110,7 @@ class JarvisConversationService : Service() {
                                 LiveStreamGuard.append(currentTurnAssistantText, textChunk, keepRepeatedPhrases = true)
                                 val cut = LiveStreamGuard.repeatedTailStart(currentTurnAssistantText.toString())
                                 if (cut != null) currentTurnAssistantText.setLength(cut)
-                                _liveAssistantResponse.value = currentTurnAssistantText.toString().trim()
+                                _liveAssistantResponse.value = com.jarvis.assistant.thor.ThorPersonality.spoken(currentTurnAssistantText.toString())
                                 cut != null
                             }
                             if (repeated) {
@@ -3158,13 +3158,14 @@ class JarvisConversationService : Service() {
         serviceScope.launch {
             try {
                 if (!voiceTurnGate.authorized(turnId, ownerCheckRequired())) return@launch
-                val result = if (DeviceControlRouter.actionKey(command) != null) {
+                val raw = if (DeviceControlRouter.actionKey(command) != null) {
                     val action = executeTurnCommand(app, command, turnId, true)
                     if (!action.dispatched) return@launch
                     Evolution.record(app, Area.DEVICE, if (action.success) Outcome.OK else Outcome.ERROR)
-                    _events.emit(action.message)
                     action.message
                 } else app.commandExecutor.execute(command)
+                val result = com.jarvis.assistant.thor.ThorPersonality.spoken(raw)
+                if (DeviceControlRouter.actionKey(command) != null) _events.emit(result)
                 Log.i("JarvisService", "Local command result: $result")
                 app.memoryManager.addShortTermTurn(source, result)
             } catch (e: Exception) {
@@ -3175,7 +3176,7 @@ class JarvisConversationService : Service() {
 
     private fun finalizeTurn() {
         val rawReply = currentTurnAssistantText.toString().trim()
-        val reply = rawReply.replace(Regex("\\s+"), " ")
+        val reply = com.jarvis.assistant.thor.ThorPersonality.spoken(rawReply.replace(Regex("\\s+"), " "))
         val rawQuery = userTranscriptSnapshot().trim()
         val query = rawQuery.replace(Regex("\\s+"), " ")
         val app = application as? JarvisApp

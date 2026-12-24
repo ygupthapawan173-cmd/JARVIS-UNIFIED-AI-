@@ -49,7 +49,7 @@ class MemoryManager(
             .trim()
 
         if (clean.isBlank()) {
-            return "I didn't catch what you'd like me to remember, Sir."
+            return com.jarvis.assistant.thor.ThorPersonality.spoken("I didn't catch what you'd like me to remember.")
         }
 
         learnPreferencesFromConversation(clean)
