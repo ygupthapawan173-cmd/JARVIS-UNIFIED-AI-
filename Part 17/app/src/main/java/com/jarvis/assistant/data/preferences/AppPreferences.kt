@@ -25,6 +25,8 @@ class AppPreferences(context: Context) {
         private const val KEY_VOICE = "key_voice"
         private const val KEY_PERSONALITY = "key_personality"
         private const val KEY_USER_NAME = "key_user_name"
+        private const val KEY_THOR_BOOT = "thor_startup_boot"
+        private const val KEY_THOR_DELIVERED = "thor_startup_delivered"
         private const val KEY_MIC_MUTED = "key_mic_muted"
         private const val KEY_CHAT_HISTORY = "key_chat_history"
         private const val KEY_FAVORITE_SONG = "key_favorite_song"
@@ -200,12 +202,20 @@ class AppPreferences(context: Context) {
     var userName: String
         get() {
             val name = prefs.getString(KEY_USER_NAME, "") ?: ""
-            // Default user name is Boss.
-            return if (name.isBlank() || name == "Salaam") "Boss" else name
+            // Salaam was an old placeholder. A blank name stays blank; the UI must not invent Boss.
+            return if (name.isBlank() || name.equals("Salaam", true)) "" else name
         }
         set(value) {
             prefs.edit().putString(KEY_USER_NAME, value.trim()).commit()
         }
+
+    var thorStartupBoot: String
+        get() = prefs.getString(KEY_THOR_BOOT, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_THOR_BOOT, value).apply()
+
+    var thorStartupDelivered: Boolean
+        get() = prefs.getBoolean(KEY_THOR_DELIVERED, false)
+        set(value) = prefs.edit().putBoolean(KEY_THOR_DELIVERED, value).apply()
 
     var appTheme: String
         get() {

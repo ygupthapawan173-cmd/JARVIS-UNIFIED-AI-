@@ -26,8 +26,8 @@ android {
         minSdk = 26
         targetSdk = 34
         // Reserve the following build number for a signed recovery APK.
-        versionCode = 355
-        versionName = "9.0.39"
+        versionCode = 356
+        versionName = "9.0.40"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

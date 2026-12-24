@@ -81,6 +81,14 @@ object TaskTools {
             ". Do not mark it done until it is verified. It does not keep running with the screen off."
     }
 
+    fun suspendForScreen(context: Context) {
+        save(context, TaskLedger.pauseForScreen(load(context)))
+    }
+
+    fun resumeFromScreen(context: Context) {
+        save(context, TaskLedger.resumeAfterScreen(load(context)))
+    }
+
     fun cancelSaved(context: Context) {
         save(context, TaskLedger.cancel(load(context)))
     }

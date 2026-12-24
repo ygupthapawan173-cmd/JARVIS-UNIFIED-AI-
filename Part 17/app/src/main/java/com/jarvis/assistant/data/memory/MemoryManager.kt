@@ -76,18 +76,18 @@ class MemoryManager(
             value = clean
         )
         Log.i(TAG, "Saved long-term memory in category '$category'")
-        val response = "Sir, I have permanently committed that to memory: $clean."
+        val response = com.jarvis.assistant.thor.ThorPersonality.spoken("Saved: $clean.")
         chatRepository.addTurn(clean, response)
         return response
     }
 
     suspend fun forgetFact(query: String): String {
         val clean = query
-            .replace(Regex("(?i)^(hey jarvis|jarvis|please)?\\s*(forget that|forget my|forget about|forget|bhool jao)\\s*"), "")
+            .replace(Regex("(?i)^(?:(?:hey|hi|hello|ok|okay)\\s+)?(?:thor|థోర్|jarvis|please)?\\s*(forget that|forget my|forget about|forget|bhool jao)\\s*"), "")
             .trim()
 
         if (clean.isBlank()) {
-            return "Please tell me what you would like me to forget, Sir."
+            return "Tell me what you want me to forget."
         }
 
         val field = MemoryForgetPolicy.field(clean)
@@ -105,7 +105,7 @@ class MemoryManager(
             null -> Unit
         }
         val response = if (deletedCount > 0 || hadProfileValue) {
-            "Sir, I removed $clean from saved memory. Previous conversation messages are still in chat history."
+            "Removed $clean from saved memory. Previous conversation messages are still in chat history."
         } else {
             "I couldn't find any saved memory matching '$clean'."
         }
@@ -116,12 +116,12 @@ class MemoryManager(
     suspend fun getWhatDoYouRemember(): String {
         val all = repository.getAllMemories()
         if (all.isEmpty()) {
-            return "My memory core is currently clear, Sir. Tell me anything about your life, habits, or preferences and I will never forget it."
+            return "Nothing is saved yet. Tell me a fact you want kept."
         }
 
         val count = all.size
         val topFacts = all.take(6).joinToString(". ") { it.rawText }
-        val response = "Sir, I remember $count key facts about you in my Memory Core, including: $topFacts."
+        val response = "I remember $count saved facts, including: $topFacts."
         chatRepository.addTurn("What do you remember about me?", response)
         return response
     }
@@ -131,7 +131,7 @@ class MemoryManager(
     suspend fun getBirthdayResponse(): String {
         val bday = preferences.userBirthday
         if (bday.isNotBlank()) {
-            val reply = "Sir, your birthday is $bday."
+            val reply = "Your birthday is $bday."
             chatRepository.addTurn("When is my birthday?", reply)
             return reply
         }
@@ -139,18 +139,18 @@ class MemoryManager(
         val mem = memories.firstOrNull()
         if (mem != null) {
             preferences.userBirthday = mem.value
-            val reply = "Sir, your birthday is ${mem.value}."
+            val reply = "Your birthday is ${mem.value}."
             chatRepository.addTurn("When is my birthday?", reply)
             return reply
         }
-        val notSet = "Sir, you haven't told me your birthday yet. You can tell me 'My birthday is 15th August' and I will save it."
+        val notSet = "You have not told me your birthday yet. Say 'My birthday is 15th August' and I will save it."
         chatRepository.addTurn("When is my birthday?", notSet)
         return notSet
     }
 
     fun getFavoriteSongResponse(): String {
         val song = FavoriteSongPolicy.knownFavorite(preferences.favoriteSong)
-        val reply = if (song == null) FavoriteSongPolicy.UNKNOWN_MESSAGE else "Sir, your favorite song is $song."
+        val reply = if (song == null) FavoriteSongPolicy.UNKNOWN_MESSAGE else "Your favorite song is $song."
         chatRepository.addTurn("What is my favorite song?", reply)
         return reply
     }
@@ -160,16 +160,16 @@ class MemoryManager(
         val routines = allMemories.filter { it.category == MemoryEntity.CATEGORY_ROUTINES }
         if (routines.isNotEmpty()) {
             val summary = routines.joinToString("; ") { it.rawText }
-            val reply = "Sir, here is your recorded daily routine: $summary."
+            val reply = "Your recorded routine: $summary."
             chatRepository.addTurn("What is my routine?", reply)
             return reply
         }
         if (preferences.dailyRoutine.isNotBlank()) {
-            val reply = "Sir, your daily routine is: ${preferences.dailyRoutine}."
+            val reply = "Your daily routine is: ${preferences.dailyRoutine}."
             chatRepository.addTurn("What is my routine?", reply)
             return reply
         }
-        val notSet = "Sir, you haven't recorded your routine yet. Tell me 'I wake up at 7 am' or 'I go to the gym at 6 pm' and I will save it."
+        val notSet = "No routine is saved yet. Say 'I wake up at 7 am' or 'I go to the gym at 6 pm' and I will save it."
         chatRepository.addTurn("What is my routine?", notSet)
         return notSet
     }

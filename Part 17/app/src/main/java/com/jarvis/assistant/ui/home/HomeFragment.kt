@@ -382,7 +382,9 @@ class HomeFragment : Fragment() {
 
     private fun updateHomeHeaderAndVoiceStatus() {
         if (_binding == null) return
-        val userName = preferences.userName.ifBlank { "Boss" }
+        val stored = preferences.userName
+        val userName = stored.takeUnless { it.equals("Boss", true) || it.equals("Sir", true) || it.equals("Master", true) || it.equals("Commander", true) }
+            ?.ifBlank { null } ?: "మిత్రమా"
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         val timeGreeting = when (hour) {
             in 4..11 -> "Good morning"

@@ -43,6 +43,15 @@ class FullUpgradeTest {
         assertEquals(TaskLedger.FAILED, TaskLedger.advance(next, false).status)
         assertEquals(TaskLedger.CANCELLED, TaskLedger.cancel(first)?.status)
         assertTrue(TaskLedger.isCancel("పని ఆపు"))
+        val paused = TaskLedger.pauseForScreen(first)
+        assertEquals(TaskLedger.PAUSED, paused?.status)
+        assertEquals("Open", TaskLedger.pending(paused))
+        val (same, stillOne) = TaskLedger.start(paused, "Send the note", listOf("Other"), "c")
+        assertTrue(stillOne)
+        assertEquals(first.id, same.id)
+        assertEquals(TaskLedger.PAUSED, TaskLedger.advance(paused!!, true).status)
+        assertEquals(TaskLedger.RUNNING, TaskLedger.resumeAfterScreen(paused)?.status)
+        assertEquals(TaskLedger.CANCELLED, TaskLedger.cancel(paused)?.status)
     }
 
     @Test fun memoryKeepsMatchesAndResearchNeedsTwoSites() {

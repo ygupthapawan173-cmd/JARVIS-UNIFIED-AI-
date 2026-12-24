@@ -64,7 +64,9 @@ class SettingsFragment : Fragment() {
     }
 
     private fun loadUserData() {
-        val userName = preferences.userName.ifBlank { "Boss" }
+        val stored = preferences.userName
+        val userName = stored.takeUnless { it.equals("Boss", true) || it.equals("Sir", true) || it.equals("Master", true) || it.equals("Commander", true) }
+            ?.ifBlank { null } ?: "మిత్రమా"
         binding.tvProfileName.text = userName
         binding.tvProfileSubtitle.text = "THOR OPERATOR • PRIMARY USER"
 
@@ -251,7 +253,7 @@ class SettingsFragment : Fragment() {
 
     private fun showEditNameDialog() {
         val input = EditText(requireContext()).apply {
-            setText(preferences.userName.ifBlank { "Boss" })
+            setText(preferences.userName.takeUnless { it.equals("Boss", true) || it.equals("Sir", true) }.orEmpty())
             setSelection(text.length)
         }
         MaterialAlertDialogBuilder(requireContext())

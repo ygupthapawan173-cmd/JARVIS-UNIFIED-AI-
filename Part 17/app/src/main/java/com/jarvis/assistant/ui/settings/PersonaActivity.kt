@@ -79,7 +79,7 @@ class PersonaActivity : AppCompatActivity() {
         }
         selectPersona(initialPersona, updateVoiceDefault = false)
 
-        binding.etUserName.setText(preferences.userName.ifBlank { "Boss" })
+        binding.etUserName.setText(preferences.userName.takeUnless { it.equals("Boss", true) }.orEmpty())
 
         selectVoice(preferences.voice)
         updatePersonaPreview()

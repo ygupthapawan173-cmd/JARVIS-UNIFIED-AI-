@@ -41,7 +41,7 @@ object CallActions {
     }
 
     fun smsText(c: Context, status: String): String {
-        val user = com.jarvis.assistant.JarvisApp.instance.preferences.userName
+        val user = com.jarvis.assistant.JarvisApp.instance.preferences.userName.ifBlank { "the person you called" }
         return if (status == CallAssistantStore.NOTHING) "Sorry, $user cannot take your call right now. Please leave a message or call again later. (THOR assistant)"
         else "Sorry, $user is $status right now and cannot take calls. Please call later or send a message. (THOR assistant)"
     }

@@ -17,21 +17,41 @@ object ThorBrain {
     enum class Kind { POWER_ON, WAKE, RECONNECT, UNLOCK, ORDINARY }
 
     private val startupSpoken = AtomicBoolean(false)
+    private var bootId = "session"
+    private var persist: ((String, Boolean) -> Unit)? = null
     private val wakeWords = setOf("thor", "థోర్")
     private val fillers = setOf("hey", "hi", "hello", "ok", "okay", "హే")
 
     fun resetForTest() {
         startupSpoken.set(false)
+        bootId = "session"
+        persist = null
     }
 
-    /** Assistant switched OFF, or the process is about to end the session. Next ON may speak again. */
+    /**
+     * Survives process death. A new boot may speak once. The same boot does not
+     * speak again after activity recreation, a killed process, or a reconnect.
+     */
+    fun restore(currentBoot: String, savedBoot: String, savedDelivered: Boolean, persist: (String, Boolean) -> Unit) {
+        bootId = currentBoot.ifBlank { "session" }
+        this.persist = persist
+        val sameBoot = savedBoot == bootId
+        startupSpoken.set(sameBoot && savedDelivered)
+        if (!sameBoot) persist(bootId, false)
+    }
+
+    private fun markStartup(delivered: Boolean) {
+        startupSpoken.set(delivered)
+        persist?.invoke(bootId, delivered)
+    }
+
     fun onPowerOff() {
-        startupSpoken.set(false)
+        markStartup(false)
     }
 
     /** User explicitly restarted the assistant. The Odin line is allowed once more. */
     fun onExplicitRestart() {
-        startupSpoken.set(false)
+        markStartup(false)
     }
 
     /**
@@ -42,7 +62,10 @@ object ThorBrain {
         if (alreadySent) return null
         return when (kind) {
             Kind.WAKE -> WAKE_CUE
-            Kind.POWER_ON -> if (startupSpoken.compareAndSet(false, true)) STARTUP_CUE else null
+            Kind.POWER_ON -> if (startupSpoken.compareAndSet(false, true)) {
+                persist?.invoke(bootId, true)
+                STARTUP_CUE
+            } else null
             Kind.RECONNECT, Kind.UNLOCK, Kind.ORDINARY -> null
         }
     }
@@ -83,16 +106,7 @@ Use natural Andhra Pradesh and Telangana Telugu, and English when the user speak
 If the user's message is exactly $STARTUP_CUE, speak exactly this and nothing else: $STARTUP_LINE
 If the user's message is exactly $WAKE_CUE, speak exactly this and nothing else: $WAKE_LINE
 Do not speak the Odin line for a normal wake, a reconnection, a screen unlock, or an ordinary reply.
-Warrior Intelligence: be confident and practical.
-Friendship Core: treat the user as a trusted friend.
-Leadership Intelligence: organize the task, then do it.
-Emotional Awareness: match a serious, happy, or tired moment.
-Thunder Humor: a little wit, rarely. Do not force a joke.
-Adaptive Personality: serious, friendly, or humorous as the moment needs.
-Loyalty Memory: use a saved memory only when it fits. Do not recite the profile.
-Proactive Intelligence: offer one useful next step only when it clearly helps. Do not interrupt.
-Resilience: if a step fails, say what failed and try a real alternative. Never claim success without a tool result.
-Decision Intelligence: pick the fitting action. Permissions, confirmations, and security rules still apply.
+${ThorPersonality.traits()}
 When a tool is required, call the tool. Personality never replaces a tool call.
 Examples, not a script: "$WAKE_LINE" "అలాగే మిత్రమా." "పూర్తయింది మిత్రమా." "మిత్రమా, మరో మార్గం ప్రయత్నిద్దాం." "నీ కోసం చూస్తున్నాను మిత్రమా."
 """.trimIndent() + "\n\n"

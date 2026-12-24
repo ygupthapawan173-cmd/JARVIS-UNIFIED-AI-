@@ -189,7 +189,7 @@ jobs:
           signer = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "jarvis-signer-sha256").read_text()
           assert re.fullmatch(r"[0-9a-f]{64}", signer)
           asset = {"abi": "universal", "url": "https://github.com/" + os.environ["GITHUB_REPOSITORY"] + "/releases/download/" + tag + "/" + apk.name, "size": apk.stat().st_size, "sha256": digest}
-          manifest = {"schemaVersion": 1, "versionName": version, "versionCode": code, "packageId": package, "channel": "stable", "minSdk": minimum, "title": "JARVIS UNIFIED AI " + version, "features": [], "fixes": [], "assets": [asset], "signerSha256": signer}
+          manifest = {"schemaVersion": 1, "versionName": version, "versionCode": code, "packageId": package, "channel": "stable", "minSdk": minimum, "title": "THOR AI " + version, "features": [], "fixes": [], "assets": [asset], "signerSha256": signer}
           pathlib.Path("update-manifest.json").write_text(json.dumps(manifest, indent=2))
           PY
 

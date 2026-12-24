@@ -6,6 +6,7 @@ import org.json.JSONObject
 /** Survives process death as JSON. Does not run work in the background by itself. */
 object TaskLedger {
     const val RUNNING = "running"
+    const val PAUSED = "paused"
     const val DONE = "done"
     const val FAILED = "failed"
     const val CANCELLED = "cancelled"
@@ -21,7 +22,7 @@ object TaskLedger {
 
     fun start(current: Task?, goal: String, steps: List<String>, id: String): Pair<Task, Boolean> {
         val cleanGoal = goal.trim()
-        if (current != null && current.status == RUNNING && fingerprint(current.goal) == fingerprint(cleanGoal)) {
+        if (current != null && current.status in setOf(RUNNING, PAUSED) && fingerprint(current.goal) == fingerprint(cleanGoal)) {
             return current to true
         }
         val cleanSteps = steps.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8)
@@ -36,9 +37,18 @@ object TaskLedger {
         return if (next >= task.steps.size) task.copy(index = task.steps.size, status = DONE) else task.copy(index = next)
     }
 
-    fun cancel(task: Task?): Task? = task?.takeIf { it.status == RUNNING }?.copy(status = CANCELLED) ?: task
+    /** Screen off stops the next action. The same plan is still the one plan. */
+    fun pauseForScreen(task: Task?): Task? =
+        if (task?.status == RUNNING) task.copy(status = PAUSED) else task
 
-    fun pending(task: Task?): String? = task?.takeIf { it.status == RUNNING && it.index < it.steps.size }?.let { it.steps[it.index] }
+    fun resumeAfterScreen(task: Task?): Task? =
+        if (task?.status == PAUSED) task.copy(status = RUNNING) else task
+
+    fun cancel(task: Task?): Task? =
+        task?.takeIf { it.status == RUNNING || it.status == PAUSED }?.copy(status = CANCELLED) ?: task
+
+    fun pending(task: Task?): String? =
+        task?.takeIf { (it.status == RUNNING || it.status == PAUSED) && it.index < it.steps.size }?.let { it.steps[it.index] }
 
     fun encode(task: Task): String {
         val steps = JSONArray()

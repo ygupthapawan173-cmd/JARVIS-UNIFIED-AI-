@@ -7,9 +7,12 @@ import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.KeyguardManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.SystemClock
 import android.media.AudioAttributes
@@ -566,7 +569,16 @@ class JarvisConversationService : Service() {
     private var isPendingWakeGreeting = false
     private var headsetAudioRouter: com.jarvis.assistant.audio.HeadsetAudioRouter? = null
 
-    private val defaultNetwork=object:android.net.ConnectivityManager.NetworkCallback(){
+    private val displayAwake = java.util.concurrent.atomic.AtomicBoolean(true)
+    private val screenGate = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val off = intent?.action == Intent.ACTION_SCREEN_OFF
+            displayAwake.set(!off)
+            if (off) com.jarvis.assistant.automation.features.TaskTools.suspendForScreen(applicationContext)
+            else com.jarvis.assistant.automation.features.TaskTools.resumeFromScreen(applicationContext)
+        }
+    }
+    private val defaultNetwork = object : android.net.ConnectivityManager.NetworkCallback() {
         private var validated:android.net.Network?=null
         override fun onLost(network:android.net.Network){
             if(validated==network) validated=null
@@ -585,6 +597,17 @@ class JarvisConversationService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        displayAwake.set((getSystemService(POWER_SERVICE) as PowerManager).isInteractive)
+        val screenFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(screenGate, screenFilter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(screenGate, screenFilter)
+        }
         runCatching { getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(defaultNetwork) }
         activeInstance = this
         createChannel()
@@ -1339,7 +1362,7 @@ class JarvisConversationService : Service() {
                                 if (!preferences.isSilentExecutionMode && !isLive && assistantTurnText.isBlank() &&
                                     audioPlayer?.isPlaying() != true) {
                                     Log.i("JarvisService", "Offline fallback: Speaking confirmation via TTS: '$summaryToSpeak'")
-                                    tts?.speak(summaryToSpeak, TextToSpeech.QUEUE_FLUSH, null, "task_done")
+                                    tts?.speak(com.jarvis.assistant.thor.ThorPersonality.spoken(summaryToSpeak.orEmpty()), TextToSpeech.QUEUE_FLUSH, null, "task_done")
                                 }
                             }
 
@@ -1423,6 +1446,15 @@ class JarvisConversationService : Service() {
                                         if (isAutonomousTaskRunning && !isExecutingTool && activeToolJobs.isEmpty() &&
                                             pendingToolCalls.isEmpty() && lastUserSpeechDetectedTime <= speechAtTurnEnd &&
                                             liveWebSocket?.isSessionReady() == true) {
+                                            val screenWaitStarted = System.currentTimeMillis()
+                                            while (isActive && isAutonomousTaskRunning && !displayAwake.get()) {
+                                                if (System.currentTimeMillis() - screenWaitStarted > 10 * 60_000L) {
+                                                    Log.i("JarvisService", "Screen stayed off. The saved plan is paused and was not continued.")
+                                                    return@launch
+                                                }
+                                                kotlinx.coroutines.delay(500L)
+                                            }
+                                            if (!isActive || !isAutonomousTaskRunning || !displayAwake.get()) return@launch
                                             var uiWait: com.jarvis.assistant.vision.UiWaitResult? = null
                                             val uiWaitDeadline = System.currentTimeMillis() + 45_000L
                                             while (isActive && isAutonomousTaskRunning && System.currentTimeMillis() < uiWaitDeadline &&
@@ -1880,12 +1912,17 @@ class JarvisConversationService : Service() {
         capture.setMuted(preferences.isMicMuted)
         fun microphoneFailed() {
             if (!_isSessionOn.value || audioRecorder !== capture) return
+            val locked = (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
             _liveError.value = JarvisLiveError(
                 title = "MICROPHONE UNAVAILABLE",
-                message = "Check microphone access, close any other recorder and retry.",
+                message = if (locked) {
+                    "Android blocked the microphone while the screen is locked. Unlock once, then say Thor. The lock screen is not bypassed."
+                } else {
+                    "Check microphone access, close any other recorder and retry."
+                },
                 errorCode = "MICROPHONE_UNAVAILABLE", actionText = "RETRY"
             )
-            fullStop()
+            fullStop(userPowerOff = false)
         }
         if (!capture.start(serviceScope) { serviceScope.launch(Dispatchers.Main) { microphoneFailed() } }) {
             microphoneFailed()
@@ -2717,7 +2754,7 @@ class JarvisConversationService : Service() {
                                 if (!alreadySpoke && liveWebSocket?.isSessionReady() != true && audioPlayer?.isPlaying() != true) {
                                     // Offline fallback: speak via TTS only when Gemini Live is offline
                                     lastCompletedTaskSummary = null
-                                    tts?.speak(summary, TextToSpeech.QUEUE_FLUSH, null, "task_done")
+                                    tts?.speak(com.jarvis.assistant.thor.ThorPersonality.spoken(summary), TextToSpeech.QUEUE_FLUSH, null, "task_done")
                                 }
                             }
                         }
@@ -3607,8 +3644,8 @@ class JarvisConversationService : Service() {
     // Lifecycle plumbing
     // ---------------------------------------------------------------------
 
-    private fun fullStop() {
-        com.jarvis.assistant.thor.ThorBrain.onPowerOff()
+    private fun fullStop(userPowerOff: Boolean = true) {
+        if (userPowerOff) com.jarvis.assistant.thor.ThorBrain.onPowerOff()
         stopActiveConversation()
         exitStandbyListening()
         _isStandby.value = false
@@ -3644,6 +3681,7 @@ class JarvisConversationService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenGate) }
         runCatching { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(defaultNetwork) }
         taskProgressOverlayJob?.cancel()
         taskProgressOverlayJob = null

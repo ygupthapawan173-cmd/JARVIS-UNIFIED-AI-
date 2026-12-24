@@ -40,8 +40,27 @@ class ThorBrainTest {
         assertTrue(identity.contains(ThorBrain.STARTUP_LINE))
         assertTrue(identity.contains("చెప్పు మిత్రమా."))
         assertTrue(identity.contains("Never say Boss, Sir, Master, or Commander."))
+        assertTrue(identity.contains("Warrior Intelligence"))
+        assertTrue(identity.contains("Intelligent failure recovery"))
         assertFalse(identity.contains("You are JARVIS"))
         assertFalse(identity.contains("Yes, Sir"))
+        assertEquals("Saved the note.", com.jarvis.assistant.thor.ThorPersonality.spoken("Sir, Saved the note."))
+        assertFalse(com.jarvis.assistant.thor.ThorPersonality.spoken("Yes Boss, done Master.").contains("Boss"))
+        assertTrue(com.jarvis.assistant.thor.ThorPersonality.failure("the mic", "retry").contains("మరో మార్గం"))
+    }
+
+    @Test fun startupLineSurvivesProcessDeathButNotANewBoot() {
+        var boot = ""
+        var delivered = false
+        ThorBrain.restore("boot-1", "", false) { id, value -> boot = id; delivered = value }
+        assertEquals(ThorBrain.STARTUP_CUE, ThorBrain.cue(ThorBrain.Kind.POWER_ON, false))
+        assertTrue(delivered)
+        ThorBrain.restore("boot-1", boot, delivered) { id, value -> boot = id; delivered = value }
+        assertNull(ThorBrain.cue(ThorBrain.Kind.POWER_ON, false))
+        assertEquals(ThorBrain.WAKE_CUE, ThorBrain.cue(ThorBrain.Kind.WAKE, false))
+        assertNull(ThorBrain.cue(ThorBrain.Kind.RECONNECT, false))
+        ThorBrain.restore("boot-2", boot, delivered) { id, value -> boot = id; delivered = value }
+        assertEquals(ThorBrain.STARTUP_CUE, ThorBrain.cue(ThorBrain.Kind.POWER_ON, false))
     }
 
     @Test fun wakeDoesNotConsumeStartupAndRestartAllowsItAgain() {

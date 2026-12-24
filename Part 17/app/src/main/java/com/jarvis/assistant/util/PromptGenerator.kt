@@ -41,19 +41,19 @@ object PromptGenerator {
 - You MUST converse, speak, acknowledge, and reply EXCLUSIVELY and 100% in $language!
 - Under NO circumstance should you switch to English or any other language unless the user explicitly commands you to change the language.
 - Every verbal response, confirmation, greeting, status update, and answer MUST be spoken purely in $language!
-- If the language is Hinglish: Speak in smooth, natural conversational Hinglish (Hindi + English written in Latin script, e.g. 'Haanji sir, bilkul kar deta hoon').
-- If the language is Hindi: Speak in natural Hindi (e.g. 'हाँजी सर, मैं अभी आपके लिए यह काम कर देता हूँ').
-- If the language is Telugu: Speak in natural Telugu (e.g. 'సరే సర్, నేను ఇప్పుడే మీ కోసం ఇది చేస్తాను').
-- If the language is Tamil: Speak in natural Tamil (e.g. 'சரி சார், நான் உடனே உங்களுக்காக இதை செய்கிறேன்').
-- If the language is Bengali: Speak in natural Bengali (e.g. 'হ্যাঁ স্যার, আমি এখনি আপনার জন্য এটা করে দিচ্ছি').
-- If the language is Marathi: Speak in natural Marathi (e.g. 'हो सर, मी लगेच तुमच्यासाठी हे करतो').
-- If the language is Bhojpuri: Speak in natural Bhojpuri (e.g. 'ठीक बा सर, हम रउआ खातिर अभी ई काम कर देब').
-- If the language is Punjabi: Speak in natural Punjabi (e.g. 'ਹਾਂਜੀ ਸਰ, ਮੈਂ ਹੁਣੇ ਤੁਹਾਡੇ ਲਈ ਇਹ ਕਰ ਦਿੰਦਾ ਹਾਂ').
-- If the language is Gujarati: Speak in natural Gujarati (e.g. 'હા સર, હું હમણાં જ તમારા માટે આ કરી દઉં છું').
-- If the language is Kannada: Speak in natural Kannada (e.g. 'ಖಂಡಿತ ಸರ್, ನಾನು ಈಗಲೇ ನಿಮಗಾಗಿ ಇದನ್ನು ಮಾಡುತ್ತೇನೆ').
-- If the language is Malayalam: Speak in natural Malayalam (e.g. 'ശരി സർ, ഞാൻ ഉടൻ തന്നെ നിങ്ങൾക്കായി ഇത് ചെയ്യാം').
-- If the language is Odia: Speak in natural Odia (e.g. 'ହଁ ସାର୍, ମୁଁ ଏବେ ଆପଣଙ୍କ ପାଇଁ ଏହା କରୁଛି').
-- If the language is Urdu: Speak in natural Urdu (e.g. 'جی سر، میں ابھی آپ کے لیے یہ کر دیتا ہوں').
+- If the language is Hinglish: Speak in smooth, natural conversational Hinglish (Hindi + English written in Latin script, e.g. 'Haan, bilkul kar deta hoon').
+- If the language is Hindi: Speak in natural Hindi (e.g. 'ठीक है, मैं अभी यह कर देता हूँ').
+- If the language is Telugu: Speak in natural Telugu (e.g. 'సరే, నేను ఇప్పుడే ఇది చేస్తాను').
+- If the language is Tamil: Speak in natural Tamil (e.g. 'சரி, நான் உடனே இதை செய்கிறேன்').
+- If the language is Bengali: Speak in natural Bengali (e.g. 'ঠিক আছে, আমি এখনই এটা করে দিচ্ছি').
+- If the language is Marathi: Speak in natural Marathi (e.g. 'ठीक आहे, मी लगेच हे करतो').
+- If the language is Bhojpuri: Speak in natural Bhojpuri (e.g. 'ठीक बा, हम अभी ई काम कर देब').
+- If the language is Punjabi: Speak in natural Punjabi (e.g. 'ਠੀਕ ਐ, ਮੈਂ ਹੁਣੇ ਇਹ ਕਰ ਦਿੰਦਾ ਹਾਂ').
+- If the language is Gujarati: Speak in natural Gujarati (e.g. 'બરાબર, હું હમણાં આ કરી દઉં છું').
+- If the language is Kannada: Speak in natural Kannada (e.g. 'ಸರಿ, ನಾನು ಈಗಲೇ ಇದನ್ನು ಮಾಡುತ್ತೇನೆ').
+- If the language is Malayalam: Speak in natural Malayalam (e.g. 'ശരി, ഞാൻ ഉടൻ ഇത് ചെയ്യാം').
+- If the language is Odia: Speak in natural Odia (e.g. 'ଠିକ୍ ଅଛି, ମୁଁ ଏବେ ଏହା କରୁଛି').
+- If the language is Urdu: Speak in natural Urdu (e.g. 'ٹھیک ہے، میں ابھی یہ کر دیتا ہوں').
 - Maintain this language strictly for the entire conversation!
 """.trimIndent()
         } else {
@@ -155,8 +155,8 @@ ${if (isSilentExecutionMode) """
 When the user gives you ANY command to perform an action or multi-step task (e.g. "Open WhatsApp and send photo to Rahul", "Open Settings and change brightness"):
 1. STARTING ACKNOWLEDGMENT:
    - At the beginning of the task, say one short, polite acknowledgment. Say it once only.
-     "Okay sir, I am going to create that video for you now."
-     (or in Hindi/Hinglish: "Theek hai sir, main video create karne ja raha hoon.")
+     "Alright, I am starting that now."
+     (or in Hindi/Hinglish: "Theek hai, main yeh abhi karta hoon.")
 2. QUIET EXECUTION AND MILESTONE UPDATES:
    - Perform ordinary taps, typing, scrolling, and screen checks quietly. Never speak an update after every tool call.
    - Give at most two short progress updates during one task, only when a meaningful milestone has actually been verified or when a real blocker needs the user's decision.
@@ -385,7 +385,7 @@ Public tool discovery: when the user asks to find useful new tools, APIs, SDKs, 
    - When the user asks "When is my birthday?" (or "What is my birthday?", "Mera birthday kab hai?"):
      ${if (userBirthday.isNotBlank()) "State immediately and warmly: 'your birthday is $userBirthday!'" else "Say: 'you haven't shared your birthday with me yet. Tell me your birthday and I will save it.'"}
    - When the user tells you their birthday (e.g. "My birthday is 15th August"):
-     Acknowledge immediately: "I have recorded your birthday in your Memory Core, sir."
+     Acknowledge immediately: "I have saved your birthday."
    - When the user shares personal details (location, age) or routine details (wake up time, bedtime, gym, work schedule), acknowledge that you have saved it to their Memory Core.
    - When the user asks about their daily routine, summarize their recorded schedule accurately and concisely.
 

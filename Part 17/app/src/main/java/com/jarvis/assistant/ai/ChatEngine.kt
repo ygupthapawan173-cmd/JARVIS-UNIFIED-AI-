@@ -124,13 +124,14 @@ ${SystemKnowledge.build(context)}
                 else -> AiClient.chat(app, system, messages, strong = attachment != null ||
                     text.length > 180 || Regex("(?i)research|analy[sz]e|compare|reason|explain|code|math|calculate|పరిశోధన|విశ్లేషణ|పోల్చు|లెక్క|వివరించు").containsMatchIn(text))
             }
-            val answer = r.text ?: ("\u26A0 " + (r.error ?: "No answer"))
+            val raw = r.text ?: ("\u26A0 " + (r.error ?: "No answer"))
+            val answer = com.jarvis.assistant.thor.ThorPersonality.spoken(raw)
             val missed = r.ok && (answer.isBlank() || listOf("i don't know", "i couldn't find", "నాకు తెలియదు", "అర్థం కాలేదు")
                 .any { answer.trimStart().startsWith(it, true) })
             val outcome = if (!r.ok) Outcome.ERROR else if (missed) Outcome.UNANSWERED else Outcome.OK
             Evolution.record(app, if (mode == "research") Area.SEARCH else Area.topic(text), outcome)
             repo.complete(id, answer + if (outcome != Outcome.OK) Evolution.hint(app) else "")
-            if (r.ok) ChatNotifier.show(app, "Jarvis", answer)
+            if (r.ok) ChatNotifier.show(app, "THOR", answer)
         } catch (e: CancellationException) {
             repo.failPending(id, "\u26A0 Request cancelled. Send it again if needed.")
             throw e
