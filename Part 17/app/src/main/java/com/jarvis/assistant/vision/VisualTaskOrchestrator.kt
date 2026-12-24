@@ -270,7 +270,7 @@ class VisualTaskOrchestrator(
 
     /** Processes an Instagram liked-items list only when each visible Unlike control can be verified. */
     suspend fun runInstagramBulkUnlike(goal: String): TaskActionResult = withContext(Dispatchers.IO) {
-        val service = THORAccessibilityService.instance
+        val service = JarvisAccessibilityService.instance
             ?: return@withContext TaskActionResult(false, "Accessibility Service is not running.", verified = false)
         val task = AgentTaskEngine.begin(goal, "instagram-bulk-unlike")
         if (task.taskScope != AgentTaskEngine.TaskScope.ALL_MATCHING ||
@@ -474,10 +474,10 @@ class VisualTaskOrchestrator(
 
     private suspend fun dispatchImmediateScreenFrame() {
         try {
-            val snapshot = THORAccessibilityService.captureScreenJpeg(75)
+            val snapshot = JarvisAccessibilityService.captureScreenJpeg(75)
                 ?: screenCaptureManager.captureSnapshotJpeg(70)
             if (snapshot != null) {
-                THORConversationService.sendImmediateVideoFrame(snapshot)
+                JarvisConversationService.sendImmediateVideoFrame(snapshot)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed dispatching immediate frame: ${e.message}")
@@ -490,7 +490,7 @@ class VisualTaskOrchestrator(
         expectedPackage: String? = null,
         timeoutMs: Long = 10_000L
     ): UiWaitResult = withContext(Dispatchers.IO) {
-        val service = THORAccessibilityService.instance
+        val service = JarvisAccessibilityService.instance
             ?: return@withContext UiWaitResult(false, null, emptyList(), null, false, "Accessibility Service is unavailable")
         val deadline = System.currentTimeMillis() + timeoutMs.coerceIn(1_000L, 20_000L)
         var lastSignature: com.jarvis.assistant.automation.agent.ScreenSignature? = null
@@ -527,9 +527,9 @@ class VisualTaskOrchestrator(
                 stableSamples = 0
             }
             lastSignature = latestSignature
-            val revision = THORAccessibilityService.uiChanges.value.revision
+            val revision = JarvisAccessibilityService.uiChanges.value.revision
             val waitedForEvent = withTimeoutOrNull(220L) {
-                THORAccessibilityService.uiChanges.first { it.revision > revision }
+                JarvisAccessibilityService.uiChanges.first { it.revision > revision }
                 true
             } ?: false
             if (!waitedForEvent) delay(100L)
@@ -558,7 +558,7 @@ class VisualTaskOrchestrator(
         if (taskGoal.isNotBlank()) AgentTaskEngine.begin(taskGoal)
         AgentTaskEngine.setState(AgentTaskEngine.State.OBSERVING)
         resetScrollCount()
-        val service = THORAccessibilityService.instance
+        val service = JarvisAccessibilityService.instance
         if (service == null) {
             return@withContext TaskActionResult(
                 success = false,
@@ -1084,7 +1084,7 @@ class VisualTaskOrchestrator(
         y: Int? = null
     ): TaskActionResult = withContext(Dispatchers.IO) {
         resetScrollCount()
-        val service = THORAccessibilityService.instance
+        val service = JarvisAccessibilityService.instance
         if (service == null) {
             return@withContext TaskActionResult(false, "Accessibility Service is not running.")
         }
@@ -1349,7 +1349,7 @@ class VisualTaskOrchestrator(
         )
     }
 
-    private fun verifyTextInTree(service: THORAccessibilityService, snippet: String): Boolean {
+    private fun verifyTextInTree(service: JarvisAccessibilityService, snippet: String): Boolean {
         val root = service.getAppRootNode() ?: service.getActiveRootNode()
         if (root != null && verifyTextInNode(root, snippet)) return true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -1377,7 +1377,7 @@ class VisualTaskOrchestrator(
      */
     suspend fun handleScroll(direction: String, distance: String = "small"): TaskActionResult = withContext(Dispatchers.IO) {
         AgentTaskEngine.setState(AgentTaskEngine.State.OBSERVING)
-        val service = THORAccessibilityService.instance
+        val service = JarvisAccessibilityService.instance
         if (service == null) {
             return@withContext TaskActionResult(false, "Accessibility Service not running.")
         }
@@ -1463,7 +1463,7 @@ class VisualTaskOrchestrator(
      */
     suspend fun handleKey(key: String): TaskActionResult = withContext(Dispatchers.IO) {
         resetScrollCount()
-        val service = THORAccessibilityService.instance
+        val service = JarvisAccessibilityService.instance
         if (service == null) {
             return@withContext TaskActionResult(false, "Accessibility Service not running.")
         }
@@ -1483,7 +1483,7 @@ class VisualTaskOrchestrator(
      * of the active foreground app, screen title, and visible content/elements.
      */
     suspend fun inspectScreen(waitForContent: Boolean = false): String = withContext(Dispatchers.IO) {
-        val service = THORAccessibilityService.instance
+        val service = JarvisAccessibilityService.instance
             ?: return@withContext "Screen context unavailable: Accessibility Service is not active."
         var root = service.getActiveRootNode()
         var elements = if (root != null) groundingEngine.scanScreen(root) else emptyList()
@@ -1519,7 +1519,7 @@ class VisualTaskOrchestrator(
         return@withContext summary
     }
 
-    private fun captureCurrentStateSummary(service: THORAccessibilityService): String {
+    private fun captureCurrentStateSummary(service: JarvisAccessibilityService): String {
         val root = service.getActiveRootNode() ?: return "Screen empty or not accessible."
         val elements = groundingEngine.scanScreen(root)
 
@@ -1547,7 +1547,7 @@ class VisualTaskOrchestrator(
                 combined.contains("clear text") || combined.contains("clear input")
     }
 
-    private fun isBrowserSearchScreen(service: THORAccessibilityService): Boolean {
+    private fun isBrowserSearchScreen(service: JarvisAccessibilityService): Boolean {
         val root = service.getAppRootNode() ?: service.getActiveRootNode() ?: return false
         val pkg = root.packageName?.toString() ?: ""
         if (!pkg.contains("chrome", ignoreCase = true) && !pkg.contains("browser", ignoreCase = true)) {

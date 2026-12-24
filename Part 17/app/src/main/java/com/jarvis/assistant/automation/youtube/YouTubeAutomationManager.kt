@@ -111,12 +111,12 @@ class YouTubeAutomationManager(
     // -------------------------------------------------------------
 
     fun subscribeToChannel(): String {
-        com.jarvis.assistant.automation.accessibility.THORAccessibilityService.triggerYouTubeSubscribe()
+        com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.triggerYouTubeSubscribe()
         return "Subscribing to this channel."
     }
 
     fun toggleFullscreen(): String {
-        com.jarvis.assistant.automation.accessibility.THORAccessibilityService.triggerYouTubeFullscreen()
+        com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.triggerYouTubeFullscreen()
         return "Switching to full screen."
     }
 

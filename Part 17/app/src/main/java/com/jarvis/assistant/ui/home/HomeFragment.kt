@@ -221,7 +221,7 @@ class HomeFragment : Fragment() {
         if (!isPageLoaded || !uiPolicy.visible) return
         activity?.runOnUiThread {
             if (_binding == null || !uiPolicy.visible) return@runOnUiThread
-            binding.orbWebView.evaluateJavascript("window.THOROrb && window.THOROrb.setState('$state');", null)
+            binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setState('$state');", null)
         }
     }
 
@@ -232,7 +232,7 @@ class HomeFragment : Fragment() {
         activity?.runOnUiThread {
             if (_binding == null || !uiPolicy.visible) return@runOnUiThread
             if (themeKey == "custom" && !customHex.isNullOrBlank()) {
-                binding.orbWebView.evaluateJavascript("window.THOROrb && window.THOROrb.setBackground(${org.json.JSONObject.quote(customHex)});", null)
+                binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setBackground(${org.json.JSONObject.quote(customHex)});", null)
             } else {
                 val mapped = when (themeKey) {
                     "dark" -> "dark"
@@ -240,7 +240,7 @@ class HomeFragment : Fragment() {
                     "sunset" -> "sunset"
                     else -> "light"
                 }
-                binding.orbWebView.evaluateJavascript("window.THOROrb && window.THOROrb.setTheme('$mapped');", null)
+                binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setTheme('$mapped');", null)
             }
         }
     }
@@ -257,7 +257,7 @@ class HomeFragment : Fragment() {
         if (!uiPolicy.acceptFrame(now)) return
         activity?.runOnUiThread {
             if (_binding == null || !uiPolicy.visible) return@runOnUiThread
-            binding.orbWebView.evaluateJavascript("window.THOROrb && window.THOROrb.setExternalAudio($amp, $bass, $high);", null)
+            binding.orbWebView.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setExternalAudio($amp, $bass, $high);", null)
         }
     }
 
@@ -291,7 +291,7 @@ class HomeFragment : Fragment() {
     private fun setOrbPowerSaving() {
         val orb = _binding?.orbWebView ?: return
         if (isPageLoaded && uiPolicy.visible) {
-            orb.evaluateJavascript("window.THOROrb && window.THOROrb.setPowerSaving(${uiPolicy.isPowerSaving});", null)
+            orb.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setPowerSaving(${uiPolicy.isPowerSaving});", null)
         }
     }
 
@@ -299,7 +299,7 @@ class HomeFragment : Fragment() {
         val orb = _binding?.orbWebView ?: return
         if (isPageLoaded) {
             if (active) setOrbPowerSaving()
-            orb.evaluateJavascript("window.THOROrb && window.THOROrb.setActive($active);", null)
+            orb.evaluateJavascript("window.JarvisOrb && window.JarvisOrb.setActive($active);", null)
         }
     }
 
