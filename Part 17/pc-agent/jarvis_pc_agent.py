@@ -33,6 +33,7 @@ import os
 import platform
 import re
 import secrets
+import shlex
 import socket
 import ssl
 import subprocess
@@ -42,7 +43,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "7.0.0"
+VERSION = "7.1.0"
 APP_DIR = Path.home() / ".jarvis_pc_agent"
 CERT_FILE = APP_DIR / "cert.pem"
 KEY_FILE = APP_DIR / "key.pem"
@@ -58,7 +59,8 @@ MAX_READ = 200_000
 BLOCKED = re.compile(
     r"(?i)(\bformat\s+[a-z]:|\brm\s+-rf\s+(/|~|\*)|\bdel\s+/[sq]\s+.*[a-z]:\\|\brd\s+/s\s+/q\s+[a-z]:\\|\bmkfs\b|"
     r"\bdd\s+if=|:\(\)\s*\{|\bshutdown\b|\breboot\b|\bdiskpart\b|\breg\s+delete\s+hk|"
-    r"remove-item\s+.*-recurse.*[a-z]:\\|\bcipher\s*/w)"
+    r"remove-item\s+.*-recurse.*[a-z]:\\|\bcipher\s*/w|"
+    r"invoke-expression|\biex\b|encodedcommand|-enc\b|curl[^\n|]*\|)"
 )
 
 STATE = {
@@ -71,6 +73,16 @@ OUTBOX_COND = threading.Condition()
 REPLIES = []                     # answers that came back from the phone
 LISTENERS = []                   # GUI callbacks
 _ids = itertools.count(1)
+
+
+def split_command(cmd: str) -> list:
+    """Run as a program list. Shell operators never reach a shell."""
+    if re.search(r"[|&;<>`$]|&&|\|\|", cmd):
+        raise ValueError("shell operators are blocked")
+    parts = shlex.split(cmd, posix=(os.name != "nt"))
+    if not parts:
+        raise ValueError("empty command")
+    return parts
 
 
 def log(message: str) -> None:
@@ -279,7 +291,7 @@ def load_plugins() -> list:
     return found
 
 
-def run_plugin(pid: str) -> str:
+def run_plugin(pid: str, confirm: bool = False) -> str:
     for path in plugin_dir().glob("*" + PLUGIN_EXT):
         doc = json.loads(path.read_text(encoding="utf-8"))
         cur = re.sub(r"[^a-z0-9_-]", "", str(doc.get("id") or path.stem).lower())[:40] or path.stem
@@ -293,6 +305,8 @@ def run_plugin(pid: str) -> str:
             webbrowser.open(page.as_uri())
             return "opened %s in the browser" % doc.get("name", pid)
         if doc.get("python"):
+            if not confirm:
+                raise ValueError("python plugins need confirm=true from the phone owner")
             script = run_dir / "main.py"
             script.write_text(str(doc["python"]), encoding="utf-8")
             subprocess.Popen([sys.executable if not getattr(sys, "frozen", False) else "python", str(script)], cwd=str(run_dir))
@@ -453,7 +467,9 @@ def mouse_action(dx: int, dy: int, click: str, scroll: int) -> None:
         user32.mouse_event(0x0800, 0, 0, int(scroll) * 120, 0)
 
 
-def power_action(action: str) -> str:
+def power_action(action: str, confirm: bool = False) -> str:
+    if action in ("shutdown", "restart") and not confirm:
+        raise ValueError("shutdown and restart need confirm=true from the phone owner")
     if os.name == "nt":
         cmds = {
             "lock": ["rundll32.exe", "user32.dll,LockWorkStation"],
@@ -687,7 +703,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def r_plugin_run(self, body):
         log("PLUGIN " + str(body.get("id", "")))
-        return {"ok": True, "message": run_plugin(str(body.get("id", "")))}
+        return {"ok": True, "message": run_plugin(str(body.get("id", "")), bool(body.get("confirm")))}
 
     def r_put_b64(self, body):
         """Binary upload in chunks (<= 700 KB each): {"path","b64","append"}"""
@@ -749,7 +765,7 @@ class Handler(BaseHTTPRequestHandler):
     def r_power(self, body):
         action = str(body.get("action", ""))
         log("POWER " + action)
-        return {"ok": True, "message": power_action(action)}
+        return {"ok": True, "message": power_action(action, bool(body.get("confirm")))}
 
     def r_monitor(self, body):
         return {"ok": True, "monitor": system_monitor()}
@@ -821,6 +837,7 @@ class Handler(BaseHTTPRequestHandler):
         cmd = str(body.get("cmd", "")).strip()
         if not cmd:
             raise ValueError("empty command")
+        parts = split_command(cmd)
         if BLOCKED.search(cmd) and not STATE["unsafe"]:
             log("BLOCKED dangerous command: " + cmd)
             raise ValueError("blocked by the agent (start it with --unsafe to allow this kind of command)")
@@ -829,7 +846,7 @@ class Handler(BaseHTTPRequestHandler):
         log("RUN  " + cmd + "   (in " + str(cwd) + ")")
         try:
             done = subprocess.run(
-                cmd, shell=True, cwd=str(cwd), capture_output=True, text=True,
+                parts, shell=False, cwd=str(cwd), capture_output=True, text=True,
                 timeout=timeout, encoding="utf-8", errors="replace",
             )
             return {"ok": True, "code": done.returncode, "stdout": done.stdout[-8000:], "stderr": done.stderr[-4000:]}

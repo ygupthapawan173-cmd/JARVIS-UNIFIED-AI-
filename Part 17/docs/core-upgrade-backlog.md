@@ -132,3 +132,7 @@ Live transcription now prefers Telugu and Indian English, with a short vocabular
 ## 9.0.34 — Silent self-upgrade
 
 A spoken update or feature add no longer opens the builder and no longer asks for another confirmation when the GitHub key and coding provider are already saved. Tests still have to pass before main is updated. Android's own install screen remains.
+
+## 9.0.35 — Skills, departments, PC lock
+
+The phone can remember a spoken procedure, list it, and run it. Risky saved steps ask once. Departments are roles in this app: voice, screen, PC, skills, upgrade. The PC agent no longer runs a shell, and shutdown or a Python plugin needs an explicit confirm. Slack, meetings, bank cards and a cloud computer are not in the phone app.

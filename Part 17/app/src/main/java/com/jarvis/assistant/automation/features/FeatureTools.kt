@@ -38,7 +38,7 @@ object FeatureTools {
     )
 
     fun handles(name: String): Boolean =
-        name in NAMES || MoreTools.handles(name) || com.jarvis.assistant.pro.ProTools.handles(name) ||
+        name in NAMES || MoreTools.handles(name) || BotFeatures.handles(name) || com.jarvis.assistant.pro.ProTools.handles(name) ||
             (name.startsWith("plugin_") && com.jarvis.assistant.pro.PluginManager.handles(
                 com.jarvis.assistant.JarvisApp.instance, name
             ))
@@ -66,7 +66,7 @@ object FeatureTools {
     }
 
     fun declarations(): List<JSONObject> =
-        baseDeclarations() + MoreTools.declarations() + com.jarvis.assistant.pro.ProTools.declarations().filter {
+        baseDeclarations() + MoreTools.declarations() + BotFeatures.declarations() + com.jarvis.assistant.pro.ProTools.declarations().filter {
             com.jarvis.assistant.pro.QuantProAccess.allowsTool(com.jarvis.assistant.JarvisApp.instance, it.optString("name"))
         } +
             com.jarvis.assistant.pro.PluginManager.declarations(com.jarvis.assistant.JarvisApp.instance)
@@ -182,6 +182,16 @@ object FeatureTools {
                 result.put("message", "Error: ${e.message}")
             }
             return true
+        }
+        if (BotFeatures.handles(name)) {
+            try {
+                return BotFeatures.execute(context, name, args, result)
+            } catch (e: Exception) {
+                Log.e(TAG, "Tool $name failed: ${e.message}", e)
+                result.put("success", false)
+                result.put("message", "Error: ${e.message}")
+                return true
+            }
         }
         if (MoreTools.handles(name)) {
             try {
