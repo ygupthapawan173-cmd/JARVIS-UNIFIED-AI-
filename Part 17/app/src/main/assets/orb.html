@@ -320,7 +320,7 @@ canvas.addEventListener("pointerup",endDrag);canvas.addEventListener("pointercan
 /* ---------- Update ---------- */
 let time=0,flow=0,r1a=0,r2a=0,pxPerUnit=300;
 function updateOrb(dt){
-  const k=1-Math.exp(-dt*3.5);
+  const k=1-Math.exp(-dt*2.1);
   for(const key in cur) cur[key]+=(tgt[key]-cur[key])*k;
   time+=dt;flow+=dt*cur.speed;r1a+=dt*(.12+cur.ring*.6);r2a-=dt*(.08+cur.ring*.35);
   readAudio(time,dt);

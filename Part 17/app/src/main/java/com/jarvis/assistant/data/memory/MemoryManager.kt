@@ -368,7 +368,8 @@ class MemoryManager(
      * 3. Recent 15 conversation turns across sessions (persistent dialogue memory)
      */
     suspend fun getSystemPromptContext(): String {
-        val recentMemories = repository.getPromptMemories()
+        val query = shortTermHistory.value.lastOrNull { it.userTranscript.isNotBlank() }?.userTranscript.orEmpty()
+        val recentMemories = MemoryRank.select(query, repository.getPromptMemories().map { it.rawText }, 5)
         val favSong = FavoriteSongPolicy.knownFavorite(preferences.favoriteSong) ?: "Not specified yet"
         val sb = StringBuilder("\n[USER PERSONAL PROFILE & MEMORY CORE - PERMANENT STORAGE]:\n")
         sb.append("- User's Preferred Name: ${preferences.userName.ifBlank { "Not specified yet" }}\n")
@@ -387,8 +388,8 @@ class MemoryManager(
 
         if (recentMemories.isNotEmpty()) {
             sb.append("\n[RECENT PERMANENT MEMORIES FROM DATABASE]:\n")
-            recentMemories.forEach { mem ->
-                sb.append("- [${mem.category}] ${mem.rawText}\n")
+            recentMemories.forEach { text ->
+                sb.append("- ").append(text.take(240)).append('\n')
             }
         }
 

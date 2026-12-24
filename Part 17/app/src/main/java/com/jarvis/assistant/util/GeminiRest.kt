@@ -125,15 +125,19 @@ object GeminiRest {
                 }
                 val attemptMs = minOf(remaining, if (strong) 32_000L else 15_000L)
                 val outcome = callOnce(model, apiKey, payload, attemptMs)
+                val transient = outcome.kind == RETRY && outcome.message.startsWith("HTTP 50")
+                val recovered = if (transient && deadline - SystemClock.elapsedRealtime() > 4_000L) {
+                    callOnce(model, apiKey, payload, minOf(deadline - SystemClock.elapsedRealtime(), 8_000L))
+                } else outcome
                 coroutineContext.ensureActive()
-                if (outcome.kind == OK) return@withContext Reply(outcome.json, null, null, model)
-                if (outcome.kind == KEY_PROBLEM) return@withContext Reply(null, "KEY", outcome.message, model)
-                if (outcome.kind == BLOCKED) return@withContext Reply(null, "BLOCKED", outcome.message, model)
-                if (outcome.cooldownMs > 0L) {
-                    val until = SystemClock.elapsedRealtime() + outcome.cooldownMs
+                if (recovered.kind == OK) return@withContext Reply(recovered.json, null, null, model)
+                if (recovered.kind == KEY_PROBLEM) return@withContext Reply(null, "KEY", recovered.message, model)
+                if (recovered.kind == BLOCKED) return@withContext Reply(null, "BLOCKED", recovered.message, model)
+                if (recovered.cooldownMs > 0L) {
+                    val until = SystemClock.elapsedRealtime() + recovered.cooldownMs
                     routing.cooldown.merge(model, until) { a, b -> maxOf(a, b) }
                 }
-                notes.add(model + " -> " + outcome.message)
+                notes.add(model + " -> " + recovered.message)
             }
             Reply(null, "FAILED", notes.joinToString("; ").take(600), null)
         }

@@ -778,11 +778,12 @@ class JarvisConversationService : Service() {
         val app = application as? JarvisApp ?: return ""
         return withContext(Dispatchers.IO) {
             val memoryContext = app.memoryManager.getSystemPromptContext()
+            val pendingPlan = com.jarvis.assistant.automation.features.TaskTools.pendingLine(app)
             val favSong = preferences.favoriteSong
             com.jarvis.assistant.util.PromptGenerator.generateSystemPrompt(
                 personality = preferences.personality,
                 userName = preferences.userName,
-                memoryContext = memoryContext + Evolution.voice(app) +
+                memoryContext = memoryContext + pendingPlan + Evolution.voice(app) +
                     "\nWhen asked to check JARVIS for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
                 favoriteSong = favSong,
                 userBirthday = preferences.userBirthday,
@@ -1152,6 +1153,7 @@ class JarvisConversationService : Service() {
                             if (isStopCommand(userText)) {
                                 Log.i("JarvisService", "Detected explicit stop/cancel in user speech: '$userText'. Aborting all tasks.")
                                 cancelAllActiveTools()
+                                com.jarvis.assistant.automation.features.TaskTools.cancelSaved(this@JarvisConversationService)
                                 // Part 16: "stop" also cuts the spoken answer right now
                                 suppressAudioUntilTurnComplete = true
                                 audioPlayer?.flush()
@@ -2945,7 +2947,7 @@ class JarvisConversationService : Service() {
 
     private fun isStopCommand(text: String): Boolean {
         val clean = text.lowercase(Locale.ROOT).trim().trimEnd('.', '!', '?')
-        if (clean in setOf("ఆపు", "ఆగు", "ఆపేయ్", "ఒక్క నిమిషం", "జార్విస్ ఆపు", "జార్విస్ ఆగు", "ఆపెయ్", "ఆగండి", "aapu", "aagu", "jarvis aapu", "jarvis aagu")) return true
+        if (clean in setOf("ఆపు", "ఆగు", "ఆపేయ్", "పని ఆపు", "ఒక్క నిమిషం", "జార్విస్ ఆపు", "జార్విస్ ఆగు", "ఆపెయ్", "ఆగండి", "aapu", "aagu", "jarvis aapu", "jarvis aagu")) return true
         val patterns = listOf(
             "stop", "ruk jao", "ruko", "cancel", "abort", "pause",
             "bas karo", "thahar", "hold on", "ruk ja", "band karo"

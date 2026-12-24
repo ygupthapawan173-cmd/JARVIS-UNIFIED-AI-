@@ -38,7 +38,9 @@ object FeatureTools {
     )
 
     fun handles(name: String): Boolean =
-        name in NAMES || MoreTools.handles(name) || BotFeatures.handles(name) || com.jarvis.assistant.pro.ProTools.handles(name) ||
+        name in NAMES || MoreTools.handles(name) || BotFeatures.handles(name) || TaskTools.handles(name) ||
+            com.jarvis.assistant.google.GoogleTools.handles(name) ||
+            com.jarvis.assistant.pro.ProTools.handles(name) ||
             (name.startsWith("plugin_") && com.jarvis.assistant.pro.PluginManager.handles(
                 com.jarvis.assistant.JarvisApp.instance, name
             ))
@@ -66,7 +68,8 @@ object FeatureTools {
     }
 
     fun declarations(): List<JSONObject> =
-        baseDeclarations() + MoreTools.declarations() + BotFeatures.declarations() + com.jarvis.assistant.pro.ProTools.declarations().filter {
+        baseDeclarations() + MoreTools.declarations() + BotFeatures.declarations() + TaskTools.declarations() +
+            com.jarvis.assistant.google.GoogleTools.declarations() + com.jarvis.assistant.pro.ProTools.declarations().filter {
             com.jarvis.assistant.pro.QuantProAccess.allowsTool(com.jarvis.assistant.JarvisApp.instance, it.optString("name"))
         } +
             com.jarvis.assistant.pro.PluginManager.declarations(com.jarvis.assistant.JarvisApp.instance)
@@ -189,6 +192,27 @@ object FeatureTools {
             } catch (e: Exception) {
                 Log.e(TAG, "Tool $name failed: ${e.message}", e)
                 result.put("success", false)
+                result.put("message", "Error: ${e.message}")
+                return true
+            }
+        }
+        if (TaskTools.handles(name)) {
+            try {
+                return TaskTools.execute(context, name, args, result)
+            } catch (e: Exception) {
+                Log.e(TAG, "Tool $name failed: ${e.message}", e)
+                result.put("success", false)
+                result.put("message", "Error: ${e.message}")
+                return true
+            }
+        }
+        if (com.jarvis.assistant.google.GoogleTools.handles(name)) {
+            try {
+                return com.jarvis.assistant.google.GoogleTools.execute(context, name, args, result)
+            } catch (e: Exception) {
+                Log.e(TAG, "Tool $name failed: ${e.message}", e)
+                result.put("success", false)
+                result.put("connected", false)
                 result.put("message", "Error: ${e.message}")
                 return true
             }

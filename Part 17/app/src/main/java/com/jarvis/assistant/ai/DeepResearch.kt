@@ -60,7 +60,7 @@ object DeepResearch {
         return if (ans.ok) {
             val answer = if (omittedForBudget) ans.text!! +
                 "\n\nSome search responses were omitted to keep their citations complete." else ans.text!!
-            AiResult(ResearchInputPolicy.appendSources(answer, list, retrievedAt), null)
+            AiResult(ResearchInputPolicy.appendSources(answer + "\n\n" + SourceCorroboration.notice(sources.keys.toList()), list, retrievedAt), null)
         } else ans
     }
 }
