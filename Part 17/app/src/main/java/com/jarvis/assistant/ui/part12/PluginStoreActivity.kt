@@ -3,6 +3,7 @@ package com.jarvis.assistant.ui.part12
 import android.content.Context
 import android.os.Bundle
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -97,20 +98,27 @@ class PluginStoreActivity : AppCompatActivity() {
     private var tab = 0
     private var category = ""
     private var loading = false
-    private val cyan = Color.rgb(65, 225, 255)
-    private val ink = Color.rgb(5, 15, 35)
-    private val muted = Color.rgb(176, 197, 226)
+    private val page = Color.WHITE
+    private val text = Color.rgb(28, 31, 38)
+    private val muted = Color.rgb(107, 114, 128)
+    private val line = Color.rgb(230, 232, 238)
+    private val wash = Color.rgb(244, 245, 247)
     private fun dp(n: Int) = UiKit.dp(this, n)
     private fun gradient(a: Int, b: Int = a, r: Int = 18) =
         GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(a, b)).apply {
             cornerRadius = dp(r).toFloat()
         }
+    private fun card() = GradientDrawable().apply {
+        setColor(page)
+        cornerRadius = dp(16).toFloat()
+        setStroke(dp(1), line)
+    }
     private fun stack(horizontal: Boolean = false) = LinearLayout(this).apply {
         orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         if (horizontal) gravity = Gravity.CENTER_VERTICAL
     }
     private fun flex() = LinearLayout.LayoutParams(0, -2, 1f)
-    private fun label(value: String, size: Int = 14, tint: Int = Color.WHITE, bold: Boolean = false) =
+    private fun label(value: String, size: Int = 14, tint: Int = text, bold: Boolean = false) =
         TextView(this).apply {
             text = value
             textSize = size.toFloat()
@@ -118,11 +126,10 @@ class PluginStoreActivity : AppCompatActivity() {
             if (bold) typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(3), 0, dp(3))
         }
-    private fun action(value: String, click: () -> Unit) = label(value, 14, ink, true).apply {
-        background = gradient(cyan, Color.rgb(40, 193, 255), 26)
+    private fun action(value: String, click: () -> Unit) = label(value, 14, text).apply {
         gravity = Gravity.CENTER
-        minHeight = dp(48)
-        setPadding(dp(15), dp(6), dp(15), dp(6))
+        minHeight = dp(36)
+        setPadding(dp(8), dp(4), dp(8), dp(4))
         setOnClickListener { click() }
     }
 
@@ -132,7 +139,7 @@ class PluginStoreActivity : AppCompatActivity() {
         tab = savedInstanceState?.getInt("tab") ?: 0
         category = savedInstanceState?.getString("category").orEmpty()
         val root = stack()
-        root.background = gradient(Color.rgb(9, 29, 65), ink, 0)
+        root.setBackgroundColor(page)
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
                 androidx.core.view.WindowInsetsCompat.Type.displayCutout())
@@ -140,13 +147,13 @@ class PluginStoreActivity : AppCompatActivity() {
             insets
         }
         val header = stack(true)
-        header.addView(label("‹", 32).apply {
+        header.addView(label("‹", 20).apply {
             contentDescription = "Back"
             gravity = Gravity.CENTER_VERTICAL
             setOnClickListener { finish() }
         }, dp(48), dp(54))
-        header.addView(label("Plugin Store", 21, bold = true), flex())
-        header.addView(label("⋮", 26).apply {
+        header.addView(label("Plugin Store", 17), flex())
+        header.addView(label("⋮", 18).apply {
             gravity = Gravity.CENTER
             contentDescription = "Store options"
             setOnClickListener { anchor ->
@@ -163,11 +170,11 @@ class PluginStoreActivity : AppCompatActivity() {
         }, dp(48), dp(54))
         root.addView(header)
         search = UiKit.input(this, "Search plugins", savedInstanceState?.getString("query").orEmpty()).apply {
-            background = gradient(Color.rgb(20, 45, 82), r = 28)
-            setTextColor(Color.WHITE)
+            background = gradient(wash, r = 12)
+            setTextColor(text)
             setHintTextColor(muted)
-            setPadding(dp(18), dp(10), dp(14), dp(10))
-            minHeight = dp(48)
+            setPadding(dp(16), dp(8), dp(12), dp(8))
+            minHeight = dp(40)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
             doAfterTextChanged { render(true) }
         }
@@ -344,25 +351,26 @@ class PluginStoreActivity : AppCompatActivity() {
     } == true
 
     private fun heading(title: String) {
-        col.addView(label(title, 19, bold = true).apply {
-            setPadding(0, dp(18), 0, dp(10))
+        col.addView(label(title, 15).apply {
+            setPadding(0, dp(16), 0, dp(8))
         })
     }
 
     private fun icon(p: Item, size: Int): TextView {
-        val (symbol, color) = when {
-            "ayurveda" in p.id -> "🌿" to 0x137B5D
-            "quant" in p.id -> "📈" to 0x00768D
-            "planner" in p.id -> "📅" to 0xA65D15
-            "study" in p.id -> "📚" to 0x5441B6
-            "voice" in p.id -> "🎙" to 0x155EBF
-            "studio" in p.id || "coder" in p.id -> "</>" to 0x5142C1
-            "knowledge" in p.id -> "🌐" to 0x12609F
-            else -> p.name.take(1).uppercase() to 0x2865B1
+        val symbol = when {
+            "ayurveda" in p.id -> "🌿"
+            "quant" in p.id -> "📈"
+            "planner" in p.id -> "📅"
+            "study" in p.id -> "📚"
+            "voice" in p.id -> "🎙"
+            "studio" in p.id || "coder" in p.id -> "</>"
+            "knowledge" in p.id -> "🌐"
+            else -> p.name.take(1).uppercase()
         }
-        return label(symbol, size / 3, bold = true).apply {
+        return label(symbol, size / 3).apply {
             gravity = Gravity.CENTER
-            background = gradient(color or Color.BLACK, Color.rgb(18, 35, 78), size / 4)
+            background = gradient(wash, r = size / 2)
+            setTextColor(text)
             layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
@@ -370,16 +378,16 @@ class PluginStoreActivity : AppCompatActivity() {
 
     private fun featured(p: Item) {
         val panel = stack(true).apply {
-            background = gradient(Color.rgb(66, 49, 157), Color.rgb(0, 99, 150), 22)
-            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = card()
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             setOnClickListener { details(p) }
         }
         val copy = stack()
-        copy.addView(label("Featured", 13, cyan, true))
-        copy.addView(label(p.name, 20, bold = true).apply { maxLines = 3 })
+        copy.addView(label("Featured", 12, muted))
+        copy.addView(label(p.name, 16).apply { maxLines = 3 })
         copy.addView(action("View") { details(p) }, -2, -2)
         panel.addView(copy, flex())
-        panel.addView(icon(p, 76))
+        panel.addView(icon(p, 48))
         col.addView(panel)
     }
 
@@ -411,7 +419,7 @@ class PluginStoreActivity : AppCompatActivity() {
         line.addView(icon(p, 50))
         val copy = stack()
         copy.setPadding(dp(12), 0, dp(8), 0)
-        copy.addView(label(p.name, 15, bold = true).apply {
+        copy.addView(label(p.name, 15).apply {
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
@@ -430,10 +438,10 @@ class PluginStoreActivity : AppCompatActivity() {
             p.id !in local || newer(p) -> line.addView(action(if (newer(p)) "Update" else "Install") {
                 review(listOf(p))
             })
-            else -> line.addView(label("Installed", 13, cyan))
+            else -> line.addView(label("Installed", 13, muted))
         }
         col.addView(line)
-        col.addView(View(this).apply { setBackgroundColor(0x263AAFEA) }, -1, dp(1))
+        col.addView(View(this).apply { setBackgroundColor(line) }, -1, dp(1))
     }
 
     private fun render(reset: Boolean = false) {
@@ -441,9 +449,11 @@ class PluginStoreActivity : AppCompatActivity() {
         col.removeAllViews()
         tabs.forEachIndexed { i, button ->
             button.isSelected = i == tab
-            button.setTextColor(if (i == tab) cyan else muted)
-            button.typeface = if (i == tab) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            button.setBackgroundColor(if (i == tab) 0x222FE1FF else Color.TRANSPARENT)
+            button.setTextColor(if (i == tab) text else muted)
+            button.typeface = Typeface.DEFAULT
+            button.paintFlags = if (i == tab) button.paintFlags or Paint.UNDERLINE_TEXT_FLAG
+                else button.paintFlags and Paint.UNDERLINE_TEXT_FLAG.inv()
+            button.setBackgroundColor(Color.TRANSPARENT)
         }
         val query = search.text.toString().trim()
         fun match(p: Item) = StoreSearch.matches(query, p.name, p.id, p.description, p.category)
@@ -474,7 +484,7 @@ class PluginStoreActivity : AppCompatActivity() {
             1 -> {
                 if (category.isEmpty()) {
                     for ((name, group) in visible.groupBy { it.category.ifBlank { "Other" } }.toSortedMap()) {
-                        col.addView(label(name.replaceFirstChar { it.uppercase() } + "  ·  " + group.size + "   ›", 17).apply {
+                        col.addView(label(name.replaceFirstChar { it.uppercase() } + "  ·  " + group.size + "   ›", 15).apply {
                             minHeight = dp(60)
                             gravity = Gravity.CENTER_VERTICAL
                             setOnClickListener { category = name; render(true) }
@@ -507,12 +517,12 @@ class PluginStoreActivity : AppCompatActivity() {
     private fun details(p: Item) {
         val content = stack().apply { setPadding(dp(20), dp(20), dp(20), dp(20)) }
         val dialog = AlertDialog.Builder(this).setView(ScrollView(this).apply {
-            setBackgroundColor(ink)
+            setBackgroundColor(page)
             addView(content)
         }).create()
         content.addView(icon(p, 72))
-        content.addView(label(p.name, 21, bold = true))
-        content.addView(label(listOf(p.category, p.version).filter { it.isNotBlank() }.joinToString(" · "), 14, cyan))
+        content.addView(label(p.name, 17))
+        content.addView(label(listOf(p.category, p.version).filter { it.isNotBlank() }.joinToString(" · "), 14, muted))
         val installed = local[p.id]
         val raw = if (p.jva.isNotEmpty()) p.jva else runCatching { JvaPlugins.rawText(this, p.id) }.getOrNull().orEmpty()
         if (p.jva.isNotEmpty() && (installed == null || newer(p))) {
@@ -521,24 +531,24 @@ class PluginStoreActivity : AppCompatActivity() {
                 review(listOf(p))
             })
         }
-        content.addView(label("About this plugin", 17, bold = true))
+        content.addView(label("About this plugin", 15))
         content.addView(label(p.description.ifBlank { "No description provided." }, 15, muted))
         if (raw.isNotBlank()) {
             val tools = runCatching { JSONObject(raw).optJSONArray("tools") }.getOrNull()
             if (tools != null && tools.length() > 0) {
-                content.addView(label("Voice tools", 17, bold = true))
+                content.addView(label("Voice tools", 15))
                 val names = (0 until tools.length()).mapNotNull { i ->
                     tools.optJSONObject(i)?.optString("name")?.replace('_', ' ')
                 }
                 content.addView(label(names.joinToString(" · "), 14, muted))
             }
-            content.addView(label("Permissions", 17, bold = true))
+            content.addView(label("Permissions", 15))
             content.addView(label(permissions(raw), 14, muted))
         }
         if (installed != null) {
-            content.addView(label("Installed " + installed.version, 15, cyan))
+            content.addView(label("Installed " + installed.version, 15, muted))
             content.addView(UiKit.pluginSwitch(this, p.id, p.name) { dialog.dismiss(); render() }.apply {
-                setTextColor(Color.WHITE)
+                setTextColor(text)
             })
             if (p.id in missing) content.addView(UiKit.repairToolsButton(this, p.id, p.name) {
                 dialog.dismiss()
@@ -562,7 +572,7 @@ class PluginStoreActivity : AppCompatActivity() {
                 }
             })
         }
-        content.addView(label("Close", 15, cyan).apply {
+        content.addView(label("Close", 15, muted).apply {
             gravity = Gravity.CENTER
             minHeight = dp(48)
             setOnClickListener { dialog.dismiss() }

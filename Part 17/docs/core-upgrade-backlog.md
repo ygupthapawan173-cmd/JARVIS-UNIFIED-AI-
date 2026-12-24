@@ -140,3 +140,7 @@ The phone can remember a spoken procedure, list it, and run it. Risky saved step
 ## 9.0.36 — Small home bot
 
 A small bot with two eyes wanders on the existing home screen. Welcome, weather, the action row and the voice orb stay. Touches pass through the bot. No new screen, permission or dependency.
+
+## 9.0.37 — Quiet plugin store
+
+The plugin store is a light page with regular-weight type. Titles, tabs, featured cards and install actions are no longer bold cyan blocks. Install, search and the catalog behave as before. The home orb is unchanged.
