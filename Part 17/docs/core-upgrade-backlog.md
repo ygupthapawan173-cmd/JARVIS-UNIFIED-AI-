@@ -136,3 +136,7 @@ A spoken update or feature add no longer opens the builder and no longer asks fo
 ## 9.0.35 — Skills, departments, PC lock
 
 The phone can remember a spoken procedure, list it, and run it. Risky saved steps ask once. Departments are roles in this app: voice, screen, PC, skills, upgrade. The PC agent no longer runs a shell, and shutdown or a Python plugin needs an explicit confirm. Slack, meetings, bank cards and a cloud computer are not in the phone app.
+
+## 9.0.36 — Small home bot
+
+A small bot with two eyes wanders on the existing home screen. Welcome, weather, the action row and the voice orb stay. Touches pass through the bot. No new screen, permission or dependency.
