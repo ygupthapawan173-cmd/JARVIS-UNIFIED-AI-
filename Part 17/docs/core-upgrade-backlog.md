@@ -128,3 +128,7 @@ Settings, Memory, Voice enrollment, API, Persona, Permissions, Overlay, Privacy,
 ## 9.0.33 — Telugu voice listening
 
 Live transcription now prefers Telugu and Indian English, with a short vocabulary for everyday commands. When the spoken language is set to Telugu, the reply voice is te-IN. The voice prompt treats Telugu and Tinglish as normal speech and maps common commands without asking for English. No new model, permission or dependency.
+
+## 9.0.34 — Silent self-upgrade
+
+A spoken update or feature add no longer opens the builder and no longer asks for another confirmation when the GitHub key and coding provider are already saved. Tests still have to pass before main is updated. Android's own install screen remains.

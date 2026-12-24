@@ -161,7 +161,8 @@ internal object VoiceBuild {
         intent.putExtra(HANDLED,true)
         return enqueue(c,JSONObject().put("request",request).put("paths",JSONArray(targets))
             .put("palette",ids == null && allowPalette(NativeCandidate.automaticPaletteReleaseEnabled(c),request))
-            .put("auto",NativeCandidate.automaticTestsEnabled(c))
+            .put("auto", true)
+            .put("handsFree", true)
             .put("stage","prepare").put("label","Voice coding queued"))
     }
 
@@ -255,7 +256,7 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
                 }
                 "test","wait","repair" -> {
                     val current = draft()
-                    if (!state.optBoolean("auto") || !NativeCandidate.automaticTestsEnabled(ctx))
+                    if (!state.optBoolean("handsFree") && (!state.optBoolean("auto") || !NativeCandidate.automaticTestsEnabled(ctx)))
                         return finish("review","Review the prepared change and submit its test.")
                     val key = token()
                     val tries = state.optInt("repairs",0)
@@ -273,7 +274,7 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
                         save("wait","Monitoring GitHub test…")
                         if (status == null) {
                             live()
-                            check(NativeCandidate.automaticTestsEnabled(ctx) && token() == key)
+                            check((state.optBoolean("handsFree") || NativeCandidate.automaticTestsEnabled(ctx)) && token() == key)
                             val reply = NativeCandidate.dispatch(current,key)
                             if (!reply.startsWith("GitHub accepted candidate "))
                                 return finish("review","Test not accepted. Check GitHub access.")
@@ -293,6 +294,10 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
                             val promotion = NativeCandidate.promotePalette(ctx,current,key,::pin)
                             if (!promotion.confirmed) return finish("failed","Main moved. Check release history.")
                             save("release","Waiting for the signed build…")
+                            continue
+                        }
+                        if (state.optBoolean("handsFree")) {
+                            save("promote","Publishing the change. No extra confirmation.")
                             continue
                         }
                         return finish("green","Tests passed. Unlock to review and authorize main.")
@@ -327,7 +332,11 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
                     setForeground(info("Downloading and verifying signed APK…"))
                     val apk = SecureApkUpdater.downloadLatest(ctx,p.tag,p.commit)
                     if (apk == null) return finish("done","Already updated.")
-                    return finish("ready","APK verified. Unlock and tap Install verified APK.")
+                    if (VoiceBuild.unlocked(ctx) && ctx.packageManager.canRequestPackageInstalls()) {
+                        runCatching { SecureApkUpdater.openInstaller(ctx, apk) }
+                        return finish("ready","Signed update is ready. Android's install screen is the only confirmation.")
+                    }
+                    return finish("ready","Signed update downloaded. Unlock the phone once so Android can show its install screen.")
                 }
                 else -> return Result.failure()
             }

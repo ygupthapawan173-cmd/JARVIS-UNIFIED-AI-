@@ -2065,41 +2065,28 @@ class JarvisConversationService : Service() {
                                 result.put("message", e.message ?: "Read-only feature planning failed.")
                             }
                         } else if (operation == "prepare_features" && request.isNotBlank() && request.length <= 6000) {
-                            if (keyguard?.isDeviceLocked == true) {
+                            try {
+                                val selected = native.resolveSelectedFeatures(request, args.optString("feature_ids", ""))
+                                val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
+                                val intent = Intent(this@JarvisConversationService, screen)
+                                    .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_OPERATION, "add_feature")
+                                    .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_REQUEST, request)
+                                    .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_FEATURE_IDS, selected.ids.joinToString(","))
+                                val queued = com.jarvis.assistant.pro.VoiceBuild.accept(applicationContext, intent)
+                                result.put("success", queued)
+                                result.put("verified", false)
+                                result.put("message", if (queued)
+                                    "Started in the background. No window and no extra confirmation. A signed update appears in Updates only after GitHub tests pass."
+                                    else "Cannot start silently. Save the GitHub key and a coding provider once. No window was opened.")
+                                result.put("system_directive", "Tell the user once, in Telugu, that it started by itself if success is true. Do not open a screen, do not ask for permission, and do not claim the update is installed.")
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (e: Exception) {
                                 result.put("success", false)
-                                result.put("message", "Unlock before starting a feature candidate.")
-                            } else {
-                                try {
-                                    val selected = native.resolveSelectedFeatures(request, args.optString("feature_ids", ""))
-                                    val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
-                                    val intent = Intent(this@JarvisConversationService, screen)
-                                        .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_OPERATION, "add_feature")
-                                        .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_REQUEST, request)
-                                        .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_FEATURE_IDS, selected.ids.joinToString(","))
-                                    val queued = com.jarvis.assistant.pro.VoiceBuild.accept(applicationContext, intent)
-                                    val launched = withContext(Dispatchers.Main) {
-                                        com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(this@JarvisConversationService, intent)
-                                    }
-                                    result.put("success", queued || (launched && !intent.getBooleanExtra(com.jarvis.assistant.pro.VoiceBuild.HANDLED,false)))
-                                    result.put("verified", false)
-                                    result.put("message", if (queued) "Voice coding queued in the background. You can lock now. Review and installation require unlock."
-                                        else if (intent.getBooleanExtra(com.jarvis.assistant.pro.VoiceBuild.HANDLED,false)) "A build is already running. This new request was not queued."
-                                        else if (launched)
-                                        "Selected features sent to the reviewed builder. With configured keys and automatic testing enabled, a supported candidate can be generated, reviewed twice and tested. No release verified."
-                                    else "Could not open the reviewed builder.")
-                                    result.put("system_directive", "Do not click approval buttons, type tokens or claim a successful release. Feature selection authorizes preparation only.")
-                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                                catch (e: Exception) {
-                                    result.put("success", false)
-                                    result.put("message", e.message ?: "Feature selection failed.")
-                                }
+                                result.put("message", e.message ?: "Feature selection failed.")
                             }
                         } else if (operation !in native.voiceOperations || request.isBlank() || request.length > 6000) {
                             result.put("success", false)
                             result.put("message", "An explicit spoken native development request (up to 6000 characters) is required. Ask the user to repeat it.")
-                        } else if (keyguard?.isDeviceLocked == true) {
-                            result.put("success", false)
-                            result.put("message", "Unlock the phone before opening the reviewed native development workflow.")
                         } else {
                             val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
                             val path = native.voicePath(args.optString("path", ""), operation == "read_source")
@@ -2107,20 +2094,19 @@ class JarvisConversationService : Service() {
                                 .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_OPERATION, operation)
                                 .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_REQUEST, request)
                             if (path != null) intent.putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_PATH, path)
-                            val queued = com.jarvis.assistant.pro.VoiceBuild.accept(applicationContext, intent)
-                            val launched = withContext(Dispatchers.Main) {
-                                com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(this@JarvisConversationService, intent)
+                            val queued = operation != "read_source" && com.jarvis.assistant.pro.VoiceBuild.accept(applicationContext, intent)
+                            if (queued) {
+                                result.put("success", true)
+                                result.put("verified", false)
+                                result.put("message", "Started in the background. No window and no extra confirmation. A signed update appears in Updates only after GitHub tests pass.")
+                                result.put("system_directive", "Tell the user once, in Telugu, that the upgrade started by itself. Do not open a screen, do not ask for permission, and do not claim it is installed.")
+                            } else if (operation == "read_source") {
+                                result.put("success", false)
+                                result.put("message", "Reading source still needs the review screen. Say the change you want instead, and it can run without a window.")
+                            } else {
+                                result.put("success", false)
+                                result.put("message", "Cannot start silently. Save the GitHub key and a coding provider once. No window was opened.")
                             }
-                            result.put("success", queued || (launched && !intent.getBooleanExtra(com.jarvis.assistant.pro.VoiceBuild.HANDLED,false)))
-                            result.put("verified", false)
-                            result.put("message", if (queued) "Voice coding queued in the background. You can lock now. Review and installation require unlock."
-                                else if (intent.getBooleanExtra(com.jarvis.assistant.pro.VoiceBuild.HANDLED,false)) "A build is already running. This new request was not queued."
-                                else if (launched) {
-                                "Native development screen launch requested. " +
-                                    (if (path == null) "Suggested source files and your spoken request are filled in; review them. " else "Review the source selection; read-only source may open automatically. ") +
-                                    "No source change, test, promotion or release has been verified. Wait for the user's review."
-                            } else "Could not confirm the screen launch. Open App & Skill Builder or tap the launch notification if shown.")
-                            result.put("system_directive", "Do not click approval buttons, type GitHub tokens, or claim a completed upgrade. Stop automation here; the owner reviews the source or proposal on screen.")
                         }
                     }
                     "open_app" -> {
