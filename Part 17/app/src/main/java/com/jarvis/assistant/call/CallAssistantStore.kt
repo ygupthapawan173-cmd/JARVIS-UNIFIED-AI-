@@ -13,7 +13,47 @@ object CallAssistantStore {
     const val NOTHING = "Nothing"
 
     class Fav(val name: String, val number: String)
-    class LogEntry(val time: Long, val number: String, val status: String, val reason: String, val language: String)
+    class LogEntry(
+        val time: Long,
+        val number: String,
+        val status: String,
+        val reason: String,
+        val language: String,
+        val intent: String = classifyIntent(reason, number),
+        val reply: String = ""
+    )
+
+    private val SPAM_TERMS = listOf(
+        "loan", "credit card", "insurance", "lottery", "prize", "kyc", "otp",
+        "telemarketer", "promotional", "offer", "రుణం", "లాటరీ", "ఆఫర్"
+    )
+    private val DELIVERY_TERMS = listOf(
+        "delivery", "parcel", "courier", "amazon", "flipkart", "swiggy", "zomato",
+        "bluedart", "order", "package", "డెలివరీ", "పార్శిల్"
+    )
+    private val URGENT_TERMS = listOf(
+        "urgent", "emergency", "hospital", "accident", "immediately", "asap", "అత్యవసరం"
+    )
+    private val WORK_TERMS = listOf(
+        "meeting", "office", "project", "interview", "hr", "client", "ఆఫీస్", "మీటింగ్"
+    )
+
+    fun isLikelySpam(text: String): Boolean {
+        val lower = text.lowercase()
+        return SPAM_TERMS.any { lower.contains(it) }
+    }
+
+    fun classifyIntent(reason: String, number: String): String {
+        val lower = reason.lowercase()
+        return when {
+            isLikelySpam(lower) -> "SPAM"
+            URGENT_TERMS.any { lower.contains(it) } -> "URGENT"
+            DELIVERY_TERMS.any { lower.contains(it) } -> "DELIVERY"
+            WORK_TERMS.any { lower.contains(it) } -> "WORK"
+            digits(number).length in 3..6 -> "SERVICE"
+            else -> "PERSONAL"
+        }
+    }
 
     private fun p(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -104,14 +144,38 @@ object CallAssistantStore {
             val a = JSONArray(p(c).getString("log", "[]"))
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
-                out.add(LogEntry(o.optLong("t"), o.optString("n"), o.optString("s"), o.optString("r"), o.optString("l")))
+                val reason = o.optString("r")
+                val num = o.optString("n")
+                out.add(
+                    LogEntry(
+                        o.optLong("t"),
+                        num,
+                        o.optString("s"),
+                        reason,
+                        o.optString("l"),
+                        o.optString("i").ifBlank { classifyIntent(reason, num) },
+                        o.optString("rp")
+                    )
+                )
             }
         } catch (e: Exception) { }
         return out
     }
     fun addLog(c: Context, e: LogEntry) {
         val l = (listOf(e) + log(c)).take(60)
-        val a = JSONArray(); l.forEach { a.put(JSONObject().put("t", it.time).put("n", it.number).put("s", it.status).put("r", it.reason).put("l", it.language)) }
+        val a = JSONArray(); l.forEach {
+            a.put(
+                JSONObject().put("t", it.time).put("n", it.number).put("s", it.status)
+                    .put("r", it.reason).put("l", it.language).put("i", it.intent).put("rp", it.reply)
+            )
+        }
         p(c).edit().putString("log", a.toString()).apply()
+    }
+
+    fun recentSummary(c: Context, hours: Int = 24): List<String> {
+        val cutoff = System.currentTimeMillis() - hours * 3_600_000L
+        return log(c).filter { it.time >= cutoff }.take(6).map {
+            "[${it.intent}] ${it.number}: ${it.reason}"
+        }
     }
 }

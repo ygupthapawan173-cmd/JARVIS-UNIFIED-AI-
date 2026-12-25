@@ -308,19 +308,20 @@ Listen to the audio and answer ONLY with JSON (no markdown):
                 extra = if (sent) " (text message sent to the caller)" else ""
             }
         }
-        if (test) t("test complete: " + reason.take(300)) else finish(ctx, name, status, reason + extra, language, number)
+        if (test) t("test complete: " + reason.take(300)) else finish(ctx, name, status, reason + extra, language, number, reply)
         } finally {
             if (!test) { @Suppress("DEPRECATION") try { audio.isSpeakerphoneOn = previousSpeaker } catch (_: Exception) { } }
         }
     }
 
-    private fun finish(ctx: Context, name: String, status: String, reason: String, language: String, number: String) {
-        CallAssistantStore.addLog(ctx, CallAssistantStore.LogEntry(System.currentTimeMillis(), name.ifBlank { number }, status, reason, language))
-        val text = (if (status == CallAssistantStore.NOTHING) "$name called." else "$name called while you were $status.") + "\nMessage: $reason" + if (language.isNotBlank()) "\nLanguage: $language" else ""
+    private fun finish(ctx: Context, name: String, status: String, reason: String, language: String, number: String, reply: String = "") {
+        val intentBadge = CallAssistantStore.classifyIntent(reason, number)
+        CallAssistantStore.addLog(ctx, CallAssistantStore.LogEntry(System.currentTimeMillis(), name.ifBlank { number }, status, reason, language, intentBadge, reply))
+        val text = (if (status == CallAssistantStore.NOTHING) "$name [$intentBadge] called." else "$name [$intentBadge] called while you were $status.") + "\nMessage: $reason" + if (language.isNotBlank()) "\nLanguage: $language" else ""
         val fwd = CallAssistantStore.forwardNumber(ctx)
         if (fwd.isNotBlank()) sendSms(fwd, "THOR: " + text.replace("\n", " | "))
-        ChatNotifier.show(ctx, "Call handled by THOR", text, onlyInBackground = false)
-        if (PhoneLink.isConfigured(ctx)) kotlinx.coroutines.runBlocking { PhoneLink.call(ctx, "/notify", JSONObject().put("title", "Call handled by THOR").put("text", text), 10L) }
+        ChatNotifier.show(ctx, "Call handled by THOR ($intentBadge)", text, onlyInBackground = false)
+        if (PhoneLink.isConfigured(ctx)) kotlinx.coroutines.runBlocking { PhoneLink.call(ctx, "/notify", JSONObject().put("title", "Call handled by THOR ($intentBadge)").put("text", text), 10L) }
         CallAssistantStore.trace(ctx, "done: notification sent and saved in the call log")
     }
 

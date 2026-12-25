@@ -25,10 +25,12 @@ internal object QuantLocalMarketStore {
                 if(d.sessionDatesOnly) report.put("session_date",Instant.ofEpochMilli(bars.last().at)
                     .atZone(java.time.ZoneId.of("Asia/Kolkata")).toLocalDate().toString())
                     .put("session_timezone","Asia/Kolkata").put("as_of_is_ordering_marker",true)
+                val sma20 = closes.takeLast(20).average()
+                val sma50 = closes.takeLast(50).average()
                 report.put("as_of",Instant.ofEpochMilli(bars.last().at).toString())
                     .put("instrument_type",if(QuantLocalMarketData.isIndex(d)) "index" else "stock")
-                    .put("metrics",JSONObject().put("last_close",closes.last()).put("sma20",closes.takeLast(20).average())
-                        .put("sma50",closes.takeLast(50).average()))
+                    .put("metrics",JSONObject().put("last_close",closes.last()).put("sma20",sma20)
+                        .put("sma50",sma50).put("regime",classifyRegime(closes)))
                     .put("historical_scenario",QuantSignalJson.scenario(QuantSignalResearch.scenario(bars)))
                     .put("scenario_evaluation",QuantScenarioEvaluation.evaluate(bars))
                     .put("model_forecast",QuantSignalJson.forecast(QuantSignalResearch.forecast(closes,QuantOnnxScorer::score)))
@@ -52,5 +54,21 @@ internal object QuantLocalMarketStore {
             if(r.optString("market")==market && r.optString("symbol")==symbol && r.opt("orders_enabled")==false &&
                 Instant.parse(r.getString("as_of")).toEpochMilli() in 1..System.currentTimeMillis()) r else null
         } catch (_:Exception){null}
+    }
+
+    private fun classifyRegime(closes: List<Double>): String {
+        if (closes.size < 25) return "INSUFFICIENT_DATA"
+        val fast = closes.takeLast(10).average()
+        val slow = closes.takeLast(25).average()
+        val trend = if (slow > 0.0) (fast / slow - 1.0) else 0.0
+        val rets = closes.takeLast(21).zipWithNext().mapNotNull { (a, b) -> if (a > 0.0) (b / a - 1.0) else null }
+        val mean = if (rets.isNotEmpty()) rets.average() else 0.0
+        val sd = if (rets.size >= 2) kotlin.math.sqrt(rets.sumOf { (it - mean) * (it - mean) } / (rets.size - 1)) else 0.0
+        return when {
+            sd >= 0.03 -> "HIGH_VOLATILITY"
+            trend >= 0.015 -> "TRENDING_UP"
+            trend <= -0.015 -> "TRENDING_DOWN"
+            else -> "SIDEWAYS"
+        }
     }
 }

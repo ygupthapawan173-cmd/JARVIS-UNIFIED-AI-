@@ -72,8 +72,11 @@ object OfflineAssistant {
         phrases += listOf(
             "flashlight on", "flashlight off", "torch on", "torch off",
             "what time is it", "what is the time", "what is the date", "tell me the time", "today date",
-            "battery", "battery level", "volume up", "volume down", "mute",
-            "go home", "stop", "cancel", "timer one hour"
+            "battery", "battery level", "storage", "free storage",
+            "notes", "my notes", "todo", "my todos",
+            "volume up", "volume down", "mute",
+            "go home", "stop", "cancel", "timer one hour",
+            "driving mode on", "driving mode off"
         )
         for (app in APP_WORDS) phrases += "open $app"
         for (word in NUMBER_WORDS.keys) phrases += "timer $word minutes"
@@ -140,7 +143,7 @@ object OfflineAssistant {
         }, 7000)
     }
 
-    /** Runs a recognised phrase and returns the sentence to speak back. */
+    /** Runs a recognised phrase (English or Telugu) and returns the sentence to speak back. */
     fun handle(context: Context, phrase: String): String {
         val text = phrase.lowercase(Locale.ROOT).trim()
         Log.i(TAG, "offline phrase: " + text)
@@ -153,20 +156,81 @@ object OfflineAssistant {
                     "Okay."
                 }
             }
-            text.contains("flashlight") || text.contains("torch") -> torch(context, text.endsWith("on"))
+            text.contains("flashlight") || text.contains("torch") || text.contains("టార్చ్") -> {
+                val off = text.endsWith("off") || text.contains("ఆపు") || text.contains("బంద్")
+                torch(context, !off)
+            }
             text.startsWith("timer") -> timer(context, text)
-            text.contains("time") -> "It is " + SimpleDateFormat("h:mm a", Locale.US).format(Date()) + "."
-            text.contains("date") -> SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(Date()) + "."
-            text.contains("battery") -> {
+            text.contains("time") || text.contains("టైం") || text.contains("సమయం") ->
+                "It is " + SimpleDateFormat("h:mm a", Locale.US).format(Date()) + "."
+            text.contains("date") || text.contains("తేదీ") ->
+                SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(Date()) + "."
+            text.contains("battery") || text.contains("బ్యాటరీ") -> {
                 val b = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
                 val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
                 if (level >= 0 && scale > 0) "Battery is at " + (level * 100 / scale) + " percent." else "I could not read the battery."
             }
+            text.contains("storage") -> {
+                val stat = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+                val freeGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
+                String.format(Locale.US, "%.1f GB of storage is free.", freeGb)
+            }
+            text.contains("driving mode") -> {
+                val on = !text.endsWith("off")
+                SafetyGuard.setDrivingMode(context, on)
+                if (on) "Driving mode turned on." else "Driving mode turned off."
+            }
+            text.contains("note") || text.contains("నోట్స్") -> {
+                val notes = com.jarvis.assistant.automation.features.ProductivityStore.load(
+                    com.jarvis.assistant.automation.features.ProductivityStore.NOTE
+                )
+                if (notes.length() == 0) "No offline notes saved yet."
+                else (0 until minOf(notes.length(), 3)).joinToString("; ") {
+                    notes.optJSONObject(it)?.optString("text").orEmpty()
+                }.let { "Latest notes: $it." }
+            }
+            text.contains("todo") -> {
+                val todos = com.jarvis.assistant.automation.features.ProductivityStore.load(
+                    com.jarvis.assistant.automation.features.ProductivityStore.TODO
+                )
+                val open = (0 until todos.length()).mapNotNull { todos.optJSONObject(it) }
+                    .filter { !it.optBoolean("done", false) }
+                if (open.isEmpty()) "All to-do items are clear."
+                else "You have ${open.size} open tasks, starting with: ${open.first().optString("text")}."
+            }
+            quickMath(text) != null -> quickMath(text)!!
             text.startsWith("volume") || text == "mute" -> volume(context, text)
+            text.startsWith("call ") -> {
+                val digits = text.removePrefix("call ").trim().filter { it.isDigit() || it == '+' }
+                if (digits.length >= 3) {
+                    launch(context, Intent(Intent.ACTION_DIAL, Uri.parse("tel:$digits")))
+                    "Opening dialer for $digits."
+                } else {
+                    launch(context, Intent(Intent.ACTION_DIAL))
+                    "Opening phone dialer."
+                }
+            }
             text.startsWith("open ") -> openApp(context, text.removePrefix("open ").trim())
-            else -> "Sorry, offline I only understand a few commands like flashlight, time, battery, volume, timer and open an app."
+            else -> "Offline mode understands flashlight, time, date, battery, storage, notes, to-dos, quick math, driving mode, volume, timer, and opening apps."
         }
+    }
+
+    internal fun quickMath(text: String): String? {
+        val m = Regex("(-?\\d+(?:\\.\\d+)?)\\s*(?:\\+|plus|minus|-|\\*|times|x|/|divided by)\\s*(-?\\d+(?:\\.\\d+)?)").find(text)
+            ?: return null
+        val a = m.groupValues[1].toDoubleOrNull() ?: return null
+        val b = m.groupValues[2].toDoubleOrNull() ?: return null
+        val raw = m.value
+        val res = when {
+            raw.contains("+") || raw.contains("plus") -> a + b
+            raw.contains("minus") || raw.contains(" - ") || Regex("\\d\\s*-\\s*\\d").containsMatchIn(raw) -> a - b
+            raw.contains("*") || raw.contains("times") || raw.contains(" x ") -> a * b
+            raw.contains("/") || raw.contains("divided by") -> if (b == 0.0) return "Cannot divide by zero." else a / b
+            else -> return null
+        }
+        val formatted = if (res % 1.0 == 0.0) res.toLong().toString() else String.format(Locale.US, "%.2f", res)
+        return "The answer is $formatted."
     }
 
     private fun launch(context: Context, intent: Intent): Boolean {

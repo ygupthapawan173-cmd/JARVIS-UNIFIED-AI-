@@ -77,6 +77,13 @@ object AiSettings {
         p(context).edit().putString("url_" + provider.id, url.trim()).apply()
     }
 
+    /** When true, failed cloud calls automatically try a configured local/LAN Custom (Ollama/OpenAI-compatible) server. */
+    fun localFallbackEnabled(context: Context): Boolean = p(context).getBoolean("local_fallback", true)
+
+    fun setLocalFallbackEnabled(context: Context, enabled: Boolean) {
+        p(context).edit().putBoolean("local_fallback", enabled).apply()
+    }
+
     /** True when the active provider has everything it needs. */
     fun isReady(context: Context): Boolean {
         val prov = active(context)

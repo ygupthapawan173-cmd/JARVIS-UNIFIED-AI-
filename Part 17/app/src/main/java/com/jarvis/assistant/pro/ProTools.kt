@@ -22,6 +22,7 @@ object ProTools {
         "look_and_answer", "plan_task",
         "schedule_reminder", "schedule_task", "list_scheduled", "cancel_scheduled",
         "pc_status", "pc_run", "pc_open", "pc_files",
+        "pc_search_files", "pc_telemetry", "pc_clipboard", "pc_sync", "pc_watch",
         "code_list_files", "code_read_file", "code_write_file", "code_edit_file", "code_delete_file", "code_run_js",
         "plugin_list", "qox_open_terminal", "qox_record_research", "qox_track_levels", "qox_backend_report"
     )
@@ -107,6 +108,43 @@ object ProTools {
             ),
             listOf("action", "path")
         ),
+        FeatureTools.decl(
+            "pc_search_files",
+            "Searches for files by name inside the paired PC workspace (e.g. find resume.pdf).",
+            mapOf(
+                "query" to p("STRING", "Part of the filename to search for."),
+                "path" to p("STRING", "Optional starting sub-folder (default .).")
+            ),
+            listOf("query")
+        ),
+        FeatureTools.decl(
+            "pc_telemetry",
+            "Checks live CPU, RAM, disk space, battery and load telemetry on the paired PC."
+        ),
+        FeatureTools.decl(
+            "pc_clipboard",
+            "Reads from or pushes text to the paired PC clipboard (action: get or set).",
+            mapOf(
+                "action" to p("STRING", "get or set."),
+                "text" to p("STRING", "Text to put on PC clipboard (for set).")
+            ),
+            listOf("action")
+        ),
+        FeatureTools.decl(
+            "pc_sync",
+            "Zero-cloud AES-GCM encrypted sync of notes, to-dos, expenses, macros and memories between phone and paired PC.",
+            mapOf("action" to p("STRING", "push or pull.")),
+            listOf("action")
+        ),
+        FeatureTools.decl(
+            "pc_watch",
+            "Runs a long build or script on the paired PC in the background and alerts the phone when it completes.",
+            mapOf(
+                "command" to p("STRING", "Command to run and watch on PC."),
+                "folder" to p("STRING", "Optional sub-folder.")
+            ),
+            listOf("command")
+        ),
         FeatureTools.decl("code_list_files", "Lists files in the Coding Agent workspace on the phone."),
         FeatureTools.decl(
             "code_read_file",
@@ -170,6 +208,11 @@ object ProTools {
             "pc_run" -> pcRun(context, args, result)
             "pc_open" -> pcOpen(context, args, result)
             "pc_files" -> pcFiles(context, args, result)
+            "pc_search_files" -> pcSearchFiles(context, args, result)
+            "pc_telemetry" -> pcTelemetry(context, result)
+            "pc_clipboard" -> pcClipboard(context, args, result)
+            "pc_sync" -> pcSync(context, args, result)
+            "pc_watch" -> pcWatch(context, args, result)
             "code_list_files" -> codeList(context, result)
             "code_read_file" -> codeRead(context, args, result)
             "code_write_file" -> codeWrite(context, args, result)
@@ -418,6 +461,88 @@ object ProTools {
             }
             else -> FeatureTools.fail(result, "action must be list, read or write.")
         }
+    }
+
+    private suspend fun pcSearchFiles(context: Context, args: JSONObject, result: JSONObject) {
+        val query = args.optString("query", "").trim()
+        if (query.length < 2) {
+            FeatureTools.fail(result, "Provide at least 2 characters to search PC files.")
+            return
+        }
+        val body = JSONObject().put("query", query).put("path", args.optString("path", ".").ifBlank { "." })
+        val reply = PhoneLink.call(context, "/files/search", body, 20L)
+        if (!reply.ok) {
+            FeatureTools.fail(result, reply.text)
+            return
+        }
+        result.put("success", true)
+        result.put("data", reply.text.take(3500))
+        result.put("untrusted_content", true)
+    }
+
+    private suspend fun pcTelemetry(context: Context, result: JSONObject) {
+        val reply = PhoneLink.call(context, "/telemetry", JSONObject(), 12L)
+        if (!reply.ok) {
+            FeatureTools.fail(result, reply.text)
+            return
+        }
+        result.put("success", true)
+        result.put("telemetry", reply.text.take(1500))
+        result.put("message", "PC telemetry fetched.")
+    }
+
+    private suspend fun pcClipboard(context: Context, args: JSONObject, result: JSONObject) {
+        val action = args.optString("action", "get").lowercase(Locale.ROOT).trim()
+        if (action == "set") {
+            val text = args.optString("text", "")
+            val ok = SecurityGate.approve(context, "Copy text to PC clipboard", text.take(160), false)
+            if (!ok) {
+                FeatureTools.fail(result, "Clipboard push canceled by user.")
+                return
+            }
+            val reply = PhoneLink.call(context, "/clipboard/set", JSONObject().put("text", text), 10L)
+            if (reply.ok) FeatureTools.ok(result, "Copied text to PC clipboard.") else FeatureTools.fail(result, reply.text)
+        } else {
+            val reply = PhoneLink.call(context, "/clipboard/get", JSONObject(), 10L)
+            if (!reply.ok) {
+                FeatureTools.fail(result, reply.text)
+                return
+            }
+            result.put("success", true)
+            result.put("clipboard", reply.text.take(2500))
+            result.put("untrusted_content", true)
+        }
+    }
+
+    private suspend fun pcSync(context: Context, args: JSONObject, result: JSONObject) {
+        val action = args.optString("action", "push").lowercase(Locale.ROOT).trim()
+        val res = if (action == "pull") PhoneLinkSync.pullEncryptedSnapshot(context) else PhoneLinkSync.pushEncryptedSnapshot(context)
+        if (res.optBoolean("ok")) {
+            result.put("success", true)
+            result.put("sync", res)
+            result.put("message", res.optString("message", "Encrypted sync completed."))
+        } else {
+            FeatureTools.fail(result, res.optString("error", "Encrypted sync failed."))
+        }
+    }
+
+    private suspend fun pcWatch(context: Context, args: JSONObject, result: JSONObject) {
+        val command = args.optString("command", "").trim()
+        if (command.isEmpty()) {
+            FeatureTools.fail(result, "What command should I watch on your PC?")
+            return
+        }
+        val allowed = SecurityGate.approve(
+            context, "Watch background command on PC", command, SecurityGate.isDestructive(command)
+        )
+        if (!allowed) {
+            FeatureTools.fail(result, "The user did not allow this command.")
+            return
+        }
+        val body = JSONObject().put("cmd", command).put("cwd", args.optString("folder", ""))
+        val reply = PhoneLink.call(context, "/watch", body, 15L)
+        if (reply.ok) FeatureTools.ok(result, "Started watching '$command' on PC. You'll be notified when it finishes.")
+        else FeatureTools.fail(result, reply.text)
     }
 
     // ------------------------------------------------------------------ coding agent

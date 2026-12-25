@@ -360,6 +360,14 @@ class MemoryManager(
         }
     }
 
+    suspend fun semanticSearch(query: String, limit: Int = 8): List<MemoryEntity> {
+        val all = repository.getAllMemories()
+        if (query.isBlank() || all.isEmpty()) return all.take(limit)
+        val rankedTexts = MemoryRank.semanticSelect(query, all.map { it.rawText }, limit)
+        val byText = all.associateBy { it.rawText }
+        return rankedTexts.mapNotNull { byText[it] }
+    }
+
     /**
      * Builds the complete prompt context for Gemini Live.
      * Contains:
@@ -369,7 +377,7 @@ class MemoryManager(
      */
     suspend fun getSystemPromptContext(): String {
         val query = shortTermHistory.value.lastOrNull { it.userTranscript.isNotBlank() }?.userTranscript.orEmpty()
-        val recentMemories = MemoryRank.select(query, repository.getPromptMemories().map { it.rawText }, 5)
+        val recentMemories = MemoryRank.semanticSelect(query, repository.getPromptMemories().map { it.rawText }, 6)
         val favSong = FavoriteSongPolicy.knownFavorite(preferences.favoriteSong) ?: "Not specified yet"
         val sb = StringBuilder("\n[USER PERSONAL PROFILE & MEMORY CORE - PERMANENT STORAGE]:\n")
         sb.append("- User's Preferred Name: ${preferences.userName.ifBlank { "Not specified yet" }}\n")

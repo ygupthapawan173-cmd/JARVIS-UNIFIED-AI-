@@ -304,6 +304,7 @@ class QuantTerminalActivity : AppCompatActivity() {
         root.addView(top)
         root.addView(label("S O V E R E I G N", 23f, cyan, true))
         root.addView(label("QUANT OMEGA X   /   RESEARCH TERMINAL", 11f, muted))
+        root.addView(label(com.jarvis.assistant.pro.DailyDigest.nseIstSessionLabel(), 11f, cyan))
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         controls.addView(label("Refresh quotes", 13f, cyan).apply { setOnClickListener { refreshQuotes() } }, LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(label("Import report", 13f, cyan).apply { setOnClickListener { reportPicker.launch(arrayOf("application/json", "text/plain")) } }, LinearLayout.LayoutParams(0, -2, 1f))

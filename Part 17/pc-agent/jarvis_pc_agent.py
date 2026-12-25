@@ -678,6 +678,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/plugins/get": self.r_plugin_get, "/notify": self.r_notify, "/monitor": self.r_monitor, "/windows/list": self.r_win_list, "/windows/action": self.r_win_action,
                 "/web/send": self.r_web_send, "/web/status": self.r_web_status, "/web/toggle": self.r_web_toggle, "/web/replies": self.r_replies, "/screenshot": self.r_screenshot, "/files/put_b64": self.r_put_b64, "/files/get_b64": self.r_get_b64, "/clipboard/get": self.r_clip_get,
                 "/clipboard/set": self.r_clip_set, "/input/text": self.r_type, "/input/key": self.r_key, "/input/mouse": self.r_mouse, "/power": self.r_power, "/state": self.r_state,
+                "/files/search": self.r_files_search, "/telemetry": self.r_telemetry, "/sync/push": self.r_sync_push, "/sync/pull": self.r_sync_pull, "/watch": self.r_watch,
             }
             route = routes.get(self.path)
             if route is None:
@@ -894,6 +895,83 @@ class Handler(BaseHTTPRequestHandler):
         path.write_text(content, encoding="utf-8")
         log("WRITE " + str(path))
         return {"ok": True, "path": str(path), "bytes": len(content.encode("utf-8"))}
+
+    def r_files_search(self, body):
+        """Search file names safely within the PC workspace."""
+        query = str(body.get("query", "")).strip().lower()
+        if len(query) < 2:
+            raise ValueError("search query must be at least 2 characters")
+        base = safe_path(str(body.get("path", ".") or "."))
+        if not base.is_dir():
+            raise ValueError("not a folder")
+        skip_dirs = {".git", "node_modules", "__pycache__", ".gradle", "build", ".venv", "venv"}
+        hits = []
+        root_dir = Path(STATE["root"]).resolve()
+        for cur, dirs, files in os.walk(base):
+            dirs[:] = [d for d in dirs if d not in skip_dirs]
+            for fn in files:
+                if query in fn.lower():
+                    p = Path(cur) / fn
+                    try:
+                        rel = str(p.resolve().relative_to(root_dir))
+                    except Exception:
+                        rel = fn
+                    hits.append({"path": rel, "size": p.stat().st_size})
+                    if len(hits) >= 40:
+                        return {"ok": True, "matches": hits, "truncated": True}
+        return {"ok": True, "matches": hits, "truncated": False}
+
+    def r_telemetry(self, body):
+        """Returns PC telemetry (CPU, RAM, disk, uptime/load, battery)."""
+        data = system_monitor()
+        data["ok"] = True
+        data["cpu_count"] = os.cpu_count()
+        return data
+
+    def r_sync_push(self, body):
+        """Stores an opaque client-encrypted sync envelope on the paired PC (zero cloud)."""
+        if not isinstance(body, dict) or not body.get("ct") or not body.get("iv"):
+            raise ValueError("invalid encrypted sync envelope")
+        raw = json.dumps(body)
+        if len(raw.encode("utf-8")) > 900_000:
+            raise ValueError("sync snapshot too large")
+        APP_DIR.mkdir(parents=True, exist_ok=True)
+        (APP_DIR / "encrypted_sync.json").write_text(raw, encoding="utf-8")
+        log("SYNC PUSH saved encrypted snapshot (%d bytes)" % len(raw))
+        return {"ok": True, "bytes": len(raw)}
+
+    def r_sync_pull(self, body):
+        """Returns the previously stored encrypted sync envelope."""
+        sync_file = APP_DIR / "encrypted_sync.json"
+        if not sync_file.is_file():
+            return {"ok": True, "snapshot": None}
+        return {"ok": True, "snapshot": json.loads(sync_file.read_text(encoding="utf-8"))}
+
+    def r_watch(self, body):
+        """Starts a safe workspace command asynchronously and sends completion alert to phone outbox."""
+        cmd = str(body.get("cmd", "")).strip()
+        if not cmd:
+            raise ValueError("empty command")
+        parts = split_command(cmd)
+        if BLOCKED.search(cmd) and not STATE["unsafe"]:
+            raise ValueError("blocked by the agent")
+        cwd = safe_path(str(body.get("cwd", "") or "."))
+        timeout = max(5, min(int(body.get("timeout", 300)), 900))
+        log("WATCH " + cmd + "  (in " + str(cwd) + ")")
+
+        def runner():
+            try:
+                done = subprocess.run(parts, shell=False, cwd=str(cwd), capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace")
+                msg = "PC task finished (code %d): %s" % (done.returncode, cmd[:60])
+                tail = (done.stdout or done.stderr or "").strip()[-240:]
+                if tail:
+                    msg += "\n" + tail
+                send_to_phone(msg, "notify")
+            except Exception as exc:
+                send_to_phone("PC watched task failed (%s): %s" % (cmd[:40], str(exc)[:140]), "notify")
+
+        threading.Thread(target=runner, daemon=True).start()
+        return {"ok": True, "message": "Watching task in background; phone will be notified on completion."}
 
 
 def start_server(port: int):

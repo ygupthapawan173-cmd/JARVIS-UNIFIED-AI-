@@ -44,19 +44,33 @@ object AiClient {
         strong: Boolean = true
     ): AiResult = withContext(Dispatchers.IO) {
         val key = AiSettings.key(context, provider)
-        if (key.isEmpty() && provider != AiProvider.CUSTOM) {
-            return@withContext AiResult(null, "No " + provider.label + " API key yet. Open Settings > AI Providers and paste one.")
-        }
-        try {
-            when (provider) {
-                AiProvider.GEMINI -> gemini(key, system, messages, strong, AiSettings.model(context, provider))
-                AiProvider.ANTHROPIC -> anthropic(context, key, system, messages)
-                else -> openAiCompatible(context, provider, key, system, messages)
+        val primary = if (key.isEmpty() && provider != AiProvider.CUSTOM) {
+            AiResult(null, "No " + provider.label + " API key yet. Open Settings > AI Providers and paste one.")
+        } else {
+            try {
+                when (provider) {
+                    AiProvider.GEMINI -> gemini(key, system, messages, strong, AiSettings.model(context, provider))
+                    AiProvider.ANTHROPIC -> anthropic(context, key, system, messages)
+                    else -> openAiCompatible(context, provider, key, system, messages)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AiResult(null, e.javaClass.simpleName + ": " + (e.message ?: "").take(160))
             }
+        }
+        if (primary.ok || provider == AiProvider.CUSTOM) return@withContext primary
+        val canFallback = AiSettings.localFallbackEnabled(context) &&
+            AiSettings.baseUrl(context, AiProvider.CUSTOM).isNotBlank() &&
+            AiSettings.model(context, AiProvider.CUSTOM).isNotBlank() &&
+            messages.none { it.docBase64 != null }
+        if (!canFallback) return@withContext primary
+        return@withContext try {
+            openAiCompatible(context, AiProvider.CUSTOM, AiSettings.key(context, AiProvider.CUSTOM), system, messages)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            AiResult(null, e.javaClass.simpleName + ": " + (e.message ?: "").take(160))
+        } catch (_: Exception) {
+            primary
         }
     }
 

@@ -34,7 +34,9 @@ object FeatureTools {
     private val NAMES = setOf(
         "set_alarm", "set_timer", "create_calendar_event", "compose_sms",
         "get_device_status", "open_system_panel", "get_crypto_price",
-        "convert_currency", "daily_briefing", "export_memories"
+        "convert_currency", "daily_briefing", "export_memories",
+        "semantic_memory_search", "safety_control", "expense_tracker",
+        "call_vault_summary", "macro_manage"
     )
 
     fun handles(name: String): Boolean =
@@ -154,11 +156,54 @@ object FeatureTools {
         ),
         decl(
             "daily_briefing",
-            "Collects data for a morning briefing: date/time, battery, weather, Bitcoin and Ethereum prices and the user's saved routines. Then summarise it warmly in the user's language.",
+            "Collects full morning/evening briefing: date/time, battery, weather, Google Calendar, Call Vault, notifications, expenses, to-dos, NSE market status and crypto prices. Then summarise warmly in the user's language."
         ),
         decl(
             "export_memories",
             "Opens the share sheet with all of the user's saved memories as JSON text so they can back them up."
+        ),
+        decl(
+            "semantic_memory_search",
+            "Searches saved long-term memories semantically (even if exact words differ) in English or Telugu.",
+            mapOf("query" to prop("STRING", "Topic, person, trip, date or keyword to search.")),
+            listOf("query")
+        ),
+        decl(
+            "safety_control",
+            "Controls Driving Mode (driving_on / driving_off / status) or prepares an Emergency SOS SMS with live location and battery (action=sos).",
+            mapOf(
+                "action" to prop("STRING", "driving_on, driving_off, status, or sos."),
+                "contact" to prop("STRING", "Optional emergency phone number for SOS."),
+                "note" to prop("STRING", "Optional SOS note.")
+            ),
+            listOf("action")
+        ),
+        decl(
+            "expense_tracker",
+            "Local private INR/UPI expense tracker: add an expense, parse a bank/UPI debit SMS text, or get today's/monthly summary.",
+            mapOf(
+                "action" to prop("STRING", "add, parse_sms, or summary."),
+                "amount" to prop("NUMBER", "Expense amount (for add)."),
+                "category" to prop("STRING", "Food, Travel, Bills, Medical, Shopping, or Other."),
+                "note" to prop("STRING", "Merchant or description, or raw UPI SMS text for parse_sms."),
+                "days" to prop("INTEGER", "Number of days for summary (default 30).")
+            ),
+            listOf("action")
+        ),
+        decl(
+            "call_vault_summary",
+            "Shows recent calls handled by THOR Call Assistant with caller intent badges (SPAM, DELIVERY, URGENT, WORK, PERSONAL) and spoken replies.",
+            mapOf("hours" to prop("INTEGER", "Lookback window in hours. Default 24."))
+        ),
+        decl(
+            "macro_manage",
+            "Saves, lists, runs, or deletes named multi-step app/UI macros (open:<app>, wait:<ms>, tap_text:<label>, scroll:down/up). Running always asks user permission first.",
+            mapOf(
+                "action" to prop("STRING", "list, save, run, or delete."),
+                "name" to prop("STRING", "Macro name."),
+                "steps" to prop("STRING", "Comma-separated steps for save, e.g. 'open:youtube,wait:1200,scroll:down'.")
+            ),
+            listOf("action")
         )
     )
 
@@ -239,6 +284,11 @@ object FeatureTools {
                 "convert_currency" -> convertCurrency(args, result)
                 "daily_briefing" -> dailyBriefing(context, result)
                 "export_memories" -> exportMemories(context, result)
+                "semantic_memory_search" -> semanticMemorySearch(args, result)
+                "safety_control" -> safetyControl(context, args, result)
+                "expense_tracker" -> expenseTracker(args, result)
+                "call_vault_summary" -> callVaultSummary(context, args, result)
+                "macro_manage" -> macroManage(context, args, result)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Tool $name failed: ${e.message}", e)
@@ -491,36 +541,135 @@ object FeatureTools {
     }
 
     private suspend fun dailyBriefing(context: Context, result: JSONObject) {
-        deviceStatus(context, result)
-        try {
-            val w = LocationWeatherHelper.fetchWeather(context)
-            if (w != null) {
-                result.put("weather_city", w.cityName)
-                result.put("weather_temperature", w.temperature)
-                result.put("weather_condition", w.condition)
-            } else {
-                result.put("weather", "unavailable (location permission or signal missing)")
-            }
-        } catch (e: Exception) {
-            result.put("weather", "unavailable")
+        val digest = com.jarvis.assistant.pro.DailyDigest.collect(context)
+        for (key in digest.keys()) result.put(key, digest.get(key))
+    }
+
+    private suspend fun semanticMemorySearch(args: JSONObject, result: JSONObject) {
+        val query = args.optString("query", "").trim()
+        if (query.isEmpty()) {
+            fail(result, "Provide a query to search memories.")
+            return
         }
-        try {
-            CurrencyRepository.refreshAll(false)
-            val btc = CurrencyRepository.convert(1.0, "BTC", "USD")
-            val eth = CurrencyRepository.convert(1.0, "ETH", "USD")
-            if (btc != null) result.put("btc_usd", CurrencyRepository.formatNumber(btc))
-            if (eth != null) result.put("eth_usd", CurrencyRepository.formatNumber(eth))
-        } catch (e: Exception) {
-            Log.w(TAG, "briefing prices failed")
-        }
-        try {
-            val routines = JarvisApp.instance.memoryManager.getRoutineResponse()
-            if (routines.isNotBlank()) result.put("saved_routines", routines)
-        } catch (e: Exception) {
-            Log.w(TAG, "briefing routines failed")
+        val hits = JarvisApp.instance.memoryManager.semanticSearch(query, 8)
+        val arr = JSONArray()
+        for (m in hits) {
+            arr.put(JSONObject().put("category", m.category).put("text", m.rawText).put("saved_at", m.formattedDate))
         }
         result.put("success", true)
-        result.put("message", "Briefing data ready. Give a short, warm spoken summary in the user's language.")
+        result.put("matches", arr)
+        result.put("message", if (hits.isEmpty()) "No matching memories found." else "Found ${hits.size} semantically matching memories.")
+    }
+
+    private suspend fun safetyControl(context: Context, args: JSONObject, result: JSONObject) {
+        val action = args.optString("action", "status").lowercase(Locale.ROOT).trim()
+        when (action) {
+            "driving_on" -> {
+                com.jarvis.assistant.pro.SafetyGuard.setDrivingMode(context, true)
+                ok(result, "Driving mode enabled; Call Assistant status updated to Driving.")
+            }
+            "driving_off" -> {
+                com.jarvis.assistant.pro.SafetyGuard.setDrivingMode(context, false)
+                ok(result, "Driving mode disabled.")
+            }
+            "sos" -> com.jarvis.assistant.pro.SafetyGuard.triggerSos(
+                context,
+                args.optString("contact", ""),
+                args.optString("note", ""),
+                result
+            )
+            else -> {
+                result.put("success", true)
+                result.put("driving_mode", com.jarvis.assistant.pro.SafetyGuard.isDrivingMode(context))
+                result.put("sos_contact", com.jarvis.assistant.pro.SafetyGuard.trustedContact(context))
+                result.put("battery_percent", com.jarvis.assistant.pro.SafetyGuard.batteryPercent(context))
+                result.put("message", "Safety status ready.")
+            }
+        }
+    }
+
+    private fun expenseTracker(args: JSONObject, result: JSONObject) {
+        val action = args.optString("action", "summary").lowercase(Locale.ROOT).trim()
+        when (action) {
+            "add" -> {
+                val amount = args.optDouble("amount", 0.0)
+                if (amount <= 0.0 || amount.isNaN()) {
+                    fail(result, "Provide a valid positive expense amount.")
+                    return
+                }
+                val note = args.optString("note", "").trim()
+                val category = args.optString("category", "").trim()
+                    .ifBlank { com.jarvis.assistant.pro.ExpenseTracker.inferCategory(note) }
+                com.jarvis.assistant.pro.ExpenseTracker.add(amount, category, note)
+                ok(result, "Saved ₹$amount under $category.")
+            }
+            "parse_sms" -> {
+                val parsed = com.jarvis.assistant.pro.ExpenseTracker.parseFromText(args.optString("note", ""))
+                if (parsed == null) {
+                    fail(result, "Could not detect a debit/UPI expense in that text.")
+                    return
+                }
+                com.jarvis.assistant.pro.ExpenseTracker.add(parsed.amount, parsed.category, parsed.note)
+                result.put("success", true)
+                result.put("amount", parsed.amount)
+                result.put("category", parsed.category)
+                result.put("message", "Detected and saved ₹${parsed.amount} (${parsed.category}).")
+            }
+            else -> {
+                val days = args.optInt("days", 30).coerceIn(1, 365)
+                val summary = com.jarvis.assistant.pro.ExpenseTracker.summaryJson(days)
+                result.put("success", true)
+                result.put("summary", summary)
+                result.put("message", "Today: ₹${summary.optDouble("today_total")}, Last $days days: ₹${summary.optDouble("period_total")} across ${summary.optInt("count")} entries.")
+            }
+        }
+    }
+
+    private fun callVaultSummary(context: Context, args: JSONObject, result: JSONObject) {
+        val hours = args.optInt("hours", 24).coerceIn(1, 168)
+        val cutoff = System.currentTimeMillis() - hours * 3_600_000L
+        val entries = com.jarvis.assistant.call.CallAssistantStore.log(context).filter { it.time >= cutoff }
+        val arr = JSONArray()
+        var spamCount = 0
+        for (e in entries.take(20)) {
+            if (e.intent == "SPAM") spamCount++
+            arr.put(
+                JSONObject()
+                    .put("caller", e.number)
+                    .put("intent", e.intent)
+                    .put("reason", e.reason)
+                    .put("language", e.language)
+                    .put("reply", e.reply)
+            )
+        }
+        result.put("success", true)
+        result.put("count", entries.size)
+        result.put("spam_count", spamCount)
+        result.put("calls", arr)
+        result.put("message", if (entries.isEmpty()) "No handled calls in the last $hours hours." else "${entries.size} calls handled ($spamCount flagged SPAM).")
+    }
+
+    private suspend fun macroManage(context: Context, args: JSONObject, result: JSONObject) {
+        val action = args.optString("action", "list").lowercase(Locale.ROOT).trim()
+        val name = args.optString("name", "").trim()
+        when (action) {
+            "save" -> {
+                val steps = args.optString("steps", "").split(",").map { it.trim() }.filter { it.isNotBlank() }
+                val err = com.jarvis.assistant.pro.MacroStore.save(context, name, steps)
+                if (err != null) fail(result, err) else ok(result, "Macro '$name' saved with ${steps.size} steps.")
+            }
+            "run" -> com.jarvis.assistant.pro.MacroStore.run(context, name, result)
+            "delete" -> {
+                if (com.jarvis.assistant.pro.MacroStore.delete(context, name)) ok(result, "Deleted macro '$name'.")
+                else fail(result, "Macro '$name' not found.")
+            }
+            else -> {
+                val arr = com.jarvis.assistant.pro.MacroStore.list(context)
+                result.put("success", true)
+                result.put("macros", arr)
+                result.put("message", if (arr.length() == 0) "No macros saved yet." else "${arr.length()} saved macros.")
+            }
+        }
     }
 
     private suspend fun exportMemories(context: Context, result: JSONObject) {
