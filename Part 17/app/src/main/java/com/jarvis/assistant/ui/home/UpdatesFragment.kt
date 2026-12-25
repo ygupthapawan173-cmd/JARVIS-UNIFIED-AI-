@@ -37,10 +37,12 @@ class UpdatesFragment : Fragment() {
         val features = listOf(
             FeatureNotice("Installed version", "THOR " + installed,
                 "Downloads are checked against the release checksum and your installed app’s signing certificate before Android opens the installer."),
-            FeatureNotice("Voice and controls", "Telugu and English",
-                "Try “Thor, volume up” or “స్క్రోల్ పైకి చేయి”. Screen navigation needs Accessibility access."),
-            FeatureNotice("Plugins", "Restore missing voice tools",
-                "Open Settings → Plugins and choose Repair tools. The installed version and ON/OFF setting stay the same.")
+            FeatureNotice("Daily Life & Safety", "Morning Digest, Driving Mode, SOS & Ask THOR Share",
+                "Share any message or link to “Ask THOR” for instant scam checks & Telugu/English summaries, or ask for your Daily Digest and Call Vault summary."),
+            FeatureNotice("Brain, Expenses & Macros", "Semantic Memory, UPI Tracker & UI Macros",
+                "Includes bilingual Telugu/English offline commands, local UPI SMS expense tracking, SecurityGate-approved UI macros, and LAN/Ollama AI fallback."),
+            FeatureNotice("PC Link & Quant", "Zero-Cloud Sync, Telemetry & NSE IST Pulse",
+                "Run E2E encrypted Phone↔PC sync, inspect live PC CPU/RAM telemetry, watch long PC tasks, and see NSE IST hours & market regime analysis.")
         )
         val list = binding.updatesList
         list.removeAllViews()
