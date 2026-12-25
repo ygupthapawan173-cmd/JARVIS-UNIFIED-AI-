@@ -254,10 +254,12 @@ class JarvisConversationService : Service() {
         /** True while a foreground instance of this service exists in any mode. */
         fun isServiceRunning(): Boolean = activeInstance != null
 
-        fun sendTextMessage(text: String) {
-            val instance = activeInstance ?: return
-            val socket = instance.liveWebSocket ?: return
-            if (text.isBlank() || !socket.isSessionReady()) return
+        fun isSessionReady(): Boolean = activeInstance?.let { liveWebSocketReady(it) } == true
+
+        fun sendTextMessage(text: String): Boolean {
+            val instance = activeInstance ?: return false
+            val socket = instance.liveWebSocket ?: return false
+            if (text.isBlank() || !_isSessionOn.value || !socket.isSessionReady()) return false
             // An explicit in-app typed request is not a biometric match or lease renewal.
             synchronized(instance.voiceTurnGate) {
                 instance.beginOwnerTurn(trustedInput = true, inheritLease = false)
@@ -265,6 +267,7 @@ class JarvisConversationService : Service() {
             }
             socket.sendClientContent(text)
             JarvisApp.instance.chatRepository.addTurn(text, "")
+            return true
         }
 
         fun cancelActiveTaskFromOverlay() {

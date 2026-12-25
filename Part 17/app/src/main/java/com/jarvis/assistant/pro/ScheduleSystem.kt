@@ -181,7 +181,10 @@ object ScheduleManager {
                 .setContentIntent(open)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .build()
-            NotificationManagerCompat.from(context).notify(notificationId, n)
+            if (Build.VERSION.SDK_INT < 33 ||
+                androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                NotificationManagerCompat.from(context).notify(notificationId, n)
+            }
         } catch (e: Exception) {
             Log.w("ScheduleManager", "notify failed: " + e.message)
         }

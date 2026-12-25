@@ -191,11 +191,11 @@ object CommandParser {
 
         // 7. Memory Commands
         if (clean.startsWith("remember ") || clean.startsWith("remember that ")) {
-            val fact = input.replace(Regex("(?i)^(hey jarvis|jarvis|please)?\\s*(remember that|remember)\\s*"), "").trim()
+            val fact = input.replace(Regex("(?i)^(hey thor|thor|థోర్|hey jarvis|jarvis|please)?[,\\s]*(remember that|remember)\\s*"), "").trim()
             return ParsedCommandResult(JarvisCommand.Remember(fact), 0.95f, "MEMORY_REMEMBER")
         }
         if (clean.startsWith("forget ") || clean.startsWith("forget that ") || clean.startsWith("forget my ")) {
-            val target = input.replace(Regex("(?i)^(hey jarvis|jarvis|please)?\\s*(forget that|forget my|forget about|forget)\\s*"), "").trim()
+            val target = input.replace(Regex("(?i)^(hey thor|thor|థోర్|hey jarvis|jarvis|please)?[,\\s]*(forget that|forget my|forget about|forget)\\s*"), "").trim()
             return ParsedCommandResult(JarvisCommand.Forget(target), 0.95f, "MEMORY_FORGET")
         }
         if (clean == "what do you remember about me" || clean == "what do you remember" || clean == "tell me what you remember") {

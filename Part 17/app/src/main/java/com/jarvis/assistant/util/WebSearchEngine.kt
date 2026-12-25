@@ -42,7 +42,10 @@ object WebSearchEngine {
         .build()
 
     suspend fun search(query: String, detailed: Boolean): SearchResult {
-        val apiKey = try { JarvisApp.instance.preferences.apiKey } catch (e: Exception) { "" }
+        val appContext = JarvisApp.instance
+        val apiKey = try {
+            com.jarvis.assistant.ai.AiSettings.key(appContext, com.jarvis.assistant.ai.AiProvider.GEMINI)
+        } catch (e: Exception) { "" }
 
         val instruction = if (detailed) {
             "You are a research assistant. Search the web and write a thorough but well organised report: " +
@@ -55,7 +58,6 @@ object WebSearchEngine {
         }
 
         // Part 12: with ChatGPT / Claude / OpenRouter the live results come from DuckDuckGo and the active AI writes the answer.
-        val appContext = JarvisApp.instance
         val provider = com.jarvis.assistant.ai.AiSettings.active(appContext)
         if (provider != com.jarvis.assistant.ai.AiProvider.GEMINI) {
             val raw = fallbackSearch(query, "search through " + provider.label)

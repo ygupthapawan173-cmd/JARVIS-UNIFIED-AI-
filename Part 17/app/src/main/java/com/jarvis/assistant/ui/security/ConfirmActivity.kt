@@ -162,11 +162,11 @@ class ConfirmActivity : AppCompatActivity() {
             ).apply { setMargins(dp(12), dp(12), dp(12), dp(16)) }
         )
         setContentView(root)
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        answer(false)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                answer(false)
+            }
+        })
     }
 
     override fun onDestroy() {

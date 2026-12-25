@@ -10,9 +10,12 @@ import com.google.android.gms.common.api.Scope
 
 /** One account picker. A Cloud or device failure stays on screen as setup text. */
 class GoogleConnectActivity : Activity() {
+    private lateinit var statusText: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val text = TextView(this)
+        statusText = text
         text.setPadding(48, 48, 48, 48)
         text.text = "Opening Google…"
         setContentView(text)
@@ -42,22 +45,23 @@ class GoogleConnectActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != 41 || resultCode != RESULT_OK || data == null) {
-            GoogleSession.note(this, "Google sign-in was not finished.")
-            finish()
+            fail(statusText, "Google sign-in was not finished.")
             return
         }
         try {
             val result = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data)
             save(result.accessToken)
         } catch (e: ApiException) {
-            GoogleSession.note(this, reason(e))
-            finish()
+            fail(statusText, reason(e))
         }
     }
 
     private fun save(token: String?) {
+        if (token.isNullOrBlank()) {
+            fail(statusText, "Google returned no access token.")
+            return
+        }
         GoogleSession.save(this, token, 3600L)
-        if (token.isNullOrBlank()) GoogleSession.note(this, "Google returned no access token.")
         finish()
     }
 

@@ -136,7 +136,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return
             }
-            val apiKey = preferences.apiKey.trim()
+            val apiKey = com.jarvis.assistant.ai.AiSettings.key(context, com.jarvis.assistant.ai.AiProvider.GEMINI).trim()
             if (apiKey.isBlank()) {
                 // No spoken or written complaint: just show the API step of the welcome screen.
                 context.startActivity(android.content.Intent(context, com.jarvis.assistant.ui.part12.OnboardingActivity::class.java)

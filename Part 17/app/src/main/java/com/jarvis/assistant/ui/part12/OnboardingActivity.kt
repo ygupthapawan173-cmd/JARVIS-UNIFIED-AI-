@@ -76,11 +76,13 @@ class OnboardingActivity : AppCompatActivity() {
             topMargin = UiKit.dp(this@OnboardingActivity, 230); bottomMargin = UiKit.dp(this@OnboardingActivity, 60)
         })
         setContentView(root)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (step > 0) show(step - 1, forward = false) // the first page can not be left
+            }
+        })
         show(intent.getIntExtra(EXTRA_STEP, 0), forward = true)
     }
-
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (step > 0) show(step - 1, forward = false) }      // the first page can not be left
 
     // ------------------------------------------------------------------ steps
     private fun show(next: Int, forward: Boolean) {
@@ -199,6 +201,7 @@ class OnboardingActivity : AppCompatActivity() {
         val msg = UiKit.label(this, "", 12f, muted = true)
         col.addView(msg)
         var saved = false
+        var addedFallback = false
         fun accept() {
             AiSettings.setKey(this, provider, keyInput.text.toString().trim()); AiSettings.setActive(this, provider)
             saved = true; show(3, true)
@@ -212,7 +215,10 @@ class OnboardingActivity : AppCompatActivity() {
                 val r = com.jarvis.assistant.ai.AiClient.test(this@OnboardingActivity, provider)
                 if (r.ok) accept() else {
                     msg.text = "That key did not work: " + (r.error ?: "unknown error")
-                    if (!saved) col.addView(UiKit.chip(this@OnboardingActivity, "Use it anyway", false) { accept() })
+                    if (!saved && !addedFallback) {
+                        addedFallback = true
+                        col.addView(UiKit.chip(this@OnboardingActivity, "Use it anyway", false) { accept() })
+                    }
                 }
             }
         })

@@ -91,7 +91,7 @@ object ThorBrain {
         return if (words.size == 1) average >= 0.50 else average >= 0.45
     }
 
-    fun voskGrammar(): String = "[\"thor\", \"థోర్\", \"thor thor\", \"[unk]\"]"
+    fun voskGrammar(): String = "[\"thor\", \"hey thor\", \"థోర్\", \"thor thor\", \"[unk]\"]"
 
     fun stripSpokenPrefix(input: String): String = input
         .replace(Regex("^(?:థోర్|థోరు)[,\\s]+"), "")

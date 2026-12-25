@@ -153,6 +153,7 @@ class ApiConnectionActivity : AppCompatActivity() {
             else -> GeminiConstants.MODEL_3_1_FLASH
         }
 
+        com.jarvis.assistant.ai.AiSettings.setKey(this, com.jarvis.assistant.ai.AiProvider.GEMINI, key)
         preferences.apiKey = key
         preferences.aiModel = selectedModel
         preferences.customEndpoint = customEp

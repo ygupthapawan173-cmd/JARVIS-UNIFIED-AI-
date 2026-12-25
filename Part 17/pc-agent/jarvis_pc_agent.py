@@ -68,9 +68,11 @@ STATE = {
     "fp": "", "last_phone": "", "last_phone_at": 0.0, "fails": 0, "locked_until": 0.0,
     "phone": {"statuses": [], "selected": "", "assistant": False},   # "Now I am ..." state pushed by the phone
 }
+STATE_LOCK = threading.Lock()
 OUTBOX = []                      # messages for the phone: {"id","kind","text"}
 OUTBOX_COND = threading.Condition()
 REPLIES = []                     # answers that came back from the phone
+REPLIES_LOCK = threading.Lock()
 LISTENERS = []                   # GUI callbacks
 _ids = itertools.count(1)
 
@@ -629,17 +631,18 @@ class Handler(BaseHTTPRequestHandler):
     def r_pair(self, body):
         """Phone sends the 6-digit code over the pinned HTTPS channel and receives the secret token."""
         now = time.time()
-        if now < STATE["locked_until"]:
-            raise ValueError("too many wrong codes, try again in a few minutes")
-        if hmac.compare_digest(str(body.get("code", "")).encode(), STATE["code"].encode()):
-            STATE["fails"] = 0
-            log("a phone paired successfully")
-            emit("paired", self.client_address[0])
-            return {"ok": True, "token": STATE["token"], "name": socket.gethostname()}
-        STATE["fails"] += 1
-        if STATE["fails"] >= 5:
-            STATE["fails"], STATE["locked_until"] = 0, now + 300
-            log("pairing locked for 5 minutes (5 wrong codes)")
+        with STATE_LOCK:
+            if now < STATE["locked_until"]:
+                raise ValueError("too many wrong codes, try again in a few minutes")
+            if hmac.compare_digest(str(body.get("code", "")).encode(), STATE["code"].encode()):
+                STATE["fails"] = 0
+                log("a phone paired successfully")
+                emit("paired", self.client_address[0])
+                return {"ok": True, "token": STATE["token"], "name": socket.gethostname()}
+            STATE["fails"] += 1
+            if STATE["fails"] >= 5:
+                STATE["fails"], STATE["locked_until"] = 0, now + 300
+                log("pairing locked for 5 minutes (5 wrong codes)")
         time.sleep(0.8)
         raise ValueError("wrong code")
 
@@ -647,6 +650,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/pair":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
+                if length < 0:
+                    raise ValueError("invalid Content-Length")
                 body = json.loads(self.rfile.read(min(length, 2000)).decode("utf-8") or "{}") if length else {}
                 self._send(200, self.r_pair(body))
             except Exception as exc:
@@ -654,9 +659,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self._authorised():
             return
-        STATE["last_phone"], STATE["last_phone_at"] = self.client_address[0], time.time()
+        with STATE_LOCK:
+            STATE["last_phone"], STATE["last_phone_at"] = self.client_address[0], time.time()
         try:
             length = int(self.headers.get("Content-Length", "0"))
+            if length < 0:
+                self._send(400, {"ok": False, "error": "invalid Content-Length"})
+                return
             if length > MAX_BODY:
                 self._send(413, {"ok": False, "error": "request too large"})
                 return
@@ -693,8 +702,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def r_reply(self, body):
         item = {"to": int(body.get("to", 0)), "text": str(body.get("text", ""))[:8000]}
-        REPLIES.append(item)
-        del REPLIES[:-50]
+        with REPLIES_LOCK:
+            REPLIES.append(item)
+            del REPLIES[:-50]
         emit("reply", item)
         return {"ok": True}
 
@@ -792,7 +802,8 @@ class Handler(BaseHTTPRequestHandler):
         return {"ok": True}
 
     def r_replies(self, body):
-        return {"ok": True, "replies": REPLIES[-10:]}
+        with REPLIES_LOCK:
+            return {"ok": True, "replies": list(REPLIES[-10:])}
 
     def r_notify(self, body):
         """Phone -> PC push notification (chat replies, handled calls)."""
@@ -1033,7 +1044,7 @@ def run_gui(minimized: bool) -> bool:
             if it["has_html"] or it["has_python"]:
                 def go(pid=it["id"]):
                     try:
-                        add("Plugin", run_plugin(pid), "sys")
+                        add("Plugin", run_plugin(pid, confirm=True), "sys")
                     except Exception as exc:
                         add("Plugin", "failed: %s" % exc, "sys")
                 Pill(f, "Play / Run", go, on=True, width=110, height=32, bg=CARD).pack(anchor="w", padx=12, pady=8)

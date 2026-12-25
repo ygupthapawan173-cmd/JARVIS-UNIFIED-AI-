@@ -195,11 +195,10 @@ class ChatFragment : Fragment() {
         refreshAttachment()
 
         val ctx = requireContext().applicationContext
-        val liveGemini = !text.startsWith("/") && mode == "normal" && JarvisConversationService.isServiceRunning() &&
+        val liveGemini = !text.startsWith("/") && mode == "normal" && JarvisConversationService.isSessionReady() &&
             com.jarvis.assistant.ai.AiSettings.active(ctx) == com.jarvis.assistant.ai.AiProvider.GEMINI && file == null
-        if (liveGemini) {
-            JarvisConversationService.sendTextMessage(text)   // voice session is open: the answer is also spoken
-            return
+        if (liveGemini && JarvisConversationService.sendTextMessage(text)) {
+            return   // voice session is open: the answer is also spoken
         }
         val m = mode; mode = "normal"; refreshAttachment()
         JarvisApp.instance.appScope.launch { ChatEngine.send(ctx, text, file, m) }

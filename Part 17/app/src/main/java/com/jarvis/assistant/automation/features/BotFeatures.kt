@@ -53,7 +53,7 @@ object BotFeatures {
         FeatureTools.decl("list_departments", "List THOR departments. Telugu: విభాగాలు చెప్పు. These are roles in this app, not separate computers.")
     )
 
-    fun execute(context: Context, name: String, args: JSONObject, result: JSONObject): Boolean {
+    suspend fun execute(context: Context, name: String, args: JSONObject, result: JSONObject): Boolean {
         if (!handles(name)) return false
         when (name) {
             "teach_skill" -> teach(context, args, result)
@@ -102,7 +102,7 @@ object BotFeatures {
         result.put("message", "స్కిల్ గుర్తుంచుకున్నాను: $name")
     }
 
-    private fun run(context: Context, args: JSONObject, result: JSONObject) {
+    private suspend fun run(context: Context, args: JSONObject, result: JSONObject) {
         val name = cleanName(args.optString("name"))
         val items = load(context)
         var found: JSONObject? = null
@@ -115,11 +115,18 @@ object BotFeatures {
             result.put("message", "అలాంటి స్కిల్ లేదు.")
             return
         }
-        if (found.optBoolean("risky") && !args.optBoolean("confirm")) {
-            result.put("success", false)
-            result.put("needs_confirm", true)
-            result.put("message", "ఇది ప్రమాదకర పని. ఒకసారి అడిగి, అవును అంటేనే confirm=true తో మళ్ళీ పిలవండి.")
-            return
+        if (found.optBoolean("risky")) {
+            val ok = com.jarvis.assistant.security.SecurityGate.approve(
+                context,
+                "Run risky skill: $name",
+                found.optString("steps").take(300),
+                true
+            )
+            if (!ok) {
+                result.put("success", false)
+                result.put("message", "వినియోగదారు అనుమతి ఇవ్వలేదు.")
+                return
+            }
         }
         result.put("success", true)
         result.put("steps", found.optString("steps"))

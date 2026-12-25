@@ -144,10 +144,11 @@ class JarvisAccessibilityService : AccessibilityService() {
      */
     fun takeScreenCapture(callback: (Bitmap?) -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val executor = Executors.newSingleThreadExecutor()
             try {
                 takeScreenshot(
                     Display.DEFAULT_DISPLAY,
-                    Executors.newSingleThreadExecutor(),
+                    executor,
                     object : AccessibilityService.TakeScreenshotCallback {
                         override fun onSuccess(screenshotResult: AccessibilityService.ScreenshotResult) {
                             try {
@@ -161,17 +162,21 @@ class JarvisAccessibilityService : AccessibilityService() {
                             } catch (e: Exception) {
                                 Log.e(TAG, "Error wrapping hardware buffer screenshot: ${e.message}")
                                 callback(null)
+                            } finally {
+                                executor.shutdown()
                             }
                         }
 
                         override fun onFailure(errorCode: Int) {
                             Log.w(TAG, "takeScreenshot failed with errorCode: $errorCode")
+                            executor.shutdown()
                             callback(null)
                         }
                     }
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "takeScreenshot exception: ${e.message}")
+                executor.shutdown()
                 callback(null)
             }
         } else {

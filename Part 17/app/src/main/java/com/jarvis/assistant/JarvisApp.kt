@@ -100,8 +100,13 @@ class JarvisApp : Application() {
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var startedActivities = 0
+            private fun shouldApplyTheme(activity: android.app.Activity): Boolean =
+                activity !is com.jarvis.assistant.ui.security.ConfirmActivity &&
+                    activity !is com.jarvis.assistant.ui.popup.AnswerPopupActivity &&
+                    activity !is com.jarvis.assistant.updates.RecoveryActivity
+
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {
-                com.jarvis.assistant.util.ThemeManager.applyTheme(activity)
+                if (shouldApplyTheme(activity)) com.jarvis.assistant.util.ThemeManager.applyTheme(activity)
             }
             override fun onActivityStarted(activity: android.app.Activity) {
                 startedActivities++
@@ -112,7 +117,7 @@ class JarvisApp : Application() {
             }
             override fun onActivityResumed(activity: android.app.Activity) {
                 currentResumedActivity = activity
-                com.jarvis.assistant.util.ThemeManager.applyTheme(activity)
+                if (shouldApplyTheme(activity)) com.jarvis.assistant.util.ThemeManager.applyTheme(activity)
             }
             override fun onActivityPaused(activity: android.app.Activity) {
                 if (currentResumedActivity === activity) {

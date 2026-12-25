@@ -103,7 +103,7 @@ object GoogleTools {
             result.put("message", GoogleSession.statusMessage(context))
             return
         }
-        if (GooglePolicy.needsConfirm(name) && !args.optBoolean("confirm")) {
+        if (GooglePolicy.needsConfirm(name)) {
             val ok = SecurityGate.approve(context, name, args.toString().take(300), true)
             if (!ok) {
                 FeatureTools.fail(result, "The user did not allow " + name + ".")
@@ -112,12 +112,18 @@ object GoogleTools {
         }
         val token = GoogleSession.token(context)
         try {
+            val msgId = args.optString("id").trim()
+            if (name in setOf("gmail_read", "gmail_trash", "gmail_untrash") && msgId.isBlank()) {
+                FeatureTools.fail(result, "Missing Gmail message id.")
+                return
+            }
+            val encodedId = GoogleApi.encode(msgId)
             val http = when (name) {
                 "gmail_search" -> GoogleApi.get(token, "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=5&q=" + GoogleApi.encode(args.optString("query")))
-                "gmail_read" -> GoogleApi.get(token, "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + args.optString("id") + "?format=metadata&metadataHeaders=From&metadataHeaders=Subject")
+                "gmail_read" -> GoogleApi.get(token, "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodedId + "?format=metadata&metadataHeaders=From&metadataHeaders=Subject")
                 "gmail_reply" -> GoogleApi.post(token, "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", replyBody(args))
-                "gmail_trash" -> GoogleApi.postEmpty(token, "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + args.optString("id") + "/trash")
-                "gmail_untrash" -> GoogleApi.postEmpty(token, "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + args.optString("id") + "/untrash")
+                "gmail_trash" -> GoogleApi.postEmpty(token, "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodedId + "/trash")
+                "gmail_untrash" -> GoogleApi.postEmpty(token, "https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodedId + "/untrash")
                 "calendar_today" -> GoogleApi.get(token, todayUrl())
                 "calendar_create" -> GoogleApi.post(token, "https://www.googleapis.com/calendar/v3/calendars/primary/events", eventBody(args))
                 "drive_search" -> GoogleApi.get(token, "https://www.googleapis.com/drive/v3/files?pageSize=8&fields=files(id,name,mimeType)&q=" + GoogleApi.encode(GooglePolicy.driveQuery(args.optString("name"))))
@@ -150,17 +156,28 @@ object GoogleTools {
         }
     }
 
+    private fun cleanHeader(value: String): String =
+        value.replace("\r", " ").replace("\n", " ").trim()
+
     private fun replyBody(args: JSONObject): String {
-        val raw = "To: " + args.optString("to") + "\r\nSubject: " + args.optString("subject") +
-            "\r\n\r\n" + args.optString("body")
+        val to = cleanHeader(args.optString("to"))
+        val subject = cleanHeader(args.optString("subject"))
+        val raw = "To: $to\r\nSubject: $subject\r\n\r\n${args.optString("body")}"
         val encoded = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(raw.toByteArray())
-        return JSONObject().put("raw", encoded).put("threadId", args.optString("thread_id")).toString()
+        val payload = JSONObject().put("raw", encoded)
+        val threadId = args.optString("thread_id").trim()
+        if (threadId.isNotBlank()) payload.put("threadId", threadId)
+        return payload.toString()
     }
 
     private fun eventBody(args: JSONObject): String {
         val minutes = args.optInt("minutes", 60).coerceIn(5, 480)
-        val start = args.optString("start")
+        val start = args.optString("start").trim()
         val end = runCatching {
+            java.time.OffsetDateTime.parse(start).plusMinutes(minutes.toLong()).toString()
+        }.recoverCatching {
+            java.time.ZonedDateTime.parse(start).plusMinutes(minutes.toLong()).toOffsetDateTime().toString()
+        }.recoverCatching {
             java.time.LocalDateTime.parse(start).plusMinutes(minutes.toLong()).toString()
         }.getOrDefault(start)
         return JSONObject()

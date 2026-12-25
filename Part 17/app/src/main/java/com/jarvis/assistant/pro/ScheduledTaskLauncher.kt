@@ -63,10 +63,15 @@ object ScheduledTaskLauncher {
             if (!JarvisConversationService.isServiceRunning() || !JarvisConversationService.isSessionOn.value) {
                 try { ContextCompat.startForegroundService(activity, Intent(activity, JarvisConversationService::class.java).setAction(JarvisConversationService.ACTION_START_CONVERSATION)) } catch (e: Exception) { }
             }
-            val ready = withTimeoutOrNull(25_000L) { JarvisConversationService.isSessionOn.first { it } }
-            if (ready != true) { ChatNotifier.show(activity, "Scheduled task could not start", task, onlyInBackground = false); return@launch }
-            delay(2500)
-            JarvisConversationService.sendTextMessage("[SCHEDULED TASK - the time has come. Do it now using your tools, then tell me in one short sentence what you did.] " + task)
+            val ready = withTimeoutOrNull(25_000L) {
+                JarvisConversationService.isSessionOn.first { it }
+                while (!JarvisConversationService.isSessionReady()) delay(200)
+                true
+            }
+            val prompt = "[SCHEDULED TASK - the time has come. Do it now using your tools, then tell me in one short sentence what you did.] " + task
+            if (ready == true && JarvisConversationService.sendTextMessage(prompt)) return@launch
+            val r = AiClient.chat(activity, "You are THOR. A scheduled task is due. Do what can be done by text (answer, research, plan) and report briefly.", listOf(AiMessage("user", task)))
+            ChatNotifier.show(activity, "Scheduled task", task + "\n\n" + (r.text ?: r.error ?: "Session not ready."), onlyInBackground = false)
         }
     }
 }

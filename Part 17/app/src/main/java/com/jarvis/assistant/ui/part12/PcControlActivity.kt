@@ -76,7 +76,14 @@ class PcControlActivity : AppCompatActivity() {
         status.text = "Testing ..."
         lifecycleScope.launch {
             val r = PhoneLink.call(this@PcControlActivity, "/info", JSONObject(), 12L)
-            status.text = if (r.ok) "PC answered: " + JSONObject(r.text).optString("name") + " · " + JSONObject(r.text).optString("system") else r.text
+            status.text = if (r.ok) {
+                try {
+                    val info = JSONObject(r.text)
+                    "PC answered: " + info.optString("name") + " · " + info.optString("system")
+                } catch (_: Exception) {
+                    "PC answered, but response was not valid JSON."
+                }
+            } else r.text
         }
     }
 }

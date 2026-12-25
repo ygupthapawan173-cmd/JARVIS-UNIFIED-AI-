@@ -84,11 +84,23 @@ class SecurityActivity : AppCompatActivity() {
     }
 
     // ---- backup: every jarvis_* preference file (the encrypted key file is skipped unless the user asks) + plugin files
+    private fun isAllowedPrefFile(name: String): Boolean =
+        (name.startsWith("jarvis_") || name == packageName + "_preferences") &&
+            !name.startsWith("jarvis_secure") &&
+            name != "jarvis_activity" &&
+            !name.contains("/") &&
+            !name.contains("..")
+
+    private fun isSensitivePrefKey(key: String): Boolean =
+        (key.contains("api", true) && key.contains("key", true)) ||
+            key.startsWith("key_") ||
+            key.equals("token", true) ||
+            key.contains("secret", true) ||
+            key.contains("password", true)
+
     private fun prefFiles(): List<String> {
         val dir = File(applicationInfo.dataDir, "shared_prefs")
-        return (dir.listFiles() ?: emptyArray()).map { it.name.removeSuffix(".xml") }.filter { n ->
-            (n.startsWith("jarvis_") || n == packageName + "_preferences") && !n.startsWith("jarvis_secure") && n != "jarvis_activity"
-        }
+        return (dir.listFiles() ?: emptyArray()).map { it.name.removeSuffix(".xml") }.filter(::isAllowedPrefFile)
     }
 
     private fun doExport(uri: Uri) {
@@ -98,7 +110,7 @@ class SecurityActivity : AppCompatActivity() {
             for (name in prefFiles()) {
                 val o = JSONObject()
                 for ((k, v) in getSharedPreferences(name, Context.MODE_PRIVATE).all) {
-                    if (!includeKeys && (k.contains("api", true) && k.contains("key", true) || k.startsWith("key_"))) continue
+                    if (!includeKeys && isSensitivePrefKey(k)) continue
                     val t = when (v) { is Boolean -> "b"; is Int -> "i"; is Long -> "l"; is Float -> "f"; else -> "s" }
                     o.put(k, JSONObject().put("t", t).put("v", v.toString()))
                 }
@@ -111,7 +123,7 @@ class SecurityActivity : AppCompatActivity() {
                 root.put("keys", keys)
             }
             val jva = JSONArray()
-            File(filesDir, "jva").listFiles()?.forEach { jva.put(it.readText()) }
+            File(filesDir, "jva").listFiles()?.filter { it.isFile && it.name.endsWith(".jva", ignoreCase = true) }?.forEach { jva.put(it.readText()) }
             root.put("plugins", jva)
             contentResolver.openOutputStream(uri)?.use { it.write(root.toString().toByteArray()) }
             ActivityLog.add(this, "Backup created")
@@ -127,10 +139,12 @@ class SecurityActivity : AppCompatActivity() {
                 .setPositiveButton("Restore") { _, _ ->
                     val prefs = root.optJSONObject("prefs") ?: JSONObject()
                     for (name in prefs.keys()) {
+                        if (!isAllowedPrefFile(name)) continue
                         val e = getSharedPreferences(name, Context.MODE_PRIVATE).edit()
-                        val o = prefs.getJSONObject(name)
+                        val o = prefs.optJSONObject(name) ?: continue
                         for (k in o.keys()) {
-                            val x = o.getJSONObject(k); val v = x.optString("v")
+                            val x = o.optJSONObject(k) ?: continue
+                            val v = x.optString("v")
                             when (x.optString("t")) { "b" -> e.putBoolean(k, v.toBoolean()); "i" -> e.putInt(k, v.toIntOrNull() ?: 0); "l" -> e.putLong(k, v.toLongOrNull() ?: 0L); "f" -> e.putFloat(k, v.toFloatOrNull() ?: 0f); else -> e.putString(k, v) }
                         }
                         e.commit()

@@ -231,8 +231,12 @@ class CallAssistantService : Service() {
             val sent = sendSms(number, CallActions.smsText(ctx, status))
             if (sent && callState() == TelephonyManager.CALL_STATE_RINGING) {
                 // Keep the system notification; only reject when SMS submission succeeded.
-                try { t(if (telecom.endCall()) "call declined" else "call decline not confirmed") }
-                catch (e: Exception) { t("could not decline the call: " + e.javaClass.simpleName) }
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED) {
+                    try { t(if (telecom.endCall()) "call declined" else "call decline not confirmed") }
+                    catch (e: Exception) { t("could not decline the call: " + e.javaClass.simpleName) }
+                } else {
+                    t("call not declined: ANSWER_PHONE_CALLS missing")
+                }
             }
             finish(ctx, name, status, "SMS mode: " + if (sent) "text message sent" else "text message could not be sent", "", number)
             return
@@ -292,8 +296,12 @@ Listen to the audio and answer ONLY with JSON (no markdown):
         if (!test) {
             delay(500)
             if (Build.VERSION.SDK_INT >= 28 && callState() == TelephonyManager.CALL_STATE_OFFHOOK) {
-                try { t(if (telecom.endCall()) "call ended" else "call end not confirmed") }
-                catch (e: Exception) { t("could not end the call: " + e.javaClass.simpleName) }
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED) {
+                    try { t(if (telecom.endCall()) "call ended" else "call end not confirmed") }
+                    catch (e: Exception) { t("could not end the call: " + e.javaClass.simpleName) }
+                } else {
+                    t("could not end the call: ANSWER_PHONE_CALLS missing")
+                }
             }
             if ((wav == null || reason == "no answer heard") && CallAssistantStore.smsFallback(ctx)) {
                 val sent = sendSms(number, CallActions.smsText(ctx, status))
@@ -349,9 +357,9 @@ Listen to the audio and answer ONLY with JSON (no markdown):
         val pcm = ByteArrayOutputStream()
         val buf = ByteArray(3200)
         var heardSpeech = false
-        var quiet = 0
         var loudest = 0.0
         val started = android.os.SystemClock.elapsedRealtime()
+        var lastSpeechAt = started
         try {
             rec.startRecording()
             if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) return null
@@ -366,10 +374,14 @@ Listen to the audio and answer ONLY with JSON (no markdown):
                 var i = 0
                 while (i + 1 < n) { val v = ((buf[i + 1].toInt() shl 8) or (buf[i].toInt() and 0xFF)).toShort().toDouble(); e += v * v; i += 2 }
                 val rms = Math.sqrt(e / (n / 2))
+                val now = android.os.SystemClock.elapsedRealtime()
                 if (rms > loudest) loudest = rms
-                if (rms > 600) { heardSpeech = true; quiet = 0 } else quiet++
-                if (heardSpeech && quiet > 14) break
-                if (!heardSpeech && android.os.SystemClock.elapsedRealtime() - started > 7_000) break
+                if (rms > 600) {
+                    heardSpeech = true
+                    lastSpeechAt = now
+                }
+                if (heardSpeech && now - lastSpeechAt >= 1_400L) break
+                if (!heardSpeech && now - started > 7_000L) break
                 delay(20)
             }
         } catch (e: CancellationException) { throw e }
