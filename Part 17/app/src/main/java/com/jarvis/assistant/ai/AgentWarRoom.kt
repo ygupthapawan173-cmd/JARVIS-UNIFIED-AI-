@@ -32,7 +32,8 @@ object AgentWarRoom {
         val stages: List<StageNote>,
         val critiqueNotes: String,
         val finalAnswer: String,
-        val sources: List<String> = emptyList()
+        val sources: List<String> = emptyList(),
+        val success: Boolean = true
     )
 
     internal fun buildEvidenceBrief(memories: List<String>, webAnswer: String?, sources: List<String>): String {
@@ -75,7 +76,7 @@ object AgentWarRoom {
     suspend fun convene(context: Context, objective: String, fastMode: Boolean = false): WarRoomReport {
         val clean = objective.trim()
         if (clean.isBlank()) {
-            return WarRoomReport("", emptyList(), "", "Usage: /warroom <question or complex problem>")
+            return WarRoomReport("", emptyList(), "", "Usage: /warroom <question or complex problem>", success = false)
         }
         val app = context.applicationContext
         val stages = ArrayList<StageNote>()
@@ -108,7 +109,7 @@ object AgentWarRoom {
             )
             val finalText = fastRes.text ?: ("Fast War Room failed: " + (fastRes.error ?: "no response"))
             stages += StageNote(Role.CRITIC, "Fast single-pass synthesis + audit.")
-            return WarRoomReport(clean, stages, "Fast voice synthesis", finalText, sources)
+            return WarRoomReport(clean, stages, "Fast voice synthesis", finalText, sources, fastRes.ok)
         }
 
         // 1. Planner
@@ -154,7 +155,7 @@ object AgentWarRoom {
         stages += StageNote(Role.BUILDER, draftText.take(400))
 
         if (!draftRes.ok) {
-            return WarRoomReport(clean, stages, "Skipped verification because builder failed.", draftText, sources)
+            return WarRoomReport(clean, stages, "Skipped verification because builder failed.", draftText, sources, false)
         }
 
         // 4. Critic & Verifier
@@ -168,6 +169,6 @@ object AgentWarRoom {
         val criticNote = if (criticRes.ok) "Audited against evidence & logic checks." else "Critic unavailable; returned Builder draft."
         stages += StageNote(Role.CRITIC, criticNote)
 
-        return WarRoomReport(clean, stages, criticNote, finalText, sources)
+        return WarRoomReport(clean, stages, criticNote, if (criticRes.ok) finalText else "Unverified draft:\n$draftText", sources, criticRes.ok)
     }
 }

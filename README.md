@@ -1,18 +1,34 @@
-# THOR AI
+# THOR AI 9.1.0
 
-The shipping Android app is **THOR AI**. The package id stays `com.jarvis.assistant` so existing installs, the signing certificate, and saved data keep working. Older playlist parts below still use their original names.
+The [Part 17](Part%2017) Android app is maintained by **Y Guptha**. The THOR name, Thunder T icon and Orb stay the same. The Android package remains `com.jarvis.assistant` for upgrades from signed releases.
 
-🇬🇧 **English** | 🇧🇩 [বাংলা](#-বাংলা)
+## Install and check
 
-A **fully free** Android voice assistant built with Kotlin and Google Gemini Live, plus a Windows **PC Agent** (`.exe`) so your phone can work with your computer. This repository is a **playlist** of the project: 17 parts, from Part 1 to the final **Part 17**.
+Use the **signed APK** from [Releases](https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/releases). Its filename still begins with `JARVIS-UNIFIED`. Use Android 8 or newer and confirm installation in Android. Keep the existing app installed for an in-place update. Debug APKs use a different signing key.
 
-> ⬇️ **Download:** open the **Releases** page for the latest `JARVIS-v….apk` (Android 8.0+) and `JARVIS-PC-Agent.exe` (Windows). Or open **Actions** and download the newest build artifact.
+| Try in Chat | What to expect |
+|---|---|
+| `/offline బ్యాటరీ ఎంత ఉంది` | Check battery locally. Try `ఐదు నిమిషాల టైమర్ పెట్టు` to request a timer. |
+| `/connections` | Check read access to Gmail, Calendar, Drive and GitHub Actions. Sign in or update credentials under AI Providers. Publishing rights require separate verification. |
+| `/goal Compare two travel options` | Follow the step ledger. Failed prerequisites skip dependent work. Decline a requested change to leave it unapplied. |
+| `/background Compare solar and wind power` | Queue one research job using web search and AI. Android schedules it with network and sufficient battery. It uses encrypted checkpoints and can resume after process interruption. Active requests expire after 24 hours. |
+| `/jobs` and `/stopgoal` | Inspect progress or the saved answer, then cancel or clear the job. This does not erase chat history. |
+| `/screen Scroll down` | Accessibility is required for actions. Check that stale screens, denied confirmations and unverified taps stop the run. Only enable Screen Share when a screenshot may be sent to your provider. |
 
----
+## Settings and limits
 
-## 🇬🇧 English
+- For offline voice select Telugu, or Auto with Telugu as the device language. Recognition needs Android 12+ and a compatible installed Telugu speech model. Typed commands work independently. Voice support varies by device.
+- AI Providers has separate switches for a custom server and additional cloud providers. Additional cloud fallback is off by default. Economy mode reduces ordinary text chat history from ten to four turns. Provider billing and quotas depend on your account.
+- A voice request to test a native change does not authorize publishing it. Review the tested candidate while unlocked when requested. Signed updates still require Android installation approval. Generated network tools get a local request-building check with sample data. Check the real endpoint separately.
+- Recheck a Telugu preference after correcting it, interrupt a spoken reply, and try a read-only background question across screen lock and unlock. These checks require an Android device. CI tests Kotlin logic, builds debug and release variants, and runs release lint.
 
-### 📀 Tracklist
+## Developer build
+
+From `Part 17` with JDK 17 and Android SDK 34 run `./gradlew :app:testDebugUnitTest :app:assembleDebug :app:testReleaseUnitTest :app:lintVitalRelease`. Do not commit credentials or signing files.
+
+The [MIT license](LICENSE) and upstream attribution to Tajim Uddin remain in place. Bundled dependencies retain their own licenses.
+
+## Project history
 
 | # | Part | App version | What it adds |
 |---|------|-------------|--------------|
@@ -27,7 +43,12 @@ A **fully free** Android voice assistant built with Kotlin and Google Gemini Liv
 | 14 | [Part 14](Part%2014) | 5.0.0 | Plugin Store, screen game buddy, fixed Call Assistant + diagnostics, Routines (silent times, reminders), Live Translator, PC Tools, persona speaks when no key |
 | 15 | [Part 15](Part%2015) | 6.0.0 | animated welcome (name, persona, API), real-physics games (Carrom, Pool, Air Hockey), call screening + SMS mode, slash commands, deep thinking / research, PDF, plugin permissions + AI builder, app lock, backup, PC dashboard; see FEATURES.md |
 | 16 | [Part 16](Part%2016) | 7.0.0 | non-skippable welcome (name, persona, API, 3 owner voices), Call Assistant "Nothing" + forward, scheduled tasks Jarvis performs, stop / background / shutdown voice controls, Math tab merged into Chat |
-| 17 | [Part 17](Part%2017) | 9.0.43 | ✅ **Final:** THOR AI. Thunder T icon, Thor wake word, clean orb. The wandering dot is gone. |
+| 17 | [Part 17](Part%2017) | 9.1.0 | THOR AI with Telugu commands, task progress, provider controls and guarded upgrades. |
+
+<details>
+<summary>Archived upstream notes in English and বাংলা, including older features and setup</summary>
+
+These historical instructions describe earlier releases. Use the installation and configuration steps above for the current Android app.
 
 ### ✨ Features
 
@@ -160,3 +181,5 @@ Windows না থাকলে Python দিয়ে: `pip install cryptography
 **Tajim Uddin** (@dev.tajim00): Architect & Lead Developer. Telegram: https://t.me/jarvis52360 · আলোচনা: https://t.me/jarvis_discussion00 · Instagram: https://www.instagram.com/dev.tajim · YouTube: https://youtube.com/@dev.tajim00
 
 📜 License: [MIT](LICENSE)
+
+</details>

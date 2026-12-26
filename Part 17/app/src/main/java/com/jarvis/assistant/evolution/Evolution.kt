@@ -32,10 +32,10 @@ internal enum class Area(val title: String, val target: String) {
         }
 
         fun tool(name: String) = when {
-            name.startsWith("plugin_") || name == "native_development" -> PLUGIN
-            name in setOf("web_search","builtin_chrome_search","search_in_chrome","open_website") -> SEARCH
-            name in setOf("look_and_answer","click_ui_element","type_text","scroll_screen") -> VISION
-            name == "plan_task" -> PLAN
+            name.startsWith("plugin_") || name in setOf("native_development","synthesize_tool") -> PLUGIN
+            name in setOf("war_room","web_search","builtin_chrome_search","search_in_chrome","open_website") -> SEARCH
+            name in setOf("screen_copilot","look_and_answer","click_ui_element","type_text","scroll_screen") -> VISION
+            name in setOf("plan_task","run_goal") -> PLAN
             name == "solve_math_visual" -> MATH
             name in setOf("set_volume","set_brightness","set_flashlight","open_app","press_key") -> DEVICE
             else -> null

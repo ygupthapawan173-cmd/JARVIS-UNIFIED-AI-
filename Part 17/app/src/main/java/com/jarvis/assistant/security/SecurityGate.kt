@@ -80,7 +80,7 @@ object SecurityGate {
     suspend fun approve(context: Context, action: String, detail: String, destructive: Boolean): Boolean {
         val app = context.applicationContext
         if (level(app) == LEVEL_NORMAL && !destructive) {
-            log(app, "AUTO-ALLOWED: " + action + " - " + detail.take(90))
+            log(app, "AUTO-ALLOWED: " + action)
             return true
         }
         val id = UUID.randomUUID().toString()
@@ -97,12 +97,12 @@ object SecurityGate {
             app.startActivity(intent)
         } catch (e: Exception) {
             waiting.remove(id)
-            log(app, "DENIED (could not ask): " + action + " - " + detail.take(90))
+            log(app, "DENIED (could not ask): " + action)
             return false
         }
-        val allowed = withTimeoutOrNull(WAIT_MS) { deferred.await() } ?: false
-        waiting.remove(id)
-        log(app, (if (allowed) "ALLOWED: " else "DENIED: ") + action + " - " + detail.take(90))
+        val allowed = try { withTimeoutOrNull(WAIT_MS) { deferred.await() } ?: false }
+            finally { waiting.remove(id) }
+        log(app, (if (allowed) "ALLOWED: " else "DENIED: ") + action)
         return allowed
     }
 

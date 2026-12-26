@@ -29,14 +29,20 @@ object ProductivityStore {
         prefs().edit().putString(kind, arr.toString()).apply()
     }
 
+    @Synchronized
     fun add(kind: String, item: JSONObject) {
         val arr = load(kind)
         item.put("ts", System.currentTimeMillis())
         arr.put(item)
         save(kind, arr)
+        val readBack = load(kind)
+        check(readBack.length() == arr.length() && readBack.getJSONObject(arr.length() - 1).toString() == item.toString()) {
+            "Could not verify saved item. Check the list before retrying."
+        }
     }
 
     /** index1 is 1-based as shown to the user. Returns an error message or null on success. */
+    @Synchronized
     fun update(kind: String, index1: Int, action: String): String? {
         val arr = load(kind)
         val i = index1 - 1

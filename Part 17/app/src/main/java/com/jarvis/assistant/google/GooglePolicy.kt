@@ -33,7 +33,7 @@ object GooglePolicy {
         token.isNotBlank() && (expiryMs <= 0L || nowMs + 60_000L < expiryMs)
 
     fun needsConfirm(tool: String): Boolean = tool in setOf(
-        "gmail_reply", "gmail_trash", "calendar_create", "google_disconnect"
+        "gmail_reply", "gmail_trash", "gmail_untrash", "calendar_create", "google_disconnect"
     )
 
     fun gmailLines(listJson: String, details: List<String>): List<String> {

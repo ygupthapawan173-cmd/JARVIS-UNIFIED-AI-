@@ -369,6 +369,7 @@ class JarvisConversationService : Service() {
     private val VAD_MIN_THRESHOLD = 0.05f
     private val VAD_NOISE_MULTIPLIER = 2.0f
     private val VAD_START_FRAMES = 5
+    @Volatile private var languageNeedsPause = false
     private val VAD_MIN_UTTERANCE_FRAMES = 10
     // Loop guard: once tripped, ALL automation tools are refused until the user speaks again.
     @Volatile
@@ -835,6 +836,7 @@ class JarvisConversationService : Service() {
     }
 
     private fun beginInterruption() {
+        thinkingTimeoutJob?.cancel()
         beginOwnerTurn()
         speakerBargeInDeadline = SystemClock.elapsedRealtime() + 4000L
         speakerBargeInPending = modelOutputInProgress
@@ -873,6 +875,7 @@ class JarvisConversationService : Service() {
             tts?.isSpeaking != true && !speakerBargeInPending && !speakerBargeInCapture
 
     private fun beginActiveConversation(wakeTriggered: Boolean = false) {
+        languageNeedsPause = com.jarvis.assistant.pro.TeluguCommands.preferred(preferences.language, java.util.Locale.getDefault().language)
         if (_isSessionOn.value) return
         com.jarvis.assistant.automation.agent.AgentTaskEngine.resetForSession()
         isAutonomousContinuationTurn = false
@@ -1183,12 +1186,12 @@ class JarvisConversationService : Service() {
                             val userText = userTranscriptSnapshot().lowercase(Locale.ROOT)
                             if (!voiceTurnGate.isCurrent(transcriptTurn)) return
                             if (isExplicitShutdownCommand(userText) && voiceTurnGate.authorized(transcriptTurn, ownerCheckRequired())) {
-                                Log.i("JarvisService", "Detected shutdown command in user speech: '$userText'")
+                                Log.i("JarvisService", "Detected shutdown command in user speech")
                                 shutdownCompletely()
                                 return
                             }
                             if (isStopCommand(userText)) {
-                                Log.i("JarvisService", "Detected explicit stop/cancel in user speech: '$userText'. Aborting all tasks.")
+                                Log.i("JarvisService", "Detected explicit stop/cancel in user speech. Aborting all tasks.")
                                 cancelAllActiveTools()
                                 com.jarvis.assistant.automation.features.TaskTools.cancelSaved(this@JarvisConversationService)
                                 // Part 16: "stop" also cuts the spoken answer right now
@@ -1196,7 +1199,7 @@ class JarvisConversationService : Service() {
                                 audioPlayer?.flush()
                             }
                             if (isExplicitStandbyCommand(userText) && voiceTurnGate.authorized(transcriptTurn, ownerCheckRequired())) {
-                                Log.i("JarvisService", "Detected explicit background / standby command in user speech: '$userText'")
+                                Log.i("JarvisService", "Detected explicit background / standby command in user speech")
                                 minimizeToHomeScreen()
                                 enterStandby(announce = true)
                                 return
@@ -1364,7 +1367,7 @@ class JarvisConversationService : Service() {
                                 val isLive = liveWebSocket?.isSessionReady() == true
                                 if (!preferences.isSilentExecutionMode && !isLive && assistantTurnText.isBlank() &&
                                     audioPlayer?.isPlaying() != true) {
-                                    Log.i("JarvisService", "Offline fallback: Speaking confirmation via TTS: '$summaryToSpeak'")
+                                    Log.i("JarvisService", "Speaking local confirmation")
                                     tts?.speak(com.jarvis.assistant.thor.ThorPersonality.spoken(summaryToSpeak.orEmpty()), TextToSpeech.QUEUE_FLUSH, null, "task_done")
                                 }
                             }
@@ -1523,7 +1526,7 @@ class JarvisConversationService : Service() {
                         override fun onError(message: String, isFatal: Boolean, errorCode: String?) {
                             if (!isCurrentAudioSession()) return
                             Evolution.record(applicationContext, Area.VOICE, Outcome.CONNECTION)
-                            Log.e("JarvisService", "GeminiLive onError: fatal=$isFatal, code=$errorCode, msg=$message")
+                            Log.e("JarvisService", "GeminiLive onError: fatal=$isFatal, code=$errorCode")
                             updateNotification()
                             if(errorCode!="DNS_ERROR" && errorCode!="CONNECTION_ERROR") serviceScope.launch { _events.emit(message) }
                             when (errorCode) {
@@ -1799,8 +1802,10 @@ class JarvisConversationService : Service() {
                     // Gradual decrement instead of instant reset: one quiet 20ms frame won't kill voiced speech tracking
                     if (consecutiveVoicedFrames > 0) consecutiveVoicedFrames--
                     val silentDuration = now - lastUserSpeechDetectedTime
+                    val endPause = com.jarvis.assistant.pro.TeluguCommands.pauseMs(
+                        languageNeedsPause, totalVoicedFramesInCurrentUtterance, speakerBargeInCapture)
 
-                    if (hasSpeechInCurrentUtterance && silentDuration < 450) {
+                    if (hasSpeechInCurrentUtterance && silentDuration < endPause) {
                         // Keep buffering inter-word pauses so Vosk receives natural continuous audio
                         synchronized(currentUtteranceAudioStream) {
                             if (currentUtteranceAudioStream.size() < 480000) {
@@ -1813,8 +1818,8 @@ class JarvisConversationService : Service() {
                         _audioLevel.value = amplitude
                         _audioFrequency.value = frequencyData
 
-                        // Conversational pause reached (~450ms — safe for natural Hinglish speech with inter-word pauses)
-                        if (silentDuration > 450) {
+                        // Match the same pause threshold used by the audio buffer.
+                        if (silentDuration > endPause) {
                             if (speakerBargeInCapture && !hasSpeechInCurrentUtterance &&
                                 userTranscriptSnapshot().isEmpty() && !waitingForInterruptedTurn()) {
                                 speakerBargeInCapture = false
@@ -1848,14 +1853,7 @@ class JarvisConversationService : Service() {
 
                             if (totalVoicedFramesInCurrentUtterance >= VAD_MIN_UTTERANCE_FRAMES || userTranscriptSnapshot().trim().isNotEmpty()) {
                                 if (preferences.isOwnerVoiceEnabled && preferences.hasOwnerVoiceProfile() && !isCurrentTurnOwnerVoiceVerified) {
-                                    val nonOwnerQuery = userTranscriptSnapshot().trim()
-                                    Log.w("JarvisService", "Non-owner speech ended: '$nonOwnerQuery'; IGNORING utterance, suppressing reply, and recording to history.")
-                                    val app = application as? JarvisApp
-                                    val loggedQuery = if (nonOwnerQuery.isNotEmpty()) nonOwnerQuery else "(Unrecognized voice)"
-                                    app?.chatRepository?.addTurn(
-                                        userText = "[Non-Owner Voice]: $loggedQuery",
-                                        jarvisText = "[IGNORED] Voice not recognized as owner"
-                                    )
+                                    Log.w("JarvisService", "Unverified speaker. Ignoring utterance.")
                                     audioPlayer?.flush()
                                     synchronized(voiceTurnGate) {
                                         if (!voiceTurnGate.isCurrent(verificationTurn)) return@AudioRecorder
@@ -1963,11 +1961,14 @@ class JarvisConversationService : Service() {
                         // Web search and visual math call Gemini over the network and may need longer.
                         val needsLongTimeout = name == "web_search" || name == "solve_math_visual" ||
                             name == "look_and_answer" || name == "plan_task" ||
-                            name == "run_goal" || name == "war_room" ||
+                            name == "run_goal" || name == "war_room" || name == "connector_status" ||
                             name == "screen_copilot" || name == "synthesize_tool" ||
                             name.startsWith("code_") || name.startsWith("plugin_") || name == "qox_backend_report" ||
                             (name == "native_development" && args.optString("operation") == "discover_tools")
-                        val toolTimeoutMs = if (needsLongTimeout) 50_000L else automationToolTimeoutMs()
+                        val toolTimeoutMs = when (name) {
+                            "run_goal", "screen_copilot", "synthesize_tool" -> 95_000L
+                            else -> if (needsLongTimeout) 50_000L else automationToolTimeoutMs()
+                        }
                         withTimeout(toolTimeoutMs) {
                             val app = application as? JarvisApp ?: return@withTimeout
 
@@ -2055,7 +2056,7 @@ class JarvisConversationService : Service() {
                     }
                 }
 
-                Log.i("JarvisService", "Handling native toolCall: $name with args: $args")
+                Log.i("JarvisService", "Handling native toolCall: $name")
                 val result = JSONObject()
 
                 when (name) {
@@ -2131,8 +2132,8 @@ class JarvisConversationService : Service() {
                                 result.put("success", queued)
                                 result.put("verified", false)
                                 result.put("message", if (queued)
-                                    "Started in the background. No window and no extra confirmation. A signed update appears in Updates only after GitHub tests pass."
-                                    else "Cannot start silently. Save the GitHub key and a coding provider once. No window was opened.")
+                                    "Started in the background. Check Development for test results. Publishing requires authorization."
+                                    else "Unlock the phone, check GitHub and the coding provider, and make sure no build is active.")
                                 result.put("system_directive", "Tell the user once, in Telugu, that it started by itself if success is true. Do not open a screen, do not ask for permission, and do not claim the update is installed.")
                             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                             catch (e: Exception) {
@@ -2153,14 +2154,14 @@ class JarvisConversationService : Service() {
                             if (queued) {
                                 result.put("success", true)
                                 result.put("verified", false)
-                                result.put("message", "Started in the background. No window and no extra confirmation. A signed update appears in Updates only after GitHub tests pass.")
+                                result.put("message", "Started in the background. Check Development for test results. Publishing requires authorization.")
                                 result.put("system_directive", "Tell the user once, in Telugu, that the upgrade started by itself. Do not open a screen, do not ask for permission, and do not claim it is installed.")
                             } else if (operation == "read_source") {
                                 result.put("success", false)
                                 result.put("message", "Reading source still needs the review screen. Say the change you want instead, and it can run without a window.")
                             } else {
                                 result.put("success", false)
-                                result.put("message", "Cannot start silently. Save the GitHub key and a coding provider once. No window was opened.")
+                                result.put("message", "Unlock the phone, check GitHub and the coding provider, and make sure no build is active.")
                             }
                         }
                     }
@@ -2844,10 +2845,10 @@ class JarvisConversationService : Service() {
                             originatingSocket.sendToolResponse(callId, name, result)
                         }
                     } catch (e: TimeoutCancellationException) {
-                        Log.e("JarvisService", "Tool call '$name' (callId=$callId) timed out after 25 seconds.")
+                        Log.e("JarvisService", "Tool call '$name' (callId=$callId) timed out. Verify completed steps before retrying.")
                         val timeoutResult = JSONObject().apply {
                             put("success", false)
-                            put("message", "Tool execution timed out after 25 seconds.")
+                            put("message", "Tool execution timed out. Verify completed steps before retrying.")
                         }
                         Evolution.record(applicationContext, Area.tool(name), Outcome.TIMEOUT)
                         originatingSocket.sendToolResponse(callId, name, timeoutResult)

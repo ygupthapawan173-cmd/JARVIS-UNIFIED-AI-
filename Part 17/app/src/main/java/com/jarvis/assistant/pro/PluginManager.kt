@@ -322,6 +322,38 @@ object PluginManager {
         }
     }
 
+    private fun buildRequest(plugin: Plugin, args: JSONObject): Request {
+        val url = fill(plugin.url, args, true)
+        val builder = Request.Builder().url(url).header("User-Agent", "THOR-Plugin")
+        for ((k, v) in plugin.headers) builder.header(k, fill(v, args, false))
+        return if (plugin.method == "GET") builder.get().build() else {
+            val body = fill(plugin.body, args, false).ifBlank { "{}" }
+            builder.method(plugin.method, body.toRequestBody("application/json".toMediaType())).build()
+        }
+    }
+
+    /** Exercise the production request builder without executing a generated network request. */
+    internal fun probe(plugin: Plugin): Boolean = runCatching {
+        val args = JSONObject()
+        for (param in plugin.params) args.put(param.name, when (param.type) {
+            "number", "integer" -> 7
+            "boolean" -> true
+            else -> "THOR test & తెలుగు"
+        })
+        val request = buildRequest(plugin,args)
+        check(request.isHttps && request.method == plugin.method && plugin.confirm)
+        check(request.url.host == plugin.url.substringAfter("://").substringBefore('/').substringBefore('?')
+            .substringBefore(':').lowercase(Locale.ROOT))
+        val body = request.body
+        if (body != null) {
+            val buffer = okio.Buffer()
+            body.writeTo(buffer)
+            val value = JSONTokener(buffer.readUtf8()).nextValue()
+            check(value is JSONObject || value is JSONArray)
+        }
+        true
+    }.getOrDefault(false)
+
     private fun extract(text: String, path: String): String {
         if (path.isBlank()) return text
         return try {
@@ -374,7 +406,7 @@ object PluginManager {
         }
         if (plugin.confirm || plugin.method != "GET") {
             val ok = SecurityGate.approve(
-                context, "Run plugin '" + plugin.name + "'", plugin.method + " " + url, plugin.method != "GET"
+                context, "Run plugin '" + plugin.name + "'", plugin.method + " " + url, true
             )
             if (!ok) {
                 FeatureTools.fail(result, "The user did not allow this plugin action.")
@@ -388,14 +420,7 @@ object PluginManager {
                     FeatureTools.fail(result, "Plugin is off or was removed.")
                     return@withContext
                 }
-                val builder = Request.Builder().url(url).header("User-Agent", "JARVIS-Plugin")
-                for ((k, v) in plugin.headers) builder.header(k, fill(v, args, false))
-                val request = if (plugin.method == "GET") {
-                    builder.get().build()
-                } else {
-                    val body = fill(plugin.body, args, false).ifBlank { "{}" }
-                    builder.method(plugin.method, body.toRequestBody("application/json".toMediaType())).build()
-                }
+                val request = buildRequest(plugin,args)
                 client.newCall(request).execute().use { response ->
                     val text = response.body?.string().orEmpty()
                     if (response.isSuccessful) {

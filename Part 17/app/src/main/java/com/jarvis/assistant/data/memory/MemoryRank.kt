@@ -29,10 +29,10 @@ object MemoryRank {
     }
 
     /** Semantic retrieval combining exact tokens, synonym clusters, and character trigram similarity. */
-    fun semanticSelect(query: String, memories: List<String>, limit: Int = 6): List<String> {
+    fun semanticSelect(query: String, memories: List<String>, limit: Int = 6, allowRecent: Boolean = true): List<String> {
         if (memories.isEmpty() || limit <= 0) return emptyList()
         val qTokens = tokens(query)
-        if (qTokens.isEmpty()) return memories.take(limit)
+        if (qTokens.isEmpty()) return if (allowRecent) memories.take(limit) else emptyList()
         val qExpanded = expandSynonyms(qTokens)
         val qGrams = trigrams(query)
 
@@ -50,7 +50,7 @@ object MemoryRank {
         }
 
         val relevant = scored.filter { it.third }.sortedByDescending { it.second }.map { it.first }
-        return if (relevant.isNotEmpty()) relevant.take(limit) else memories.take(limit)
+        return if (relevant.isNotEmpty()) relevant.take(limit) else if (allowRecent) memories.take(limit) else emptyList()
     }
 
     private fun score(words: Set<String>, memory: String): Int {
@@ -77,7 +77,7 @@ object MemoryRank {
     }
 
     private fun tokens(text: String): Set<String> = text.lowercase()
-        .split(Regex("[^\\p{L}\\p{N}]+"))
+        .split(Regex("[^\\p{L}\\p{M}\\p{N}]+"))
         .filter { it.length >= 2 }
         .toSet()
 }

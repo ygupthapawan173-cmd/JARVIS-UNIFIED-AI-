@@ -37,12 +37,12 @@ class UpdatesFragment : Fragment() {
         val features = listOf(
             FeatureNotice("Installed version", "THOR " + installed,
                 "Downloads are checked against the release checksum and your installed app’s signing certificate before Android opens the installer."),
-            FeatureNotice("Fast Voice Parallel Engine", "Low-Latency Goal, War Room & Screen Co-Pilot",
-                "Voice tools now run Memory + Web + Read steps in parallel via fast model tiers (~3-6s) without blocking live speech."),
-            FeatureNotice("Screen Vision-Action Co-Pilot & Self-Coding", "Live UI Control (/screen) & /synthesize",
-                "Inspects live screen & accessibility tree to execute multi-step UI tasks safely and drafts/installs verified .jva tools."),
-            FeatureNotice("Knowledge Graph, Hybrid Brain & Encrypted Vault", "/graph Memory Engine & .jarvisbak Security",
-                "Auto-deduplicated entity-relation memory, smart failover across Cloud + Groq + Ollama, and AES-256 encrypted Vault backups.")
+            FeatureNotice("Goals", "Progress and recovery",
+                "Use /background for read-only research, /jobs for progress and /stopgoal to cancel. Dependent steps wait for verified results."),
+            FeatureNotice("Voice", "Telugu offline commands",
+                "Try బ్యాటరీ ఎంత ఉంది or ఐదు నిమిషాల టైమర్ పెట్టు. Offline voice needs an installed Telugu speech model."),
+            FeatureNotice("Connections", "Check your accounts",
+                "Use /connections for read access checks. Configure Google, GitHub and model fallback in AI Providers.")
         )
         val list = binding.updatesList
         list.removeAllViews()
@@ -95,7 +95,7 @@ class UpdatesFragment : Fragment() {
                         }
                         if (apk == null) {
                             android.widget.Toast.makeText(ctx, "No newer signed release", android.widget.Toast.LENGTH_LONG).show()
-                        } else if (isResumed && !isHidden) {
+                        } else if (isResumed && !isHidden && com.jarvis.assistant.pro.VoiceBuild.unlocked(ctx)) {
                             SecureApkUpdater.openInstaller(ctx, apk)
                         } else {
                             android.widget.Toast.makeText(ctx, "Update ready. Tap Check update to install.", android.widget.Toast.LENGTH_LONG).show()

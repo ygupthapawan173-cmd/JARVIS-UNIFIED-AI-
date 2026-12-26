@@ -35,6 +35,10 @@ Commands (type them in chat):
 /translate <language> <text>
 /summarize <web address>
 /goal <objective>     autonomous step-by-step execution
+/background <question>  queue read-only web research and analysis
+/jobs   view progress or result   /stopgoal   cancel or clear
+/connections   check Gmail, Calendar, Drive and GitHub
+/offline <command>   local English or Telugu commands
 /warroom <problem>    4-agent Planner, Researcher, Builder, Critic
 /screen <task>        vision-action UI Co-Pilot on current screen
 /synthesize <tool>    AI self-codes, tests & installs a verified plugin
@@ -73,6 +77,11 @@ Commands (type them in chat):
                 "weather" -> if (arg.isBlank()) "Usage: /weather <city>" else WeatherTool.get(arg)
                 "translate" -> translate(c, arg)
                 "summarize" -> summarize(c, arg)
+                "background" -> GoalWork.command(c, "start", arg).second
+                "jobs" -> GoalWork.command(c, "status").second
+                "stopgoal" -> GoalWork.command(c, "stop").second
+                "connections" -> ConnectorHealth.check(c)
+                "offline" -> com.jarvis.assistant.pro.OfflineAssistant.handle(c, arg)
                 "goal" -> GoalEngine.run(c, arg)
                 "warroom" -> AgentWarRoom.formatReport(AgentWarRoom.convene(c, arg))
                 "screen" -> com.jarvis.assistant.vision.ScreenCopilot.run(c, arg)
@@ -129,7 +138,8 @@ Commands (type them in chat):
                 "plugins" -> JvaPlugins.list(c).joinToString("\n") { "- " + it.name + " (" + it.category + ") " + if (JvaPlugins.isEnabled(c, it.id)) "ON" else "OFF" }.ifBlank { "No plugins installed." }
                 else -> "Unknown command /$cmd. Type /help."
             }
-        } catch (e: Exception) { "Command failed: " + (e.message ?: e.javaClass.simpleName) }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { "Command failed: " + (e.message ?: e.javaClass.simpleName) }
     }
 
     private fun remind(c: Context, arg: String): String {

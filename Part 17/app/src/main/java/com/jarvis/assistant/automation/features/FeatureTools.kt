@@ -214,7 +214,7 @@ object FeatureTools {
         if (com.jarvis.assistant.pro.ProTools.handles(name)) {
             try {
                 return com.jarvis.assistant.pro.ProTools.execute(context, name, args, result)
-            } catch (e: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Log.e(TAG, "Tool $name failed: ${e.message}", e)
                 result.put("success", false)
                 result.put("message", "Error: ${e.message}")
@@ -224,7 +224,7 @@ object FeatureTools {
         if (name.startsWith("plugin_")) {
             try {
                 com.jarvis.assistant.pro.PluginManager.execute(context, name, args, result)
-            } catch (e: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Log.e(TAG, "Plugin $name failed: ${e.message}", e)
                 result.put("success", false)
                 result.put("message", "Error: ${e.message}")
@@ -234,7 +234,7 @@ object FeatureTools {
         if (BotFeatures.handles(name)) {
             try {
                 return BotFeatures.execute(context, name, args, result)
-            } catch (e: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Log.e(TAG, "Tool $name failed: ${e.message}", e)
                 result.put("success", false)
                 result.put("message", "Error: ${e.message}")
@@ -244,7 +244,7 @@ object FeatureTools {
         if (TaskTools.handles(name)) {
             try {
                 return TaskTools.execute(context, name, args, result)
-            } catch (e: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Log.e(TAG, "Tool $name failed: ${e.message}", e)
                 result.put("success", false)
                 result.put("message", "Error: ${e.message}")
@@ -254,7 +254,7 @@ object FeatureTools {
         if (com.jarvis.assistant.google.GoogleTools.handles(name)) {
             try {
                 return com.jarvis.assistant.google.GoogleTools.execute(context, name, args, result)
-            } catch (e: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Log.e(TAG, "Tool $name failed: ${e.message}", e)
                 result.put("success", false)
                 result.put("connected", false)
@@ -265,7 +265,7 @@ object FeatureTools {
         if (MoreTools.handles(name)) {
             try {
                 return MoreTools.execute(context, name, args, result)
-            } catch (e: Exception) {
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 Log.e(TAG, "Tool $name failed: ${e.message}", e)
                 result.put("success", false)
                 result.put("message", "Error: ${e.message}")
@@ -290,7 +290,7 @@ object FeatureTools {
                 "call_vault_summary" -> callVaultSummary(context, args, result)
                 "macro_manage" -> macroManage(context, args, result)
             }
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             Log.e(TAG, "Tool $name failed: ${e.message}", e)
             result.put("success", false)
             result.put("message", "Error: ${e.message}")

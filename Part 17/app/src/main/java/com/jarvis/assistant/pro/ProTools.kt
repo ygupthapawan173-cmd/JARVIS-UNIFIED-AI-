@@ -19,7 +19,7 @@ import java.util.Locale
 object ProTools {
 
     private val NAMES = setOf(
-        "look_and_answer", "plan_task", "run_goal", "war_room",
+        "look_and_answer", "plan_task", "run_goal", "war_room", "background_goal", "connector_status",
         "screen_copilot", "synthesize_tool", "knowledge_graph",
         "schedule_reminder", "schedule_task", "list_scheduled", "cancel_scheduled",
         "code_list_files", "code_read_file", "code_write_file", "code_edit_file", "code_delete_file", "code_run_js",
@@ -50,6 +50,9 @@ object ProTools {
             ),
             listOf("goal")
         ),
+        FeatureTools.decl("connector_status", "Check Gmail, Drive, Calendar and GitHub access only when asked. కనెక్షన్లు చెక్ చెయ్."),
+        FeatureTools.decl("background_goal", "Only on explicit request, queue read-only research to continue while locked, check status or cancel. No device actions. బ్యాక్‌గ్రౌండ్‌లో రీసెర్చ్ చేయి.",
+            mapOf("action" to p("STRING","start, status or stop"), "objective" to p("STRING","Research question for start")), listOf("action")),
         FeatureTools.decl(
             "run_goal",
             "Runs THOR's Autonomous Goal Engine: breaks a multi-step objective into a tracked ledger, executes tools safely with approval gates, recovers from errors, and returns a verified synthesis.",
@@ -169,28 +172,44 @@ object ProTools {
         when (name) {
             "look_and_answer" -> lookAndAnswer(context, args, result)
             "plan_task" -> planTask(context, args, result)
+            "connector_status" -> FeatureTools.ok(result, com.jarvis.assistant.ai.ConnectorHealth.check(context))
+            "background_goal" -> {
+                val pair = com.jarvis.assistant.ai.GoalWork.command(context, args.optString("action"), args.optString("objective"))
+                result.put("success", pair.first).put("message", pair.second.take(3500))
+            }
             "run_goal" -> {
                 val obj = args.optString("objective", "").trim()
                 if (obj.isEmpty()) FeatureTools.fail(result, "Provide an objective for run_goal.")
-                else FeatureTools.ok(result, com.jarvis.assistant.ai.GoalEngine.run(context, obj, fastMode = true).take(3500))
+                else {
+                    val run = com.jarvis.assistant.ai.GoalEngine.execute(context, obj, fastMode = true)
+                    result.put("success", run.status == com.jarvis.assistant.ai.GoalEngine.Status.COMPLETED)
+                    result.put("status", run.status.name)
+                    result.put("message", run.text.take(3500))
+                }
             }
             "war_room" -> {
                 val obj = args.optString("objective", "").trim()
                 if (obj.isEmpty()) FeatureTools.fail(result, "Provide an objective for war_room.")
                 else {
                     val report = com.jarvis.assistant.ai.AgentWarRoom.convene(context, obj, fastMode = true)
-                    FeatureTools.ok(result, report.finalAnswer.take(3500))
+                    result.put("success", report.success).put("message", report.finalAnswer.take(3500))
                 }
             }
             "screen_copilot" -> {
                 val goal = args.optString("goal", "").trim()
                 if (goal.isEmpty()) FeatureTools.fail(result, "Provide a goal for screen_copilot.")
-                else FeatureTools.ok(result, com.jarvis.assistant.vision.ScreenCopilot.run(context, goal, fastMode = true).take(3500))
+                else {
+                    val screen = com.jarvis.assistant.vision.ScreenCopilot.execute(context, goal, fastMode = true)
+                    result.put("success", screen.ok).put("message", screen.message.take(3500))
+                }
             }
             "synthesize_tool" -> {
                 val req = args.optString("request", "").trim()
                 if (req.isEmpty()) FeatureTools.fail(result, "Describe what tool or skill to synthesize.")
-                else FeatureTools.ok(result, SelfToolArchitect.synthesizeAndInstall(context, req, fastMode = true).take(3500))
+                else {
+                    val install = SelfToolArchitect.install(context, req, fastMode = true)
+                    result.put("success", install.ok).put("message", install.message.take(3500))
+                }
             }
             "knowledge_graph" -> {
                 val action = args.optString("action", "query").lowercase(Locale.ROOT).trim()
@@ -342,6 +361,10 @@ object ProTools {
         }
         val repeat = args.optString("repeat", "none").lowercase(Locale.ROOT)
         val item = ScheduleManager.create(context, type, text, at, repeat)
+        if (ScheduleStore.find(context, item.id) != item) {
+            FeatureTools.fail(result, "Could not verify schedule. Check scheduled items before retrying.")
+            return
+        }
         val whenText = SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()).format(java.util.Date(at))
         FeatureTools.ok(
             result,

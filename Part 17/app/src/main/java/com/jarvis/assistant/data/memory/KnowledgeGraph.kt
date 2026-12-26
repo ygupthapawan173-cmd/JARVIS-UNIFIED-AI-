@@ -22,6 +22,8 @@ object KnowledgeGraph {
     private const val PREFS = "jarvis_knowledge_graph"
     private const val KEY_EDGES = "edges_json"
     private const val MAX_EDGES = 250
+    private val topics = mapOf("పాట" to "song", "రంగు" to "color", "భాష" to "language",
+        "యాప్" to "app", "ఆహారం" to "food", "ఉంటాను" to "live_in", "పని" to "work_at")
 
     internal fun normalizeKey(subject: String, relation: String): String =
         subject.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ") +
@@ -33,6 +35,22 @@ object KnowledgeGraph {
         val clean = text.trim()
         if (clean.length < 5) return emptyList()
         val found = ArrayList<TripleEdge>()
+        if (Regex("""(?i)(?:\b(?:otp|password|passcode|pin|secret|token|api key)\b|ఓటీపీ|పాస్‌వర్డ్|పాస్ వర్డ్|రహస్య)""").containsMatchIn(clean))
+            return emptyList()
+        val statement = clean.removeSuffix(".").removeSuffix(" అని గుర్తుంచుకో").trim()
+        Regex("""నేను ([\p{L}\p{M} ._-]{2,48}?)లో (ఉంటాను|నివసిస్తున్నాను|పని చేస్తున్నాను|పని చేస్తాను)""")
+            .matchEntire(statement)?.let {
+                found += TripleEdge("User",if (it.groupValues[2].startsWith("పని")) "work_at" else "live_in",
+                    it.groupValues[1].trim(),now)
+            }
+        Regex("""నా (?:ఇష్టమైన|ఫేవరెట్|ఫేవరేట్) (పాట|రంగు|భాష|యాప్|ఆహారం) ([\p{L}\p{M}\p{N} ._-]{2,48})""")
+            .matchEntire(statement)?.let {
+                found += TripleEdge("User","favorite_" + topics.getValue(it.groupValues[1]),it.groupValues[2].trim(),now)
+            }
+        Regex("""([\p{L}\p{M} ]{2,30}) నా (స్నేహితుడు|స్నేహితురాలు|బామ్మర్ది|అన్న|తమ్ముడు|చెల్లి|అక్క)""")
+            .matchEntire(statement)?.let {
+                found += TripleEdge(it.groupValues[1].trim(),"relation_to_user",it.groupValues[2],now)
+            }
 
         // 1. "I work at/in X" / "I live in X" / "I study at X"
         Regex("(?i)\\b(?:i|user)\\s+(live\\s+in|work\\s+at|work\\s+in|study\\s+at|stay\\s+in)\\s+([A-Za-z0-9 &._-]{2,40}?)(?=\\s+(?:and|with|for|but|where|while)\\b|[.,;!?]|$)").find(clean)?.let { m ->
@@ -81,6 +99,7 @@ object KnowledgeGraph {
         }
         for (e in incoming) {
             val k = normalizeKey(e.subject, e.relation)
+            if ((map[k]?.updatedAt ?: Long.MIN_VALUE) > e.updatedAt) continue
             map.remove(k) // Re-insert at tail so most recently updated stays freshest
             map[k] = e
         }
@@ -124,8 +143,12 @@ object KnowledgeGraph {
 
     internal fun searchEdges(edges: List<TripleEdge>, query: String, limit: Int = 8): List<TripleEdge> {
         if (edges.isEmpty()) return emptyList()
-        val tokens = query.lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
-        if (tokens.isEmpty()) return edges.takeLast(limit).reversed()
+        if (limit <= 0) return emptyList()
+        if (query.isBlank()) return edges.takeLast(limit).reversed()
+        val tokens = query.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{M}\p{N}]+"""))
+            .filter { it.length >= 2 && it !in setOf("my","the","is","what","నా","ఏమిటి","ఏంటి","నాకు","చెప్పు") }
+            .map { topics[it] ?: it }.distinct()
+        if (tokens.isEmpty()) return emptyList()
         return edges
             .map { e ->
                 val hay = "${e.subject} ${e.relation} ${e.obj}".lowercase(Locale.ROOT)
@@ -136,7 +159,20 @@ object KnowledgeGraph {
             .sortedWith(compareByDescending<Pair<TripleEdge, Int>> { it.second }.thenByDescending { it.first.updatedAt })
             .take(limit)
             .map { it.first }
-            .ifEmpty { edges.takeLast(minOf(4, limit)).reversed() }
+
+    }
+
+    @Synchronized
+    fun forget(context: Context, keywords: List<String>): Int {
+        val edges = all(context)
+        val words = keywords.map { it.lowercase(Locale.ROOT).trim() }.filter { it.isNotBlank() }
+        val keep = edges.filterNot { e ->
+            val hay = "${e.subject} ${e.relation.replace('_',' ')} ${e.obj}".lowercase(Locale.ROOT)
+            words.any { word -> hay.contains(word) || topics[word]?.let { e.relation == "favorite_$it" } == true }
+        }
+        if (keep.size != edges.size) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_EDGES, serialize(keep)).apply()
+        return edges.size - keep.size
     }
 
     @Synchronized
@@ -178,6 +214,7 @@ object KnowledgeGraph {
 
     fun summary(context: Context, filter: String = ""): String {
         val items = if (filter.isBlank()) all(context).reversed().take(30) else query(context, filter, 30)
+        if (items.isEmpty() && filter.isNotBlank()) return "No matching facts."
         if (items.isEmpty()) return "Knowledge Graph is empty yet. Say facts like 'I live in Hyderabad' or 'Ramu is my friend'."
         return "Knowledge Graph (${items.size} linked facts):\n" +
             items.joinToString("\n") { "- ${it.subject} -> ${it.relation} -> ${it.obj}" }

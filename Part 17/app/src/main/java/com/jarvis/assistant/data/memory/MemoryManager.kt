@@ -97,7 +97,7 @@ class MemoryManager(
             null -> false
         }
         val keywords = field?.keywords ?: listOf(clean)
-        var deletedCount = 0
+        var deletedCount = KnowledgeGraph.forget(com.jarvis.assistant.JarvisApp.instance, keywords + clean)
         for (keyword in keywords) deletedCount += repository.deleteMemoriesByKeyword(keyword)
         when (field) {
             MemoryForgetPolicy.Field.SONG -> preferences.favoriteSong = ""
@@ -364,7 +364,7 @@ class MemoryManager(
     suspend fun semanticSearch(query: String, limit: Int = 8): List<MemoryEntity> {
         val all = repository.getAllMemories()
         if (query.isBlank() || all.isEmpty()) return all.take(limit)
-        val rankedTexts = MemoryRank.semanticSelect(query, all.map { it.rawText }, limit)
+        val rankedTexts = MemoryRank.semanticSelect(query, all.map { it.rawText }, limit, allowRecent = false)
         val byText = all.associateBy { it.rawText }
         return rankedTexts.mapNotNull { byText[it] }
     }
@@ -376,9 +376,9 @@ class MemoryManager(
      * 2. All categorized Room database memories (persistent across restarts)
      * 3. Recent 15 conversation turns across sessions (persistent dialogue memory)
      */
-    suspend fun getSystemPromptContext(): String {
-        val query = shortTermHistory.value.lastOrNull { it.userTranscript.isNotBlank() }?.userTranscript.orEmpty()
-        val recentMemories = MemoryRank.semanticSelect(query, repository.getPromptMemories().map { it.rawText }, 6)
+    suspend fun getSystemPromptContext(currentQuery: String? = null): String {
+        val query = currentQuery ?: shortTermHistory.value.lastOrNull { it.userTranscript.isNotBlank() }?.userTranscript.orEmpty()
+        val recentMemories = MemoryRank.semanticSelect(query, repository.getPromptMemories().map { it.rawText }, 6, allowRecent = query.isBlank())
         val favSong = FavoriteSongPolicy.knownFavorite(preferences.favoriteSong) ?: "Not specified yet"
         val sb = StringBuilder("\n[USER PERSONAL PROFILE & MEMORY CORE - PERMANENT STORAGE]:\n")
         sb.append("- User's Preferred Name: ${preferences.userName.ifBlank { "Not specified yet" }}\n")
@@ -409,7 +409,7 @@ class MemoryManager(
         }
 
         // Persistent Dialogue History across App Restarts
-        val recentTurns = chatRepository.turns.value.takeLast(15)
+        val recentTurns = chatRepository.turns.value.filterNot { it.userTranscript.trimStart().startsWith("/") }.takeLast(15)
         if (recentTurns.isNotEmpty()) {
             sb.append("\n[PERSISTENT DIALOGUE HISTORY ACROSS APP RESTARTS]:\n")
             sb.append("You remember what was discussed in previous conversations with the user:\n")

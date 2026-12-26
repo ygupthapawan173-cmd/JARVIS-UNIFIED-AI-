@@ -7,7 +7,8 @@ import com.jarvis.assistant.security.SecurityGate
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.util.Locale
 
 /**
@@ -69,21 +70,47 @@ object SelfToolArchitect {
             if (!obj.has("description")) obj.put("description", name)
             if (!obj.has("instructions")) obj.put("instructions", "")
             val candidate = obj.toString(2)
-            val err = JvaPlugins.validateGeneratedToolDraft(candidate)
+            val err = JvaPlugins.validateGeneratedToolDraft(candidate) ?: probeDraft(candidate)
             if (err != null) SynthesisValidation(false, id, name, category, error = err)
             else SynthesisValidation(true, id, name, category, normalizedJson = candidate)
         } else {
             val candidate = obj.toString(2)
-            val err = JvaPlugins.validateLocalRevision(candidate)
+            val err = JvaPlugins.validateLocalRevision(candidate) ?: probeDraft(candidate)
             if (err != null) SynthesisValidation(false, id, name, category, error = err)
             else SynthesisValidation(true, id, name, category, normalizedJson = candidate)
         }
     }
 
+    internal fun probeDraft(text: String): String? = try {
+        val o = JSONObject(text)
+        when (o.optString("category")) {
+            "tools" -> {
+                val tools = o.getJSONArray("tools")
+                for (i in 0 until tools.length()) {
+                    val tool = tools.getJSONObject(i)
+                    val parsed = requireNotNull(PluginManager.parse(tool.toString()).first)
+                    require((tool.optJSONArray("required")?.length() ?: 0) == parsed.required.size)
+                    require(PluginManager.probe(parsed))
+                }
+            }
+            "apps", "games" -> {
+                val html = o.getString("html")
+                require(Regex("""(?is)<html\b.*<body\b[^>]*>.+</body\s*>.*</html\s*>""").containsMatchIn(html))
+            }
+            else -> require(o.optString("instructions").isNotBlank())
+        }
+        null
+    } catch (_: Exception) { "Local test failed. Check input parameters, request body or offline content." }
+
+    data class InstallResult(val ok: Boolean, val message: String)
+
     /** Full autonomous pipeline: draft with AI -> static + policy verify -> SecurityGate approval -> snapshot & install -> smoke verify or rollback. */
-    suspend fun synthesizeAndInstall(context: Context, request: String, fastMode: Boolean = false): String {
+    suspend fun synthesizeAndInstall(context: Context, request: String, fastMode: Boolean = false) =
+        install(context,request,fastMode).message
+
+    suspend fun install(context: Context, request: String, fastMode: Boolean = false): InstallResult {
         val clean = request.trim()
-        if (clean.length < 4) return "Usage: /synthesize <describe the tool, helper skill, or mini offline app you want THOR to build>"
+        if (clean.length < 4) return InstallResult(false, "Usage: /synthesize <describe the tool, helper skill, or mini offline app you want THOR to build>")
         val app = context.applicationContext
 
         val sys = """
@@ -101,10 +128,10 @@ Rules: HTTPS only for tools, no hardcoded keys/tokens, max 8 params, id lowercas
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return "Self-coding synthesis failed: ${e.message}"
+            return InstallResult(false, "Self-coding synthesis failed: ${e.message}")
         }
 
-        if (!aiReply.ok) return "Self-coding failed: ${aiReply.error}"
+        if (!aiReply.ok) return InstallResult(false, "Self-coding failed: ${aiReply.error}")
 
         var prep = validateAndPrepare(aiReply.text!!)
         if (!prep.valid) {
@@ -120,41 +147,69 @@ Rules: HTTPS only for tools, no hardcoded keys/tokens, max 8 params, id lowercas
         }
 
         if (!prep.valid) {
-            return "Self-coding draft failed safety validation: ${prep.error}"
+            return InstallResult(false, "Self-coding draft failed safety validation: ${prep.error}")
         }
 
-        val allowed = SecurityGate.approve(
-            app,
-            "Install Self-Coded Capability",
-            "${prep.pluginName} (${prep.category}, id=${prep.pluginId})",
-            prep.category == "tools"
-        )
-        if (!allowed) return "Self-coded plugin '${prep.pluginName}' was built and validated, but installation was declined."
-
-        // Save rollback backup if an older version exists
-        val jvaDir = File(app.filesDir, "jva")
-        val existingFile = File(jvaDir, "${prep.pluginId}.jva")
-        val previousSnapshot = if (existingFile.exists()) runCatching { existingFile.readText() }.getOrNull() else null
-
-        val installErr = if (prep.category == "tools" && previousSnapshot == null) {
-            JvaPlugins.installReviewedGeneratedToolDraft(app, prep.normalizedJson)
-        } else {
-            JvaPlugins.install(app, prep.normalizedJson)
+        val id = prep.pluginId
+        val previous = JvaPlugins.rawText(app, id)
+        val candidate = prep.normalizedJson
+        if (previous != null && prep.category == "tools")
+            JvaPlugins.validateReviewedToolRevision(previous,candidate)?.let { return InstallResult(false,it) }
+        val permissions = JvaPlugins.permissionsOf(candidate).joinToString("\n")
+        val action = if (previous == null) "Install" else "Replace"
+        if (!SecurityGate.approve(app, "$action plugin", "${prep.pluginName} · $id\n$permissions", true))
+            return InstallResult(false,"Installation declined.")
+        currentCoroutineContext().ensureActive()
+        return synchronized(JvaPlugins) {
+            if (JvaPlugins.rawText(app,id) != previous)
+                return@synchronized InstallResult(false,"Plugin changed during review. Reopen it.")
+            val network = prep.category == "tools"
+            val error = when {
+                !network -> JvaPlugins.installLocalRevision(app,candidate,previous)
+                previous == null -> JvaPlugins.installReviewedGeneratedToolDraft(app,candidate)
+                else -> JvaPlugins.installReviewedToolRevision(app,previous,candidate)
+            }
+            if (error != null) return@synchronized InstallResult(false,"Install stopped: $error")
+            val verified = runCatching { verify(app,id,candidate) }.getOrDefault(false)
+            if (verified) InstallResult(true,"Installed ${prep.pluginName}. Local integration checks passed. No external API was called by the test.")
+            else {
+                val restored = runCatching {
+                    val rolledBack = when {
+                        previous == null -> JvaPlugins.remove(app,id)
+                        network -> JvaPlugins.rollbackToolRevision(app,id) == null
+                        else -> JvaPlugins.rollbackLocal(app,id) == null
+                    }
+                    rolledBack && JvaPlugins.rawText(app,id) == previous && when {
+                        !network -> true
+                        previous == null -> PluginManager.list(app).none { it.name in JvaPlugins.generatedToolNames(candidate) }
+                        else -> registryMatches(app,previous)
+                    }
+                }.getOrDefault(false)
+                InstallResult(false, if (restored) "Local test failed. Previous state restored."
+                    else "Local test failed. Recovery could not be verified. Review Plugins.")
+            }
         }
+    }
 
-        if (installErr != null) {
-            // Rollback automatically if prior snapshot existed
-            if (previousSnapshot != null) JvaPlugins.install(app, previousSnapshot)
-            return "Installation aborted & rolled back safely: $installErr"
+    private fun verify(c: Context, id: String, expected: String): Boolean {
+        if (JvaPlugins.rawText(c,id) != expected || probeDraft(expected) != null) return false
+        val item = JvaPlugins.list(c).singleOrNull { it.id == id } ?: return false
+        if (item.category == "tools") return registryMatches(c,expected) &&
+            (!JvaPlugins.isEnabled(c,id) || item.toolNames.all { PluginManager.handles(c,"plugin_$it") })
+        if (item.hasHtml && JvaPlugins.isEnabled(c,id)) return JvaPlugins.htmlOf(c,id) == JSONObject(expected).getString("html")
+        return JvaPlugins.promptFor(listOf(item)) { true }.contains(item.instructions) && item.instructions.isNotBlank()
+    }
+
+    private fun registryMatches(c: Context, text: String): Boolean {
+        val tools = JSONObject(text).getJSONArray("tools")
+        val installed = PluginManager.list(c)
+        return (0 until tools.length()).all { i ->
+            val parsed = PluginManager.parse(tools.getJSONObject(i).toString()).first ?: return@all false
+            val live = installed.singleOrNull { it.name == parsed.name } ?: return@all false
+            live.method == parsed.method && live.url == parsed.url && live.headers == parsed.headers &&
+                live.body == parsed.body && live.required == parsed.required && live.confirm == parsed.confirm &&
+                live.params.map { it.name to it.type } == parsed.params.map { it.name to it.type } &&
+                live.responsePath == parsed.responsePath
         }
-
-        // Post-install verification check
-        val verified = JvaPlugins.list(app).any { it.id == prep.pluginId }
-        if (!verified) {
-            if (previousSnapshot != null) JvaPlugins.install(app, previousSnapshot) else JvaPlugins.remove(app, prep.pluginId)
-            return "Post-install verification failed; rolled back '${prep.pluginId}'."
-        }
-
-        return "Self-coded & verified '${prep.pluginName}' (${prep.pluginId}) in category '${prep.category}'. Open Settings > Plugins to view or run it."
     }
 }

@@ -28,7 +28,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Offline Mode: a small set of English voice commands that work with NO internet, using the
+ * Offline Mode: local Telugu and English commands that work with NO internet, using the
  * on-device Vosk model and the phone's own text-to-speech. It is used automatically when you say the
  * wake word while the phone is offline, and can be tried from Settings > Pro Capabilities.
  */
@@ -63,9 +63,12 @@ object OfflineAssistant {
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
+    private fun telugu() = TeluguCommands.preferred(
+        com.jarvis.assistant.JarvisApp.instance.preferences.language, Locale.getDefault().language)
+
     /** True when a wake word should start the offline helper instead of the (internet) Gemini session. */
     fun shouldUseOffline(context: Context): Boolean =
-        isEnabled(context) && !isOnline(context) && VoskModelManager.model != null
+        isEnabled(context) && !isOnline(context) && (VoskModelManager.model != null || (telugu() && android.os.Build.VERSION.SDK_INT >= 31))
 
     private fun grammar(): String {
         val phrases = ArrayList<String>()
@@ -89,6 +92,18 @@ object OfflineAssistant {
     /** Listens once (about 7 seconds), runs the command, speaks the answer, then calls onDone. */
     fun listenOnce(context: Context, onDone: () -> Unit) {
         val app = context.applicationContext
+        if (telugu()) {
+            TeluguCommands.listen(app) { phrase ->
+                if (phrase == null) listenVosk(app, onDone)
+                else {
+                    val reply = runCatching { handle(app, phrase) }.getOrDefault("ఆ పని చేయలేకపోయాను.")
+                    speak(app, reply, onDone)
+                }
+            }
+        } else listenVosk(app, onDone)
+    }
+
+    private fun listenVosk(app: Context, onDone: () -> Unit) {
         val model = VoskModelManager.model
         if (model == null) {
             speak(app, "The offline voice model is not ready yet.") { onDone() }
@@ -116,7 +131,7 @@ object OfflineAssistant {
             if (text == null || text.isBlank()) {
                 speak(app, "I did not catch that.") { onDone() }
             } else {
-                val reply = handle(app, text)
+                val reply = runCatching { handle(app, text) }.getOrDefault("Could not run that command.")
                 speak(app, reply) { onDone() }
             }
         }
@@ -145,13 +160,21 @@ object OfflineAssistant {
 
     /** Runs a recognised phrase (English or Telugu) and returns the sentence to speak back. */
     fun handle(context: Context, phrase: String): String {
-        val text = phrase.lowercase(Locale.ROOT).trim()
-        Log.i(TAG, "offline phrase: " + text)
-        return when {
+        val parsed = TeluguCommands.parse(phrase)
+        val te = parsed != null
+        if (parsed == null && (phrase.isBlank() || phrase.any { it in '\u0C00'..'\u0C7F' }))
+            return "మళ్లీ చెప్పు. ఉదాహరణకు, బ్యాటరీ ఎంత ఉంది?"
+        val text = parsed ?: phrase.lowercase(Locale.ROOT).trim()
+        if (text in setOf("notes","my notes","todo","my todos") || text.startsWith("open ") ||
+            text.startsWith("call ") || text.startsWith("timer") || text.contains("note") || text.contains("todo")) {
+            val guard = context.getSystemService(android.app.KeyguardManager::class.java)
+            if (guard?.isDeviceLocked != false) return if (te) "ముందు ఫోన్ అన్‌లాక్ చేయి." else "Unlock the phone first."
+        }
+        val reply = when {
             text == "stop" || text == "cancel" || text == "go home" -> {
                 if (text == "go home") {
-                    launch(context, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
-                    "Going home."
+                    if (launch(context, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)))
+                        "Going home." else "Could not open Home."
                 } else {
                     "Okay."
                 }
@@ -162,19 +185,22 @@ object OfflineAssistant {
             }
             text.startsWith("timer") -> timer(context, text)
             text.contains("time") || text.contains("టైం") || text.contains("సమయం") ->
-                "It is " + SimpleDateFormat("h:mm a", Locale.US).format(Date()) + "."
+                (if (te) "ఇప్పుడు " else "It is ") + SimpleDateFormat("h:mm a", Locale.US).format(Date()) + "."
             text.contains("date") || text.contains("తేదీ") ->
-                SimpleDateFormat("EEEE, d MMMM yyyy", Locale.US).format(Date()) + "."
+                SimpleDateFormat("EEEE, d MMMM yyyy", if (te) Locale.forLanguageTag("te-IN") else Locale.US).format(Date()) + "."
             text.contains("battery") || text.contains("బ్యాటరీ") -> {
                 val b = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
                 val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-                if (level >= 0 && scale > 0) "Battery is at " + (level * 100 / scale) + " percent." else "I could not read the battery."
+                if (level >= 0 && scale > 0) {
+                    val pct = level * 100 / scale
+                    if (te) "బ్యాటరీ $pct శాతం ఉంది." else "Battery is at $pct percent."
+                } else if (te) "బ్యాటరీ వివరాలు అందలేదు." else "I could not read the battery."
             }
             text.contains("storage") -> {
                 val stat = android.os.StatFs(android.os.Environment.getDataDirectory().path)
                 val freeGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
-                String.format(Locale.US, "%.1f GB of storage is free.", freeGb)
+                String.format(Locale.US, if (te) "%.1f జీబీ ఖాళీ ఉంది." else "%.1f GB of storage is free.", freeGb)
             }
             text.contains("driving mode") -> {
                 val on = !text.endsWith("off")
@@ -213,6 +239,26 @@ object OfflineAssistant {
             }
             text.startsWith("open ") -> openApp(context, text.removePrefix("open ").trim())
             else -> "Offline mode understands flashlight, time, date, battery, storage, notes, to-dos, quick math, driving mode, volume, timer, and opening apps."
+        }
+        if (!te) return reply
+        return when (reply) {
+            "Flashlight on." -> "టార్చ్ ఆన్ చేశాను."
+            "Flashlight off." -> "టార్చ్ ఆఫ్ చేశాను."
+            "Volume up." -> "వాల్యూమ్ పెంచాను."
+            "Volume down." -> "వాల్యూమ్ తగ్గించాను."
+            "Muted." -> "మ్యూట్ చేశాను."
+            "Okay." -> "సరే."
+            "Going home." -> "హోమ్‌కి వెళ్తున్నాను."
+            "No offline notes saved yet." -> "నోట్స్ ఏవీ లేవు."
+            "All to-do items are clear." -> "పెండింగ్ పనులు లేవు."
+            else -> when {
+                reply.startsWith("Opening ") -> "${reply.removePrefix("Opening ").trimEnd('.')} తెరుస్తున్నాను."
+                reply.startsWith("Timer set for ") -> "${text.split(" ")[1]} నిమిషాలకు టైమర్ పెట్టాను."
+                reply.startsWith("Latest notes: ") -> "నీ నోట్స్ " + reply.substringAfter(": ")
+                reply.startsWith("You have ") -> "పెండింగ్ పనులు ${reply.split(" ")[2]}. మొదటి పని " + reply.substringAfter(": ")
+                reply.startsWith("I could not") -> "ఆ పని చేయలేకపోయాను."
+                else -> reply
+            }
         }
     }
 
@@ -285,7 +331,7 @@ object OfflineAssistant {
             3600
         } else {
             val word = text.split(" ").firstOrNull { NUMBER_WORDS.containsKey(it) }
-            (NUMBER_WORDS[word] ?: 0) * 60
+            (NUMBER_WORDS[word] ?: text.split(" ").getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..1440 } ?: 0) * 60
         }
         if (seconds <= 0) return "How long should the timer be?"
         val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
@@ -344,7 +390,8 @@ object OfflineAssistant {
                 done()
                 return@TextToSpeech
             }
-            t.language = Locale.US
+            val locale = if (text.any { it in '\u0C00'..'\u0C7F' }) Locale.forLanguageTag("te-IN") else Locale.US
+            if (t.setLanguage(locale) < TextToSpeech.LANG_AVAILABLE) t.language = Locale.US
             t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) { done() }

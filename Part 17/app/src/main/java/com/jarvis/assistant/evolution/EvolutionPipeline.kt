@@ -259,11 +259,18 @@ internal object EvolutionPipeline {
             var status = existing
             val end = p.getLong("submitted",0L) + 30 * 60_000L
             while (status?.finished != true && System.currentTimeMillis() < end) {
-                delay(20_000L)
+                delay(com.jarvis.assistant.pro.VoiceBuild.pollDelay(System.currentTimeMillis() - p.getLong("submitted",0L)))
                 check(NativeCandidate.automaticTestsEnabled(c))
                 status = NativeCandidate.testStatus(draft)
             }
             if (status?.verifiedGreen == true) {
+                if (NativeCandidate.mainHead() != draft.base) {
+                    save(c) {
+                        remove("pending"); remove("request"); remove("green")
+                        putString("state","Source changed. A fresh repair and test are required.")
+                    }
+                    return
+                }
                 save(c) {
                     putString("green",draft.json); remove("pending"); remove("request")
                     putString("state","CI verified · " + draft.id + " · ready for review")

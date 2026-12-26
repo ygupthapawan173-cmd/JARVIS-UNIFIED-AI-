@@ -30,7 +30,7 @@ class AiProvidersActivity : AppCompatActivity() {
         selected = AiSettings.active(this)
         val col = UiKit.page(this, "AI Providers")
         col.addView(UiKit.label(this,
-            "Pick the AI that answers chat, math, web research and PC questions. Use your own API key. " +
+            "Choose a chat model. " +
                 "The live voice conversation still runs on Gemini Live, so keep a Gemini key too if you want to talk to THOR.",
             12f, muted = true))
         val top = UiKit.card(this)
@@ -42,6 +42,42 @@ class AiProvidersActivity : AppCompatActivity() {
         col.addView(form)
         result = UiKit.label(this, "", 12f, muted = true)
         col.addView(result)
+        val connections = UiKit.card(this)
+        connections.addView(UiKit.label(this,"Connections",16f,bold = true))
+        fun option(title: String, enabled: Boolean, change: (Boolean) -> Unit) {
+            connections.addView(androidx.appcompat.widget.SwitchCompat(this).apply {
+                text = title
+                isChecked = enabled
+                setOnCheckedChangeListener { _, state -> change(state) }
+            })
+        }
+        option("Try my custom server on failure", AiSettings.localFallbackEnabled(this)) {
+            AiSettings.setLocalFallbackEnabled(this,it)
+        }
+        option("Allow requests to other saved cloud providers", AiSettings.cloudFallbackEnabled(this)) {
+            AiSettings.setCloudFallbackEnabled(this,it)
+        }
+        option("Economy mode · send 4 recent turns for normal text chat", AiSettings.economyEnabled(this)) {
+            AiSettings.setEconomyEnabled(this,it)
+        }
+        val status = UiKit.label(this, "", 13f, muted = true)
+        connections.addView(UiKit.button(this, "Check connections") {
+            status.text = "Checking…"
+            lifecycleScope.launch {
+                status.text = try { com.jarvis.assistant.ai.ConnectorHealth.check(this@AiProvidersActivity) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { "Connection details unavailable." }
+            }
+        })
+        connections.addView(status)
+        connections.addView(UiKit.button(this, "Connect Google") {
+            startActivity(android.content.Intent(this, com.jarvis.assistant.google.GoogleConnectActivity::class.java))
+        })
+        connections.addView(UiKit.button(this, "GitHub settings") {
+            startActivity(android.content.Intent(this, PluginBuilderActivity::class.java)
+                .putExtra(PluginBuilderActivity.EXTRA_UPGRADE,true))
+        })
+        col.addView(connections)
         render()
     }
 
@@ -84,10 +120,11 @@ class AiProvidersActivity : AppCompatActivity() {
 
     private fun test() {
         save(false)
-        result.text = "Testing ..."
+        val tested = selected
+        result.text = "Testing " + tested.label + "…"
         lifecycleScope.launch {
-            val r = AiClient.test(this@AiProvidersActivity, selected)
-            result.text = if (r.ok) "Works: " + r.text!!.take(60) else "Failed: " + r.error
+            val r = AiClient.test(this@AiProvidersActivity, tested)
+            result.text = tested.label + " · " + if (r.ok) "Works: " + r.text!!.take(60) else "Failed: " + r.error
         }
     }
 }

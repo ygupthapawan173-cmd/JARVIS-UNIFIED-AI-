@@ -88,6 +88,17 @@ object AiSettings {
         p(context).edit().putBoolean("local_fallback", enabled).apply()
     }
 
+    // Cross-provider cloud requests can contain private context. Require explicit consent.
+    fun cloudFallbackEnabled(context: Context): Boolean = p(context).getBoolean("cloud_fallback", false)
+    fun setCloudFallbackEnabled(context: Context, enabled: Boolean) {
+        p(context).edit().putBoolean("cloud_fallback", enabled).apply()
+    }
+
+    fun economyEnabled(context: Context): Boolean = p(context).getBoolean("short_chat_context", false)
+    fun setEconomyEnabled(context: Context, enabled: Boolean) {
+        p(context).edit().putBoolean("short_chat_context", enabled).apply()
+    }
+
     /** True when the active provider has everything it needs. */
     fun isReady(context: Context): Boolean {
         val prov = active(context)

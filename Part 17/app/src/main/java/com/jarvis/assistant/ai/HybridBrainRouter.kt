@@ -74,7 +74,7 @@ object HybridBrainRouter {
         strongRequested: Boolean,
         forceFast: Boolean = false
     ): RoutePlan {
-        val complexity = if (forceFast) Complexity.SIMPLE else classifyComplexity(prompt, hasMedia || hasPdf)
+        val complexity = if (forceFast && !hasMedia && !hasPdf) Complexity.SIMPLE else classifyComplexity(prompt, hasMedia || hasPdf)
         val ready = AiProvider.values().filter { p ->
             if (p == AiProvider.CUSTOM) {
                 AiSettings.baseUrl(context, p).isNotBlank() && AiSettings.model(context, p).isNotBlank()
@@ -91,7 +91,7 @@ object HybridBrainRouter {
         return RoutePlan(
             complexity = complexity,
             orderedProviders = filteredChain.ifEmpty { listOf(primary) },
-            strongModel = !forceFast && (strongRequested || complexity == Complexity.DEEP_REASONING)
+            strongModel = (hasPdf || hasMedia || !forceFast) && (strongRequested || complexity == Complexity.DEEP_REASONING)
         )
     }
 }

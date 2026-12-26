@@ -1,6 +1,8 @@
 package com.jarvis.assistant.ai
 
 import android.content.Context
+import android.os.SystemClock
+import kotlinx.coroutines.ensureActive
 import android.util.Base64
 import com.jarvis.assistant.util.GeminiRest
 import kotlinx.coroutines.CancellationException
@@ -28,6 +30,7 @@ class AiResult(val text: String?, val error: String?) {
 /** Talks to whichever provider is active: Gemini, OpenAI (ChatGPT), Anthropic (Claude), OpenRouter or any OpenAI-compatible server. */
 object AiClient {
 
+    private val health = ProviderHealth()
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
@@ -42,7 +45,8 @@ object AiClient {
         messages: List<AiMessage>,
         provider: AiProvider = AiSettings.active(context),
         strong: Boolean = true,
-        forceFast: Boolean = false
+        forceFast: Boolean = false,
+        testOnly: Boolean = false
     ): AiResult = withContext(Dispatchers.IO) {
         val lastUserText = messages.lastOrNull { it.role == "user" }?.text.orEmpty()
         val hasMedia = messages.any { it.imageBase64 != null || it.audioBase64 != null }
@@ -50,24 +54,33 @@ object AiClient {
         val plan = HybridBrainRouter.plan(context, lastUserText, provider, hasMedia, hasPdf, strong, forceFast)
 
         var firstError: AiResult? = null
-        val chain = if (!forceFast && provider != AiSettings.active(context)) {
-            listOf(provider) + plan.orderedProviders.filter { it != provider }
-        } else {
-            plan.orderedProviders
+        val allowCloud = AiSettings.cloudFallbackEnabled(context)
+        val allowCustom = AiSettings.localFallbackEnabled(context)
+        val allowed = if (testOnly) listOf(provider) else plan.orderedProviders.filter { p ->
+            (p == provider || (if (p == AiProvider.CUSTOM) allowCustom else allowCloud)) &&
+                (!hasPdf || p in setOf(AiProvider.GEMINI, AiProvider.ANTHROPIC)) &&
+                (messages.none { it.audioBase64 != null } || p == AiProvider.GEMINI)
         }
-
-        for (candidate in chain) {
-            // Only try non-primary providers when primary failed or Hybrid local fallback is allowed
-            if (candidate != provider && !AiSettings.localFallbackEnabled(context)) continue
+        if (allowed.isEmpty()) return@withContext AiResult(null, "Select a provider that accepts this attachment.")
+        val started = SystemClock.elapsedRealtime()
+        val fast = forceFast && !hasMedia && !hasPdf
+        val chain = if (testOnly) allowed else health.order(allowed, fast, started)
+        val budget = ProviderHealth.budget(forceFast || testOnly, plan.strongModel, hasMedia || hasPdf)
+        for ((index, candidate) in chain.withIndex()) {
+            coroutineContext.ensureActive()
+            val begin = SystemClock.elapsedRealtime()
+            val remaining = budget - (begin - started)
+            if (remaining < 1000) break
+            val timeout = ProviderHealth.slice(remaining, index < chain.lastIndex)
             val key = AiSettings.key(context, candidate)
             val attempt = if (key.isEmpty() && candidate != AiProvider.CUSTOM) {
                 AiResult(null, "No " + candidate.label + " API key yet. Open Settings > AI Providers and paste one.")
             } else {
                 try {
                     when (candidate) {
-                        AiProvider.GEMINI -> gemini(key, system, messages, plan.strongModel, AiSettings.model(context, candidate))
-                        AiProvider.ANTHROPIC -> anthropic(context, key, system, messages)
-                        else -> openAiCompatible(context, candidate, key, system, messages)
+                        AiProvider.GEMINI -> gemini(key, system, messages, plan.strongModel, AiSettings.model(context, candidate), timeout)
+                        AiProvider.ANTHROPIC -> anthropic(context, key, system, messages, timeout)
+                        else -> openAiCompatible(context, candidate, key, system, messages, timeout)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -75,6 +88,10 @@ object AiClient {
                     AiResult(null, e.javaClass.simpleName + ": " + (e.message ?: "").take(160))
                 }
             }
+            coroutineContext.ensureActive()
+            val end = SystemClock.elapsedRealtime()
+            if (key.isNotEmpty() || candidate == AiProvider.CUSTOM)
+                health.record(candidate, end - begin, attempt.ok, end)
             if (attempt.ok) return@withContext attempt
             if (firstError == null) firstError = attempt
             if (candidate == AiProvider.CUSTOM && chain.size == 1) return@withContext attempt
@@ -83,7 +100,7 @@ object AiClient {
     }
 
     // ------------------------------------------------------------------ Gemini
-    private suspend fun gemini(key: String, system: String, messages: List<AiMessage>, strong: Boolean, preferredModel: String): AiResult {
+    private suspend fun gemini(key: String, system: String, messages: List<AiMessage>, strong: Boolean, preferredModel: String, timeout: Long): AiResult {
         val contents = JSONArray()
         for (m in messages) {
             val parts = JSONArray()
@@ -104,7 +121,7 @@ object AiClient {
         if (system.isNotBlank()) {
             body.put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
         }
-        val reply = GeminiRest.generate(key, body, 60_000L, strong, preferredModel)
+        val reply = GeminiRest.generate(key, body, timeout, strong, preferredModel)
         val json = reply.json
         if (json == null) return AiResult(null, reply.detail ?: reply.error ?: "Gemini failed")
         val text = GeminiRest.extractText(json)
@@ -112,7 +129,7 @@ object AiClient {
     }
 
     // ------------------------------------------------------------------ OpenAI / OpenRouter / custom
-    private fun openAiCompatible(context: Context, provider: AiProvider, key: String, system: String, messages: List<AiMessage>): AiResult {
+    private fun openAiCompatible(context: Context, provider: AiProvider, key: String, system: String, messages: List<AiMessage>, timeout: Long): AiResult {
         val base = AiSettings.baseUrl(context, provider)
         if (base.isEmpty()) return AiResult(null, "Set the server URL for the custom provider first.")
         val model = AiSettings.model(context, provider)
@@ -139,7 +156,7 @@ object AiClient {
         if (provider == AiProvider.OPENROUTER) {
             builder.header("HTTP-Referer", "https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-").header("X-Title", "THOR AI")
         }
-        http.newCall(builder.build()).execute().use { r ->
+        http.newBuilder().callTimeout(timeout, TimeUnit.MILLISECONDS).build().newCall(builder.build()).execute().use { r ->
             val raw = r.body?.string().orEmpty()
             if (!r.isSuccessful) return AiResult(null, "HTTP " + r.code + ": " + errorText(raw))
             val text = JSONObject(raw).optJSONArray("choices")?.optJSONObject(0)
@@ -149,7 +166,7 @@ object AiClient {
     }
 
     // ------------------------------------------------------------------ Claude
-    private fun anthropic(context: Context, key: String, system: String, messages: List<AiMessage>): AiResult {
+    private fun anthropic(context: Context, key: String, system: String, messages: List<AiMessage>, timeout: Long): AiResult {
         val model = AiSettings.model(context, AiProvider.ANTHROPIC)
         val arr = JSONArray()
         for (m in messages) {
@@ -176,7 +193,7 @@ object AiClient {
             .header("anthropic-version", "2023-06-01")
             .post(body.toString().toRequestBody(JSON))
             .build()
-        http.newCall(request).execute().use { r ->
+        http.newBuilder().callTimeout(timeout, TimeUnit.MILLISECONDS).build().newCall(request).execute().use { r ->
             val raw = r.body?.string().orEmpty()
             if (!r.isSuccessful) return AiResult(null, "HTTP " + r.code + ": " + errorText(raw))
             val blocks = JSONObject(raw).optJSONArray("content") ?: return AiResult(null, "Empty answer")
@@ -204,5 +221,5 @@ object AiClient {
 
     /** Quick key check used by the settings screen. */
     suspend fun test(context: Context, provider: AiProvider): AiResult =
-        chat(context, "", listOf(AiMessage("user", "Reply with the single word: ready")), provider, strong = false)
+        chat(context, "", listOf(AiMessage("user", "Reply with the single word: ready")), provider, strong = false, testOnly = true)
 }

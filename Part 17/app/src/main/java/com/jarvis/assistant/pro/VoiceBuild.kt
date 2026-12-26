@@ -35,6 +35,19 @@ internal object VoiceBuild {
     fun allowPalette(enabled: Boolean, request: String) = enabled && listOf(
         "test only","only test","do not","don't","without push","no push","no release","చేయకు","చెయ్యకు","వద్దు","మాత్రమే"
     ).none { request.contains(it,true) }
+    internal fun releaseRequested(request: String): Boolean {
+        val q = request.lowercase(java.util.Locale.ROOT)
+        if (!allowPalette(true,q) || listOf("do not", "don't", "not now", "only review", "no publish",
+                "చేయొద్దు", "చెయ్యొద్దు", "వద్దు", "కాదు", "cheyaku", "vaddu").any { it in q }) return false
+        return Regex("""\b(?:push to main|publish (?:it|this)|release (?:it|this)|push (?:it|this|chey[a-z]*))\b|(?:పుష్|రిలీజ్|పబ్లిష్) (?:చేయి|చేయ్|చెయ్|చెయ్యి|చేసేయ్|చేసెయ్)""").containsMatchIn(q)
+    }
+
+    internal fun pollDelay(ms: Long) = when {
+        ms < 120_000 -> 20_000L
+        ms < 600_000 -> 45_000L
+        else -> 90_000L
+    }
+
     // Check the actual transcript before allowing a model-selected operation to write code.
     fun reportOnly(text: String): Boolean {
         val q = text.lowercase(java.util.Locale.ROOT).replace(Regex("\\s+")," ").trim()
@@ -150,8 +163,9 @@ internal object VoiceBuild {
     /** The service already validated the owner's utterance, operation and unlock state. */
     fun accept(c: Context, intent: Intent): Boolean {
         val op = intent.getStringExtra(PluginBuilderActivity.EXTRA_VOICE_OPERATION) ?: return false
-        if (op !in NativeCandidate.voiceOperations || op == "read_source" ||
+        if (!unlocked(c) || op !in NativeCandidate.voiceOperations || op == "read_source" ||
             NativeCandidate.savedAutomationToken(c) == null || !CodingEngine.hasConfigured(c)) return false
+        val spoken = intent.getStringExtra(PluginBuilderActivity.EXTRA_VOICE_REQUEST).orEmpty()
         val ids = intent.getStringExtra(PluginBuilderActivity.EXTRA_FEATURE_IDS)
         val selected = ids?.let { NativeCandidate.selectedFeatures(it) }
         val request = selected?.request ?: intent.getStringExtra(PluginBuilderActivity.EXTRA_VOICE_REQUEST).orEmpty()
@@ -160,7 +174,8 @@ internal object VoiceBuild {
         val targets = selected?.targets ?: listOfNotNull(path)
         intent.putExtra(HANDLED,true)
         return enqueue(c,JSONObject().put("request",request).put("paths",JSONArray(targets))
-            .put("palette",ids == null && allowPalette(NativeCandidate.automaticPaletteReleaseEnabled(c),request))
+            .put("palette",ids == null && allowPalette(NativeCandidate.automaticPaletteReleaseEnabled(c),spoken))
+            .put("releaseRequested", releaseRequested(spoken))
             .put("auto", true)
             .put("handsFree", true)
             .put("stage","prepare").put("label","Voice coding queued"))
@@ -284,10 +299,12 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
                     if (status?.finished != true) {
                         if (elapsed > 35*60_000L || (status == null && elapsed > 180_000L))
                             return finish("review","Test unconfirmed. Check GitHub before resubmitting.")
-                        delay(25_000L)
+                        delay(VoiceBuild.pollDelay(elapsed))
                         continue
                     }
                     if (status.verifiedGreen) {
+                        if (NativeCandidate.mainHead() != current.base)
+                            return finish("review","Main changed since testing. Prepare a fresh patch.")
                         if (state.optBoolean("palette") && NativeCandidate.automaticPaletteReleaseEnabled(ctx) &&
                             NativeCandidate.eligibleForAutomaticPaletteRelease(current)) {
                             live()
@@ -296,8 +313,8 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
                             save("release","Waiting for the signed build…")
                             continue
                         }
-                        if (state.optBoolean("handsFree")) {
-                            save("promote","Publishing the change. No extra confirmation.")
+                        if (state.optBoolean("handsFree") && state.optBoolean("releaseRequested")) {
+                            save("promote","Publishing the requested change after verified tests.")
                             continue
                         }
                         return finish("green","Tests passed. Unlock to review and authorize main.")
@@ -311,6 +328,8 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
                     save("repair","Repairing failed test · " + (tries+1) + "/2")
                 }
                 "promote" -> {
+                    if (state.optBoolean("handsFree") && !state.optBoolean("releaseRequested"))
+                        return finish("green","Tests passed. Unlock to review and authorize main.")
                     val p = NativeCandidate.promote(draft(),token(),::pin)
                     if (!p.confirmed) return finish("failed","Check main before retrying.")
                     save("release","Waiting for the signed build…")
@@ -325,18 +344,14 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
                     val status = NativeCandidate.releaseStatus(p)
                     if (!status.finished) {
                         if (elapsed > 60*60_000L) return finish("failed","Check the release in Updates.")
-                        delay(30_000L)
+                        delay(VoiceBuild.pollDelay(elapsed))
                         continue
                     }
                     if (!status.ready) return finish("failed","Release not verified. Check GitHub.")
                     setForeground(info("Downloading and verifying signed APK…"))
                     val apk = SecureApkUpdater.downloadLatest(ctx,p.tag,p.commit)
                     if (apk == null) return finish("done","Already updated.")
-                    if (VoiceBuild.unlocked(ctx) && ctx.packageManager.canRequestPackageInstalls()) {
-                        runCatching { SecureApkUpdater.openInstaller(ctx, apk) }
-                        return finish("ready","Signed update is ready. Android's install screen is the only confirmation.")
-                    }
-                    return finish("ready","Signed update downloaded. Unlock the phone once so Android can show its install screen.")
+                    return finish("ready","Signed update verified. Open THOR after unlocking to install.")
                 }
                 else -> return Result.failure()
             }

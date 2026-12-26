@@ -40,17 +40,7 @@ object ChatEngine {
     /** What Jarvis remembers about the user (the app's memory + Living Knowledge Graph), ranked semantically. */
     private suspend fun memoryBlock(query: String): String = try {
         val mm = JarvisApp.instance.memoryManager
-        val hits = mm.semanticSearch(query, limit = 6)
-        val graph = com.jarvis.assistant.data.memory.KnowledgeGraph.promptBlock(JarvisApp.instance, query)
-        val all = mm.getSystemPromptContext()
-        val combined = buildString {
-            if (graph.isNotBlank()) append(graph).append("\n\n")
-            if (hits.isNotEmpty()) {
-                append("[RELEVANT MEMORIES]\n")
-                hits.forEach { append("- ").append(it.rawText.take(240)).append('\n') }
-            }
-            if (all.isNotBlank()) append(all.take(1800))
-        }.trim()
+        val combined = mm.getSystemPromptContext(query).substringBefore("[PERSISTENT DIALOGUE HISTORY").trim()
         if (combined.isBlank()) "" else "\n\n[WHAT YOU REMEMBER ABOUT THE USER - use it naturally, never recite it]\n" + combined.take(3200)
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) { "" }
@@ -98,7 +88,7 @@ ${SystemKnowledge.build(context)}
     suspend fun send(context: Context, text: String, attachment: ChatAttachment?, mode: String = "normal") {
         val app = context.applicationContext
         val repo = JarvisApp.instance.chatRepository
-        // "/" commands run on the phone and never reach the AI
+        // Dispatch slash commands directly. Commands such as /goal can call the configured AI.
         if (attachment == null && text.startsWith("/")) {
             val id0 = repo.addPending(text)
             val reply = when (text.trim().lowercase(Locale.ROOT)) {
@@ -116,9 +106,14 @@ ${SystemKnowledge.build(context)}
         val id = repo.addPending(shown)
 
         try {
+            if (attachment == null && mode == "normal" && com.jarvis.assistant.pro.TeluguCommands.parse(text) != null &&
+                com.jarvis.assistant.pro.OfflineAssistant.isEnabled(app) && !com.jarvis.assistant.pro.OfflineAssistant.isOnline(app)) {
+                repo.complete(id, com.jarvis.assistant.pro.OfflineAssistant.handle(app, text))
+                return
+            }
             val history = repo.turns.value
-                .filter { it.id != id && it.jarvisResponse != THINKING && !it.userTranscript.trim().startsWith("/evolution", true) && !it.jarvisResponse.startsWith("(") && !it.jarvisResponse.startsWith("\u26A0") }
-                .takeLast(10)
+                .filter { it.id != id && it.jarvisResponse != THINKING && !it.userTranscript.trim().startsWith("/") && !it.jarvisResponse.startsWith("(") && !it.jarvisResponse.startsWith("\u26A0") }
+                .takeLast(if (mode == "normal" && attachment == null && AiSettings.economyEnabled(app)) 4 else 10)
             val messages = ArrayList<AiMessage>()
             for (t in history) {
                 messages.add(AiMessage("user", t.userTranscript))
