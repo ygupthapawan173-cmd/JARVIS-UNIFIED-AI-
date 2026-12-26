@@ -28,7 +28,6 @@ import com.jarvis.assistant.automation.features.ProductivityStore
 import com.jarvis.assistant.pro.CodeWorkspace
 import com.jarvis.assistant.pro.OfflineAssistant
 import com.jarvis.assistant.pro.Planner
-import com.jarvis.assistant.pro.PhoneLink
 import com.jarvis.assistant.pro.PluginManager
 import com.jarvis.assistant.pro.ScheduleManager
 import com.jarvis.assistant.pro.ScheduleStore
@@ -47,7 +46,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Settings > Pro Capabilities: Vision, Coding Agent, Automation, Phone Link, Security,
+ * Settings > Pro Capabilities: Vision, Coding Agent, Automation, Security,
  * Offline Mode, Smart Planning and the Plugin System, all in one themed screen.
  */
 class AdvancedActivity : AppCompatActivity() {
@@ -55,13 +54,11 @@ class AdvancedActivity : AppCompatActivity() {
     private lateinit var content: LinearLayout
     private lateinit var tvCoding: TextView
     private lateinit var tvAuto: TextView
-    private lateinit var tvLink: TextView
     private lateinit var tvPlugins: TextView
     private lateinit var chipStrict: TextView
     private lateinit var chipNormal: TextView
     private lateinit var chipOffOn: TextView
     private lateinit var chipOffOff: TextView
-    private lateinit var etPairing: EditText
 
     private var textPrimary = Color.WHITE
     private var textMuted = Color.GRAY
@@ -122,7 +119,6 @@ class AdvancedActivity : AppCompatActivity() {
         buildVision()
         buildCoding()
         buildAutomation()
-        buildPhoneLink()
         buildSecurity()
         buildOffline()
         buildPlanning()
@@ -377,42 +373,6 @@ class AdvancedActivity : AppCompatActivity() {
             .show()
     }
 
-    // ------------------------------------------------------------------ 4. Phone Link
-
-    private fun buildPhoneLink() {
-        val c = card("\uD83D\uDDA5", R.string.pro_link_title, R.string.pro_link_desc)
-        tvLink = status(c)
-        etPairing = EditText(this).apply {
-            setHint(R.string.pro_link_code_hint)
-            setSingleLine(true)
-            textSize = 13f
-            setTextColor(textPrimary)
-            setHintTextColor(textMuted)
-        }
-        c.addView(etPairing, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
-        val row = buttonRow(c)
-        button(row, R.string.pro_link_save, true) {
-            val error = PhoneLink.applyPairingCode(this, etPairing.text.toString())
-            if (error != null) {
-                toast(error)
-            } else {
-                etPairing.setText("")
-                toast(getString(R.string.pro_link_saved))
-                refresh()
-            }
-        }
-        button(row, R.string.pro_link_test) {
-            lifecycleScope.launch {
-                val reply = PhoneLink.call(this@AdvancedActivity, "/info", JSONObject(), 12L)
-                toast(if (reply.ok) getString(R.string.pro_link_ok) else reply.text)
-            }
-        }
-        button(row, R.string.pro_link_unpair) {
-            PhoneLink.clear(this)
-            refresh()
-        }
-    }
-
     // ------------------------------------------------------------------ 5. Security
 
     private fun buildSecurity() {
@@ -553,11 +513,6 @@ class AdvancedActivity : AppCompatActivity() {
         tvCoding.text = getString(R.string.pro_coding_files, CodeWorkspace.list(this).size)
         tvAuto.text = getString(R.string.pro_auto_count, ScheduleStore.load(this).size)
         tvPlugins.text = getString(R.string.pro_plug_count, PluginManager.list(this).size)
-        tvLink.text = if (PhoneLink.isConfigured(this)) {
-            getString(R.string.pro_link_paired, PhoneLink.host(this))
-        } else {
-            getString(R.string.pro_link_not_paired)
-        }
         if (SecurityGate.level(this) == SecurityGate.LEVEL_STRICT) styleChips(chipStrict, listOf(chipNormal))
         else styleChips(chipNormal, listOf(chipStrict))
         if (OfflineAssistant.isEnabled(this)) styleChips(chipOffOn, listOf(chipOffOff))

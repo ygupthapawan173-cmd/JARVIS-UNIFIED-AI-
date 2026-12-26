@@ -13,7 +13,6 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jarvis.assistant.R
 import com.jarvis.assistant.ui.home.MainActivity
-import kotlinx.coroutines.launch
 
 /** Push notification for chat replies (shown only while the app is in the background). */
 object ChatNotifier {
@@ -26,7 +25,7 @@ object ChatNotifier {
             if (nm.getNotificationChannel(CHANNEL) == null) {
                 nm.createNotificationChannel(
                     NotificationChannel(CHANNEL, "THOR replies", NotificationManager.IMPORTANCE_HIGH)
-                        .apply { description = "Answers from THOR chat and from your PC" }
+                        .apply { description = "Answers and alerts from THOR" }
                 )
             }
         }
@@ -34,12 +33,6 @@ object ChatNotifier {
 
     fun show(context: Context, title: String, text: String, onlyInBackground: Boolean = true) {
         val app = context.applicationContext
-        // Part 13: the paired PC gets the same push notification.
-        if (title != "Call handled by THOR" && com.jarvis.assistant.pro.PhoneLink.isConfigured(app)) {
-            com.jarvis.assistant.JarvisApp.instance.appScope.launch {
-                com.jarvis.assistant.pro.PhoneLink.call(app, "/notify", org.json.JSONObject().put("title", title).put("text", text.take(500)), 10L)
-            }
-        }
         if (onlyInBackground && com.jarvis.assistant.JarvisApp.isAppForeground.value) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

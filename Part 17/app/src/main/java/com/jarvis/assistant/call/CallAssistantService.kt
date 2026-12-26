@@ -33,7 +33,6 @@ import com.jarvis.assistant.ai.AiSettings
 import com.jarvis.assistant.ai.ChatEngine
 import com.jarvis.assistant.ai.ChatNotifier
 import com.jarvis.assistant.data.CustomPersonas
-import com.jarvis.assistant.pro.PhoneLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -321,7 +320,6 @@ Listen to the audio and answer ONLY with JSON (no markdown):
         val fwd = CallAssistantStore.forwardNumber(ctx)
         if (fwd.isNotBlank()) sendSms(fwd, "THOR: " + text.replace("\n", " | "))
         ChatNotifier.show(ctx, "Call handled by THOR ($intentBadge)", text, onlyInBackground = false)
-        if (PhoneLink.isConfigured(ctx)) kotlinx.coroutines.runBlocking { PhoneLink.call(ctx, "/notify", JSONObject().put("title", "Call handled by THOR ($intentBadge)").put("text", text), 10L) }
         CallAssistantStore.trace(ctx, "done: notification sent and saved in the call log")
     }
 

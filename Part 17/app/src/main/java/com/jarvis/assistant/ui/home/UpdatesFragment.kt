@@ -37,12 +37,12 @@ class UpdatesFragment : Fragment() {
         val features = listOf(
             FeatureNotice("Installed version", "THOR " + installed,
                 "Downloads are checked against the release checksum and your installed app’s signing certificate before Android opens the installer."),
-            FeatureNotice("Daily Life & Safety", "Morning Digest, Driving Mode, SOS & Ask THOR Share",
-                "Share any message or link to “Ask THOR” for instant scam checks & Telugu/English summaries, or ask for your Daily Digest and Call Vault summary."),
-            FeatureNotice("Brain, Expenses & Macros", "Semantic Memory, UPI Tracker & UI Macros",
-                "Includes bilingual Telugu/English offline commands, local UPI SMS expense tracking, SecurityGate-approved UI macros, and LAN/Ollama AI fallback."),
-            FeatureNotice("PC Link & Quant", "Zero-Cloud Sync, Telemetry & NSE IST Pulse",
-                "Run E2E encrypted Phone↔PC sync, inspect live PC CPU/RAM telemetry, watch long PC tasks, and see NSE IST hours & market regime analysis.")
+            FeatureNotice("Autonomous Goal Engine", "Multi-Step Goal Execution (/goal)",
+                "Break large tasks into tracked execution steps with SecurityGate safety checks, automatic tool calls, and self-recovery."),
+            FeatureNotice("Multi-Agent War Room", "4-Agent Reasoning (/warroom) & Deep Think",
+                "Planner, Researcher, Builder, and Critic collaborate on hard problems with Semantic Memory + Anti-Hallucination verification."),
+            FeatureNotice("Daily Life, Models & Safety", "Groq, DeepSeek, Mistral, Perplexity & Vault",
+                "Fast model presets alongside Gemini, ChatGPT, Claude, OpenRouter & local fallback; plus Daily Digest, Driving Mode, SOS & UPI tracker.")
         )
         val list = binding.updatesList
         list.removeAllViews()

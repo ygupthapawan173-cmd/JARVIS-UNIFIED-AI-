@@ -184,17 +184,19 @@ class OnboardingActivity : AppCompatActivity() {
     private fun apiCard(): View {
         val (scroll, col) = page()
         heading(col, "Connect an AI", "An API key is needed. Paste one from any provider; you can add more later in Settings > AI Providers.")
-        val row1 = LinearLayout(this); val row2 = LinearLayout(this)
+        val chipScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val row1 = LinearLayout(this)
+        chipScroll.addView(row1)
         val box = UiKit.card(this)
         val keyInput: EditText = UiKit.input(this, provider.keyHint, AiSettings.key(this, provider), secret = true)
         fun chips() {
-            row1.removeAllViews(); row2.removeAllViews()
-            AiProvider.values().forEachIndexed { i, p ->
-                (if (i < 3) row1 else row2).addView(UiKit.chip(this, p.label.substringBefore(" ("), p == provider) { provider = p; keyInput.setText(AiSettings.key(this, p)); keyInput.hint = p.keyHint; chips() })
+            row1.removeAllViews()
+            AiProvider.values().forEach { p ->
+                row1.addView(UiKit.chip(this, p.label.substringBefore(" ("), p == provider) { provider = p; keyInput.setText(AiSettings.key(this, p)); keyInput.hint = p.keyHint; chips() })
             }
         }
         chips()
-        col.addView(row1); col.addView(row2)
+        col.addView(chipScroll)
         box.addView(keyInput)
         col.addView(box)
         col.addView(UiKit.label(this, "Live voice conversation runs on Gemini, so a Gemini key unlocks it. Chat and research work with any provider.", 11f, muted = true))

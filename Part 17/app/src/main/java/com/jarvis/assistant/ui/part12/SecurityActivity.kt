@@ -15,7 +15,6 @@ import androidx.appcompat.app.AppCompatActivity
 import com.jarvis.assistant.ai.ActivityLog
 import com.jarvis.assistant.background.JarvisConversationService
 import com.jarvis.assistant.call.CallAssistantService
-import com.jarvis.assistant.pc.PcBridgeService
 import com.jarvis.assistant.util.ThemeManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -56,10 +55,10 @@ class SecurityActivity : AppCompatActivity() {
 
         val e = UiKit.card(this)
         e.addView(UiKit.label(this, "Emergency stop", 15f, bold = true))
-        e.addView(UiKit.label(this, "Stops the voice session, the call assistant and the PC link at once. Open THOR again to start them.", 12f, muted = true))
+        e.addView(UiKit.label(this, "Stops the voice session and call assistant at once. Open THOR again to start them.", 12f, muted = true))
         e.addView(UiKit.button(this, "STOP EVERYTHING") {
             try { startService(Intent(this, JarvisConversationService::class.java).setAction(JarvisConversationService.ACTION_STOP_ALL)) } catch (ex: Exception) { }
-            CallAssistantService.stopWatch(this); PcBridgeService.stop(this)
+            CallAssistantService.stopWatch(this)
             ActivityLog.add(this, "Emergency stop used")
             Toast.makeText(this, "Everything stopped", Toast.LENGTH_SHORT).show()
         })

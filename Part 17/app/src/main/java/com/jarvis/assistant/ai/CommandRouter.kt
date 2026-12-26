@@ -5,7 +5,6 @@ import com.jarvis.assistant.JarvisApp
 import com.jarvis.assistant.automation.appfunctions.AppFunctionsStatus
 import com.jarvis.assistant.call.CallAssistantStore
 import com.jarvis.assistant.pro.JvaPlugins
-import com.jarvis.assistant.pro.PhoneLink
 import com.jarvis.assistant.routine.Routine
 import com.jarvis.assistant.routine.RoutineStore
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +34,8 @@ Commands (type them in chat):
 /weather <city>
 /translate <language> <text>
 /summarize <web address>
-/pc lock | sleep | mute | volup | voldown | clip
+/goal <objective>     autonomous step-by-step execution
+/warroom <problem>    4-agent Planner, Researcher, Builder, Critic
 /plugins              list installed plugins
 /appfunctions         check native AppFunctions availability (read-only)
 /plugin-create <request>  create a documented HTTPS tool plugin draft
@@ -70,7 +70,8 @@ Commands (type them in chat):
                 "weather" -> if (arg.isBlank()) "Usage: /weather <city>" else WeatherTool.get(arg)
                 "translate" -> translate(c, arg)
                 "summarize" -> summarize(c, arg)
-                "pc" -> pc(c, arg)
+                "goal" -> GoalEngine.run(c, arg)
+                "warroom" -> AgentWarRoom.formatReport(AgentWarRoom.convene(c, arg))
                 "tool-search" -> {
                     if (arg.isBlank() || arg.length > 6000) "Usage: /tool-search <keywords>"
                     else {
@@ -177,13 +178,5 @@ Commands (type them in chat):
         if (text.length < 200) return "I could not read that page."
         val r = AiClient.chat(c, "Summarize this web page in 6 short bullet points, then one line saying how trustworthy it looks (author, date, sources).", listOf(AiMessage("user", text)), strong = false)
         return r.text ?: ("Summary failed: " + r.error)
-    }
-
-    private suspend fun pc(c: Context, arg: String): String {
-        if (!PhoneLink.isConfigured(c)) return "Pair a PC first (Settings > PC Control)."
-        if (arg == "clip") { val r = PhoneLink.call(c, "/clipboard/get", JSONObject(), 20L); return if (r.ok) JSONObject(r.text).optString("text").ifBlank { "(empty)" } else r.text }
-        if (arg !in listOf("lock", "sleep", "mute", "volup", "voldown")) return "Usage: /pc lock | sleep | mute | volup | voldown | clip"
-        val r = PhoneLink.call(c, "/power", JSONObject().put("action", arg), 20L)
-        return if (r.ok) JSONObject(r.text).optString("message") else r.text
     }
 }

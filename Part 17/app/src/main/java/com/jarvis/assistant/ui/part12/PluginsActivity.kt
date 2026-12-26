@@ -15,7 +15,6 @@ import androidx.lifecycle.lifecycleScope
 import com.jarvis.assistant.pro.JvaPlugins
 import com.jarvis.assistant.pro.PluginHealth
 import com.jarvis.assistant.pro.PluginImportLimits
-import com.jarvis.assistant.pro.PhoneLink
 import com.jarvis.assistant.util.ThemeManager
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -97,12 +96,10 @@ class PluginsActivity : AppCompatActivity() {
             setOnClickListener { anchor ->
                 PopupMenu(this@PluginsActivity, anchor).apply {
                     menu.add(0, 1, 0, "Import files")
-                    menu.add(0, 2, 1, "Sync with PC")
-                    menu.add(0, 3, 2, "Diagnostics")
+                    menu.add(0, 3, 1, "Diagnostics")
                     setOnMenuItemClickListener {
                         when (it.itemId) {
                             1 -> pick.launch("*/*")
-                            2 -> sync()
                             3 -> diagnostics()
                         }
                         true
@@ -177,10 +174,6 @@ class PluginsActivity : AppCompatActivity() {
                     sheet.dismiss()
                     startActivity(Intent(this, JvaRunActivity::class.java).putExtra(JvaRunActivity.EXTRA_ID, p.id))
                 })
-                if (report.enabled && report.allowed && p.hasPython) card.addView(PluginUi.button(this, "Run on PC") {
-                    sheet.dismiss()
-                    runOnPc(p.id)
-                })
                 val local = runCatching { JvaPlugins.rawText(this, p.id) }.getOrNull()
                 if (local != null && JvaPlugins.validateLocalRevision(local) == null) {
                     card.addView(PluginUi.button(this, "Improve") {
@@ -230,15 +223,6 @@ class PluginsActivity : AppCompatActivity() {
         }
     }
 
-    private fun sync() {
-        status.text = "Syncing…"
-        lifecycleScope.launch {
-            status.text = try { JvaPlugins.syncWithPc(this@PluginsActivity) }
-            catch (e: Exception) { "Sync failed: " + e.message }
-            render()
-        }
-    }
-
     private fun diagnostics() {
         val tools = com.jarvis.assistant.pro.PluginManager.list(this).map { it.name }.toSet()
         val report = JvaPlugins.list(this).joinToString("\n\n") { p ->
@@ -247,20 +231,5 @@ class PluginsActivity : AppCompatActivity() {
         }
         AlertDialog.Builder(this).setTitle("Diagnostics").setMessage(report.ifBlank { "No plugins" })
             .setPositiveButton("Close", null).show()
-    }
-
-    private fun runOnPc(id: String) {
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Run this plugin on your PC?")
-            .setMessage("It will start a script on the paired PC. Only continue if you trust this plugin.")
-            .setPositiveButton("Allow") { _, _ ->
-                lifecycleScope.launch {
-                    if (!JvaPlugins.isEnabled(this@PluginsActivity, id) || JvaPlugins.rawText(this@PluginsActivity, id) == null) return@launch
-                    val r = PhoneLink.call(this@PluginsActivity, "/plugins/run", JSONObject().put("id", id), 30L)
-                    Toast.makeText(this@PluginsActivity, if (r.ok) "Started on the PC" else r.text, Toast.LENGTH_LONG).show()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 }

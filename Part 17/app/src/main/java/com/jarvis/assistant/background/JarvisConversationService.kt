@@ -1962,7 +1962,8 @@ class JarvisConversationService : Service() {
                     try {
                         // Web search and visual math call Gemini over the network and may need longer.
                         val needsLongTimeout = name == "web_search" || name == "solve_math_visual" ||
-                            name == "look_and_answer" || name == "plan_task" || name.startsWith("pc_") ||
+                            name == "look_and_answer" || name == "plan_task" ||
+                            name == "run_goal" || name == "war_room" ||
                             name.startsWith("code_") || name.startsWith("plugin_") || name == "qox_backend_report" ||
                             (name == "native_development" && args.optString("operation") == "discover_tools")
                         val toolTimeoutMs = if (needsLongTimeout) 50_000L else automationToolTimeoutMs()
@@ -3723,10 +3724,9 @@ class JarvisConversationService : Service() {
         return patterns.any { containsPhrase(clean, it) }
     }
 
-    /** Part 16: stops EVERYTHING (voice session, wake word, call assistant, PC link, screens) and ends the process. */
+    /** Part 16: stops EVERYTHING (voice session, wake word, call assistant, screens) and ends the process. */
     private fun shutdownCompletely() {
         try { com.jarvis.assistant.call.CallAssistantService.stopWatch(this) } catch (_: Exception) {}
-        try { com.jarvis.assistant.pc.PcBridgeService.stop(this) } catch (_: Exception) {}
         try { (application as? JarvisApp)?.finishEverything() } catch (_: Exception) {}
         fullStop()
         android.os.Handler(mainLooper).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 900)

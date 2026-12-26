@@ -3,8 +3,8 @@ package com.jarvis.assistant.ai
 import android.content.Context
 
 /**
- * Part 12: JARVIS is no longer tied to Gemini. Any of these providers can power chat, math,
- * web research, the setup helper and the PC "ask THOR" feature.
+ * Part 12+: JARVIS supports multi-provider AI routing across Gemini, ChatGPT, Claude, OpenRouter,
+ * Groq, DeepSeek, Mistral, Perplexity and local/custom OpenAI-compatible servers.
  * (The real-time voice conversation still uses Gemini Live, so a Gemini key is needed only for that.)
  */
 enum class AiProvider(
@@ -18,7 +18,11 @@ enum class AiProvider(
     OPENAI("openai", "ChatGPT (OpenAI)", "gpt-4o-mini", "https://api.openai.com/v1/", "sk-..."),
     ANTHROPIC("anthropic", "Claude (Anthropic)", "claude-sonnet-5-5", "https://api.anthropic.com/v1/", "sk-ant-..."),
     OPENROUTER("openrouter", "OpenRouter (any model)", "openai/gpt-4o-mini", "https://openrouter.ai/api/v1/", "sk-or-..."),
-    CUSTOM("custom", "Custom (OpenAI-compatible)", "", "", "key (Groq, DeepSeek, Mistral, Ollama ...)");
+    GROQ("groq", "Groq (Ultra-Fast)", "llama-3.3-70b-versatile", "https://api.groq.com/openai/v1/", "gsk_..."),
+    DEEPSEEK("deepseek", "DeepSeek (Reasoning)", "deepseek-chat", "https://api.deepseek.com/v1/", "sk-..."),
+    MISTRAL("mistral", "Mistral AI", "mistral-large-latest", "https://api.mistral.ai/v1/", "..."),
+    PERPLEXITY("perplexity", "Perplexity (Sonar)", "sonar-pro", "https://api.perplexity.ai/", "pplx-..."),
+    CUSTOM("custom", "Custom (OpenAI-compatible)", "", "", "key (Ollama, vLLM, LM Studio ...)");
 
     companion object {
         fun fromId(id: String?): AiProvider = values().firstOrNull { it.id == id } ?: GEMINI

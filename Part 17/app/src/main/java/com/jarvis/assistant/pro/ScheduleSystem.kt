@@ -231,7 +231,6 @@ class BootReceiver : BroadcastReceiver() {
         val action = intent.action
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             ScheduleManager.rescheduleAll(context.applicationContext)
-            com.jarvis.assistant.pc.PcBridgeService.start(context.applicationContext)
             com.jarvis.assistant.routine.RoutineScheduler.rescheduleAll(context.applicationContext)
         }
     }

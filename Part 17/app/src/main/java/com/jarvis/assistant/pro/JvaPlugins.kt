@@ -646,27 +646,4 @@ object JvaPlugins {
         for (p in items) sb.append("- ").append(p.name).append(" (").append(p.category).append("): ").append(p.instructions.take(1500)).append('\n')
         return sb.toString().trim()
     }
-
-    /** Two-way sync with the paired PC: pulls the PC's plugins the phone lacks, pushes the phone's plugins the PC lacks. */
-    suspend fun syncWithPc(context: Context): String {
-        if (!PhoneLink.isConfigured(context)) return "Pair the PC first (Settings > PC Control)."
-        val listReply = PhoneLink.call(context, "/plugins/list", JSONObject(), 20L)
-        if (!listReply.ok) return listReply.text
-        val pcIds = HashSet<String>()
-        val arr = JSONObject(listReply.text).optJSONArray("plugins") ?: JSONArray()
-        for (i in 0 until arr.length()) pcIds.add(arr.getJSONObject(i).optString("id"))
-        var pulled = 0
-        var pushed = 0
-        val mine = list(context).map { it.id }.toSet()
-        for (id in pcIds - mine) {
-            val r = PhoneLink.call(context, "/plugins/get", JSONObject().put("id", id), 30L)
-            if (r.ok && install(context, JSONObject(r.text).optString("content")) == null) pulled++
-        }
-        for (id in mine - pcIds) {
-            val text = rawText(context, id) ?: continue
-            val r = PhoneLink.call(context, "/plugins/add", JSONObject().put("name", id).put("content", text), 30L)
-            if (r.ok) pushed++
-        }
-        return "Sync done: $pulled new from the PC, $pushed sent to the PC."
-    }
 }

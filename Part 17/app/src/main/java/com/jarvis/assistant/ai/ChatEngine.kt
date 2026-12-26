@@ -37,25 +37,42 @@ object ChatEngine {
         }
     }
 
-    /** What Jarvis remembers about the user (the app's memory), cheap keyword filter so only relevant facts are added. */
+    /** What Jarvis remembers about the user (the app's memory), ranked semantically for the current query. */
     private suspend fun memoryBlock(query: String): String = try {
-        val all = JarvisApp.instance.memoryManager.getSystemPromptContext()
-        if (all.isBlank()) "" else "\n\n[WHAT YOU REMEMBER ABOUT THE USER - use it naturally, never recite it]\n" + all.take(2500)
+        val mm = JarvisApp.instance.memoryManager
+        val hits = mm.semanticSearch(query, limit = 6)
+        val all = mm.getSystemPromptContext()
+        val combined = buildString {
+            if (hits.isNotEmpty()) {
+                append("[RELEVANT MEMORIES]\n")
+                hits.forEach { append("- ").append(it.rawText.take(240)).append('\n') }
+            }
+            if (all.isNotBlank()) append(all.take(1800))
+        }.trim()
+        if (combined.isBlank()) "" else "\n\n[WHAT YOU REMEMBER ABOUT THE USER - use it naturally, never recite it]\n" + combined.take(2800)
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) { "" }
 
-    /** Multi-step reasoning: plan -> answer -> self-check. Costs three model calls. */
+    /** Multi-step reasoning + Anti-Hallucination audit: plan -> grounded draft -> fact & logic verification. */
     private suspend fun deepThink(app: Context, system: String, messages: List<AiMessage>): AiResult {
         val q = messages.last().text
-        val plan = AiClient.chat(app, "Think step by step but output ONLY a short numbered plan: the sub-questions, key facts needed and the pitfalls. No answer yet.", listOf(AiMessage("user", q)))
+        val plan = AiClient.chat(
+            app,
+            "Think step by step and output ONLY a short numbered plan: sub-questions, required facts, uncertainty checks, and common traps. No final answer yet.",
+            listOf(AiMessage("user", q))
+        )
         if (!plan.ok) return plan
         val first = AiClient.chat(app, system + "\n\n[YOUR PRIVATE PLAN]\n" + plan.text, messages)
         if (!first.ok) return first
-        val checked = AiClient.chat(app,
-            "You are a strict reviewer. Check the DRAFT answer for factual, logical, maths and code errors. If it is correct return it unchanged. " +
-                "If not, return the corrected complete answer. Output only the final answer, in the same language and format.",
-            listOf(AiMessage("user", "QUESTION:\n" + q + "\n\nDRAFT:\n" + first.text)))
-        return if (checked.ok) checked else first
+        val audit = AiClient.chat(
+            app,
+            "You are a strict Anti-Hallucination Auditor & Reviewer. Check the DRAFT answer against the QUESTION for: " +
+                "1) fabricated URLs, statistics, dates, APIs, or citations, 2) logic, maths, or code bugs, 3) false certainty where evidence is missing. " +
+                "If unsure of any exact figure or current fact, state uncertainty honestly instead of guessing. " +
+                "Output ONLY the final corrected, complete answer in the user's language and Markdown format.",
+            listOf(AiMessage("user", "QUESTION:\n" + q + "\n\nDRAFT:\n" + first.text))
+        )
+        return if (audit.ok) audit else first
     }
 
     fun systemPrompt(context: Context): String {

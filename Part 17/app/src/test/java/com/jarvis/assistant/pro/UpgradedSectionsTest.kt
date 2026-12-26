@@ -67,11 +67,11 @@ class UpgradedSectionsTest {
     }
 
     @Test
-    fun encryptedSyncRoundTripAndTamperCheck() {
+    fun encryptedVaultRoundTripAndTamperCheck() {
         val payload = "{\"notes\":[\"hello\"],\"count\":3}"
-        val env = PhoneLinkSync.encryptPayload(payload, "token-secret-123")
-        assertEquals(payload, PhoneLinkSync.decryptPayload(env, "token-secret-123"))
-        assertNull(PhoneLinkSync.decryptPayload(env, "wrong-token"))
+        val env = com.jarvis.assistant.security.LocalVaultCrypto.encryptPayload(payload, "token-secret-123")
+        assertEquals(payload, com.jarvis.assistant.security.LocalVaultCrypto.decryptPayload(env, "token-secret-123"))
+        assertNull(com.jarvis.assistant.security.LocalVaultCrypto.decryptPayload(env, "wrong-token"))
         assertNotNull(env.optString("iv").takeIf { it.isNotBlank() })
         assertFalse(env.optString("ct").contains("hello"))
     }

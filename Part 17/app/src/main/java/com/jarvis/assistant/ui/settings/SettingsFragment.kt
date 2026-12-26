@@ -172,15 +172,11 @@ class SettingsFragment : Fragment() {
         binding.rowSecurity.setOnClickListener { startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.SecurityActivity::class.java)) }
         binding.rowRoutines.setOnClickListener { startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.RoutinesActivity::class.java)) }
         binding.rowTranslator.setOnClickListener { startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.TranslatorActivity::class.java)) }
-        binding.rowPcTools.setOnClickListener { startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.PcToolsActivity::class.java)) }
         binding.rowCallAssistant.setOnClickListener {
             startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.CallAssistantActivity::class.java))
         }
         binding.rowPlugins.setOnClickListener {
             startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.PluginsActivity::class.java))
-        }
-        binding.rowPcControl.setOnClickListener {
-            startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.PcControlActivity::class.java))
         }
 
         binding.rowPermissions.setOnClickListener {

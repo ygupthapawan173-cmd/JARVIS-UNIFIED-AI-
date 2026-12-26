@@ -195,12 +195,6 @@
             android:foregroundServiceType="microphone|mediaPlayback|mediaProjection" />
 
         <service
-            android:name=".pc.PcBridgeService"
-            android:exported="false"
-            android:stopWithTask="false"
-            android:foregroundServiceType="dataSync" />
-
-        <service
             android:name=".call.CallAssistantService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
@@ -238,7 +232,6 @@
             android:foregroundServiceType="dataSync" tools:node="merge" />
         <service android:name=".pro.QuantAlertJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
         <activity android:name=".ui.part12.TranslatorActivity" android:exported="false" />
-        <activity android:name=".ui.part12.PcToolsActivity" android:exported="false" />
         <activity android:name=".ui.part12.OnboardingActivity" android:exported="false" />
         <activity android:name=".ui.part12.SecurityActivity" android:exported="false" />
         <activity android:name=".ui.part12.PluginBuilderActivity" android:exported="false" />
@@ -246,7 +239,6 @@
         <activity android:name=".ui.part12.OwnerVoicesActivity" android:exported="false" />
         <activity android:name=".ui.part12.AiProvidersActivity" android:exported="false" />
         <activity android:name=".ui.part12.CustomPersonaActivity" android:exported="false" />
-        <activity android:name=".ui.part12.PcControlActivity" android:exported="false" />
         <activity android:name=".ui.part12.PluginsActivity" android:exported="false" />
         <activity android:name=".ui.part12.JvaRunActivity" android:exported="false" android:excludeFromRecents="true" />
 

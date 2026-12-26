@@ -95,7 +95,6 @@ class JarvisApp : Application() {
 
         VoskModelManager.init(this, CoroutineScope(Dispatchers.Default))
         com.jarvis.assistant.ai.ChatNotifier.ensureChannel(this)
-        com.jarvis.assistant.pc.PcBridgeService.start(this)
         com.jarvis.assistant.routine.RoutineScheduler.rescheduleAll(this)
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

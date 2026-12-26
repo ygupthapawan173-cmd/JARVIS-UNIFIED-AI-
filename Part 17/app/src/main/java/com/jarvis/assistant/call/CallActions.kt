@@ -7,9 +7,6 @@ import android.os.Build
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import com.jarvis.assistant.ai.ChatNotifier
-import com.jarvis.assistant.pro.PhoneLink
-import kotlinx.coroutines.runBlocking
-import org.json.JSONObject
 
 /** Things both call paths need (the call-screening service and the watcher): one claim per call, SMS, notification + log. */
 object CallActions {
@@ -53,7 +50,6 @@ object CallActions {
         if (fwd.isNotBlank()) sendSms(c, fwd, "THOR: " + text.replace("\n", " | "))      // forward the caller's message as a text
         com.jarvis.assistant.ai.ActivityLog.add(c, "Call from " + name.ifBlank { number } + " handled (" + status + ")")
         ChatNotifier.show(c, "Call handled by THOR", text, onlyInBackground = false)
-        if (PhoneLink.isConfigured(c)) runBlocking { PhoneLink.call(c, "/notify", JSONObject().put("title", "Call handled by THOR").put("text", text), 10L) }
         CallAssistantStore.trace(c, "done: notification sent and saved in the call log")
     }
 }
