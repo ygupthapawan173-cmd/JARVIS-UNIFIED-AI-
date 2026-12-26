@@ -172,25 +172,25 @@ object ProTools {
             "run_goal" -> {
                 val obj = args.optString("objective", "").trim()
                 if (obj.isEmpty()) FeatureTools.fail(result, "Provide an objective for run_goal.")
-                else FeatureTools.ok(result, com.jarvis.assistant.ai.GoalEngine.run(context, obj).take(3500))
+                else FeatureTools.ok(result, com.jarvis.assistant.ai.GoalEngine.run(context, obj, fastMode = true).take(3500))
             }
             "war_room" -> {
                 val obj = args.optString("objective", "").trim()
                 if (obj.isEmpty()) FeatureTools.fail(result, "Provide an objective for war_room.")
                 else {
-                    val report = com.jarvis.assistant.ai.AgentWarRoom.convene(context, obj)
-                    FeatureTools.ok(result, com.jarvis.assistant.ai.AgentWarRoom.formatReport(report).take(3500))
+                    val report = com.jarvis.assistant.ai.AgentWarRoom.convene(context, obj, fastMode = true)
+                    FeatureTools.ok(result, report.finalAnswer.take(3500))
                 }
             }
             "screen_copilot" -> {
                 val goal = args.optString("goal", "").trim()
                 if (goal.isEmpty()) FeatureTools.fail(result, "Provide a goal for screen_copilot.")
-                else FeatureTools.ok(result, com.jarvis.assistant.vision.ScreenCopilot.run(context, goal).take(3500))
+                else FeatureTools.ok(result, com.jarvis.assistant.vision.ScreenCopilot.run(context, goal, fastMode = true).take(3500))
             }
             "synthesize_tool" -> {
                 val req = args.optString("request", "").trim()
                 if (req.isEmpty()) FeatureTools.fail(result, "Describe what tool or skill to synthesize.")
-                else FeatureTools.ok(result, SelfToolArchitect.synthesizeAndInstall(context, req).take(3500))
+                else FeatureTools.ok(result, SelfToolArchitect.synthesizeAndInstall(context, req, fastMode = true).take(3500))
             }
             "knowledge_graph" -> {
                 val action = args.optString("action", "query").lowercase(Locale.ROOT).trim()

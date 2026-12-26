@@ -81,7 +81,7 @@ object SelfToolArchitect {
     }
 
     /** Full autonomous pipeline: draft with AI -> static + policy verify -> SecurityGate approval -> snapshot & install -> smoke verify or rollback. */
-    suspend fun synthesizeAndInstall(context: Context, request: String): String {
+    suspend fun synthesizeAndInstall(context: Context, request: String, fastMode: Boolean = false): String {
         val clean = request.trim()
         if (clean.length < 4) return "Usage: /synthesize <describe the tool, helper skill, or mini offline app you want THOR to build>"
         val app = context.applicationContext
@@ -97,7 +97,7 @@ Rules: HTTPS only for tools, no hardcoded keys/tokens, max 8 params, id lowercas
 """.trimIndent()
 
         val aiReply = try {
-            AiClient.chat(app, sys, listOf(AiMessage("user", clean)), strong = true)
+            AiClient.chat(app, sys, listOf(AiMessage("user", clean)), strong = !fastMode, forceFast = fastMode)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -113,7 +113,8 @@ Rules: HTTPS only for tools, no hardcoded keys/tokens, max 8 params, id lowercas
                 app,
                 "$sys\n\nPREVIOUS VALIDATION ERROR: ${prep.error}. Fix the JSON strictly.",
                 listOf(AiMessage("user", "REQUEST: $clean\n\nBAD DRAFT:\n${aiReply.text}")),
-                strong = true
+                strong = !fastMode,
+                forceFast = fastMode
             )
             if (fix.ok) prep = validateAndPrepare(fix.text!!)
         }

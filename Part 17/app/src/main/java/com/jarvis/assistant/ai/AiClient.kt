@@ -41,15 +41,16 @@ object AiClient {
         system: String,
         messages: List<AiMessage>,
         provider: AiProvider = AiSettings.active(context),
-        strong: Boolean = true
+        strong: Boolean = true,
+        forceFast: Boolean = false
     ): AiResult = withContext(Dispatchers.IO) {
         val lastUserText = messages.lastOrNull { it.role == "user" }?.text.orEmpty()
         val hasMedia = messages.any { it.imageBase64 != null || it.audioBase64 != null }
         val hasPdf = messages.any { it.docBase64 != null }
-        val plan = HybridBrainRouter.plan(context, lastUserText, provider, hasMedia, hasPdf, strong)
+        val plan = HybridBrainRouter.plan(context, lastUserText, provider, hasMedia, hasPdf, strong, forceFast)
 
         var firstError: AiResult? = null
-        val chain = if (provider != AiSettings.active(context)) {
+        val chain = if (!forceFast && provider != AiSettings.active(context)) {
             listOf(provider) + plan.orderedProviders.filter { it != provider }
         } else {
             plan.orderedProviders

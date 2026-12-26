@@ -119,5 +119,14 @@ class Wave2AiUpgradesTest {
         assertEquals(AiProvider.CUSTOM, chain.first())
         assertTrue(chain.contains(AiProvider.GEMINI))
         assertTrue(chain.contains(AiProvider.GROQ))
+
+        val fastChain = HybridBrainRouter.buildProviderChain(
+            primary = AiProvider.GEMINI,
+            readyProviders = listOf(AiProvider.GEMINI, AiProvider.GROQ),
+            complexity = HybridBrainRouter.Complexity.DEEP_REASONING,
+            preferLocalForSimple = false,
+            forceFast = true
+        )
+        assertEquals(AiProvider.GROQ, fastChain.first())
     }
 }

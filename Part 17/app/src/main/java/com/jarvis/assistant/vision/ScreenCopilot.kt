@@ -104,24 +104,27 @@ object ScreenCopilot {
         }
     }
 
-    suspend fun run(context: Context, goal: String): String {
+    suspend fun run(context: Context, goal: String, fastMode: Boolean = false): String {
         val cleanGoal = goal.trim()
         if (cleanGoal.isBlank()) return "Usage: /screen <what you want THOR to inspect or interact with on screen>"
         val app = context.applicationContext
         val svc = JarvisAccessibilityService.instance
         val grounding = UiGroundingEngine()
         val history = StringBuilder()
+        val stepLimit = if (fastMode) 4 else MAX_STEPS
+        val jpegQuality = if (fastMode) 55 else 70
+        val maxNodes = if (fastMode) 25 else 35
 
-        for (step in 1..MAX_STEPS) {
+        for (step in 1..stepLimit) {
             val elements = if (svc != null) grounding.scanScreen(svc.getAppRootNode()) else emptyList()
-            val snapshotBytes = ScreenCaptureManager.getInstance().captureSnapshotJpeg(70)
-                ?: JarvisAccessibilityService.captureScreenJpeg(70)
+            val snapshotBytes = ScreenCaptureManager.getInstance().captureSnapshotJpeg(jpegQuality)
+                ?: JarvisAccessibilityService.captureScreenJpeg(jpegQuality)
 
             if (elements.isEmpty() && snapshotBytes == null) {
                 return "Screen Co-Pilot needs either THOR Accessibility Service (Android Settings > Accessibility) or Home > Screen Share enabled."
             }
 
-            val uiSummary = summarizeElements(elements)
+            val uiSummary = summarizeElements(elements, maxNodes)
             val sys = """
 You are THOR's Screen Vision-Action Co-Pilot. You see the current Android screen (nodes + screenshot if attached) and decide the SINGLE next UI action to fulfill the user's goal, OR finish if done.
 Output ONLY a raw JSON object:
@@ -133,14 +136,14 @@ Rules:
 
             val promptText = buildString {
                 append("USER GOAL: ").append(cleanGoal).append('\n')
-                append("STEP: ").append(step).append('/').append(MAX_STEPS).append('\n')
+                append("STEP: ").append(step).append('/').append(stepLimit).append('\n')
                 append("ACCESSIBILITY RUNNING: ").append(svc != null).append('\n')
                 append("VISIBLE UI ELEMENTS:\n").append(uiSummary).append('\n')
                 if (history.isNotBlank()) append("\nACTIONS SO FAR:\n").append(history)
             }
             val msg = AiMessage("user", promptText, snapshotBytes?.let { AiClient.toBase64(it) }, "image/jpeg")
             val aiRes = try {
-                AiClient.chat(app, sys, listOf(msg), strong = true)
+                AiClient.chat(app, sys, listOf(msg), strong = !fastMode, forceFast = fastMode)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -182,7 +185,7 @@ Rules:
                 ActionType.DONE, ActionType.FAIL -> true
             }
             history.append("Step $step: ${decision.action} -> ok=$executed (${decision.reason})\n")
-            delay(550L)
+            delay(if (fastMode) 260L else 550L)
         }
 
         return "Screen Co-Pilot finished $MAX_STEPS steps:\n$history".trim()

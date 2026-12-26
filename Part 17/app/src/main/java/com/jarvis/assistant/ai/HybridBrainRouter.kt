@@ -43,11 +43,15 @@ object HybridBrainRouter {
         primary: AiProvider,
         readyProviders: List<AiProvider>,
         complexity: Complexity,
-        preferLocalForSimple: Boolean
+        preferLocalForSimple: Boolean,
+        forceFast: Boolean = false
     ): List<AiProvider> {
         val out = LinkedHashSet<AiProvider>()
-        if (preferLocalForSimple && complexity == Complexity.SIMPLE && AiProvider.CUSTOM in readyProviders) {
+        if (preferLocalForSimple && (complexity == Complexity.SIMPLE || forceFast) && AiProvider.CUSTOM in readyProviders) {
             out += AiProvider.CUSTOM
+        }
+        if (forceFast && AiProvider.GROQ in readyProviders) {
+            out += AiProvider.GROQ
         }
         out += primary
         val fastOrder = listOf(
@@ -61,8 +65,16 @@ object HybridBrainRouter {
         return out.toList()
     }
 
-    fun plan(context: Context, prompt: String, primary: AiProvider, hasMedia: Boolean, hasPdf: Boolean, strongRequested: Boolean): RoutePlan {
-        val complexity = classifyComplexity(prompt, hasMedia || hasPdf)
+    fun plan(
+        context: Context,
+        prompt: String,
+        primary: AiProvider,
+        hasMedia: Boolean,
+        hasPdf: Boolean,
+        strongRequested: Boolean,
+        forceFast: Boolean = false
+    ): RoutePlan {
+        val complexity = if (forceFast) Complexity.SIMPLE else classifyComplexity(prompt, hasMedia || hasPdf)
         val ready = AiProvider.values().filter { p ->
             if (p == AiProvider.CUSTOM) {
                 AiSettings.baseUrl(context, p).isNotBlank() && AiSettings.model(context, p).isNotBlank()
@@ -74,12 +86,12 @@ object HybridBrainRouter {
             !hasPdf && !hasMedia &&
             AiSettings.baseUrl(context, AiProvider.CUSTOM).isNotBlank() &&
             !OfflineAssistant.isOnline(context)
-        val rawChain = buildProviderChain(primary, ready, complexity, preferLocalSimple)
+        val rawChain = buildProviderChain(primary, ready, complexity, preferLocalSimple, forceFast && !hasMedia && !hasPdf)
         val filteredChain = if (hasPdf) rawChain.filter { it == AiProvider.GEMINI || it == AiProvider.ANTHROPIC }.ifEmpty { listOf(primary) } else rawChain
         return RoutePlan(
             complexity = complexity,
             orderedProviders = filteredChain.ifEmpty { listOf(primary) },
-            strongModel = strongRequested || complexity == Complexity.DEEP_REASONING
+            strongModel = !forceFast && (strongRequested || complexity == Complexity.DEEP_REASONING)
         )
     }
 }

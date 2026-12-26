@@ -5,6 +5,9 @@ import com.jarvis.assistant.automation.features.FeatureTools
 import com.jarvis.assistant.security.SecurityGate
 import com.jarvis.assistant.util.WebSearchEngine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -120,15 +123,16 @@ object GoalEngine {
         return sb.toString().trim()
     }
 
-    suspend fun run(context: Context, objective: String): String {
+    suspend fun run(context: Context, objective: String, fastMode: Boolean = false): String {
         val cleanGoal = objective.trim()
         if (cleanGoal.isBlank()) return "Usage: /goal <what you want THOR to achieve step-by-step>"
         val app = context.applicationContext
         val goalId = UUID.randomUUID().toString().take(8)
         _ledger.value = GoalLedger(goalId, cleanGoal, Status.PLANNING, emptyList())
 
+        val stepCap = if (fastMode) 3 else 5
         val planPrompt = """
-You are THOR's Autonomous Goal Planner. Break the user's goal into at most 5 concrete sequential steps.
+You are THOR's Autonomous Goal Planner. Break the user's goal into at most $stepCap concrete steps.
 Output ONLY a raw JSON array of objects:
 [{"title":"short action","tool":"<tool_name>","args":{...},"approval":false}]
 Allowed tool names:
@@ -146,7 +150,13 @@ Only include safe factual steps; mark "approval":true if the step changes schedu
 """.trimIndent()
 
         val planReply = try {
-            AiClient.chat(app, planPrompt, listOf(AiMessage("user", "GOAL: $cleanGoal")), strong = true)
+            AiClient.chat(
+                app,
+                planPrompt,
+                listOf(AiMessage("user", "GOAL: $cleanGoal")),
+                strong = !fastMode,
+                forceFast = fastMode
+            )
         } catch (e: CancellationException) {
             _ledger.value = GoalLedger(goalId, cleanGoal, Status.FAILED, emptyList(), "Cancelled")
             throw e
@@ -154,11 +164,37 @@ Only include safe factual steps; mark "approval":true if the step changes schedu
             AiResult(null, e.message)
         }
 
-        val steps = parsePlanJson(planReply.text.orEmpty(), cleanGoal).toMutableList()
+        val steps = parsePlanJson(planReply.text.orEmpty(), cleanGoal).take(stepCap).toMutableList()
         _ledger.value = GoalLedger(goalId, cleanGoal, Status.RUNNING, steps.toList())
 
         val scratch = StringBuilder()
+        if (fastMode) {
+            // Run non-approval independent read tools concurrently first, then any sequential/approval steps
+            val parallelIndices = steps.indices.filter { !steps[it].requiresApproval && steps[it].toolName.lowercase(Locale.ROOT) != "reason" }
+            if (parallelIndices.size > 1) {
+                parallelIndices.forEach { idx -> steps[idx] = steps[idx].copy(status = StepStatus.RUNNING) }
+                _ledger.value = GoalLedger(goalId, cleanGoal, Status.RUNNING, steps.toList())
+                val parallelResults = coroutineScope {
+                    parallelIndices.map { idx ->
+                        async { idx to executeSingleStep(app, cleanGoal, steps[idx], "") }
+                    }.awaitAll()
+                }
+                for ((idx, execResult) in parallelResults) {
+                    val done = if (execResult.first) {
+                        steps[idx].copy(status = StepStatus.COMPLETED, output = execResult.second)
+                    } else {
+                        steps[idx].copy(status = StepStatus.FAILED, output = execResult.second)
+                    }
+                    steps[idx] = done
+                    scratch.append("Step ").append(done.index).append(" [").append(done.title).append("]: ")
+                        .append(done.output.take(900)).append("\n\n")
+                }
+                _ledger.value = GoalLedger(goalId, cleanGoal, Status.RUNNING, steps.toList())
+            }
+        }
+
         for (i in steps.indices) {
+            if (steps[i].status != StepStatus.PENDING) continue
             var step = steps[i].copy(status = StepStatus.RUNNING)
             steps[i] = step
             _ledger.value = GoalLedger(goalId, cleanGoal, Status.RUNNING, steps.toList())
@@ -179,14 +215,15 @@ Only include safe factual steps; mark "approval":true if the step changes schedu
             }
 
             var execResult = executeSingleStep(app, cleanGoal, step, scratch.toString())
-            if (!execResult.first) {
-                // Attempt single self-recovery reasoning fallback so transient tool gaps don't stall the goal.
+            if (!execResult.first && !fastMode) {
                 val recovery = recoverStep(app, cleanGoal, step, execResult.second, scratch.toString())
                 step = if (recovery.first) {
                     step.copy(status = StepStatus.RECOVERED, output = recovery.second)
                 } else {
                     step.copy(status = StepStatus.FAILED, output = execResult.second)
                 }
+            } else if (!execResult.first) {
+                step = step.copy(status = StepStatus.FAILED, output = execResult.second)
             } else {
                 step = step.copy(status = StepStatus.COMPLETED, output = execResult.second)
             }
@@ -197,20 +234,24 @@ Only include safe factual steps; mark "approval":true if the step changes schedu
             _ledger.value = GoalLedger(goalId, cleanGoal, Status.RUNNING, steps.toList())
         }
 
-        val finalPrompt = ChatEngine.systemPrompt(app) + "\n\n" +
+        val finalPrompt = ChatEngine.systemPrompt(app) + "\n\n" + if (fastMode) {
+            "Summarize verified goal accomplishments cleanly in 2 to 4 crisp spoken sentences in the user's language."
+        } else {
             "You just executed an Autonomous Goal plan. Summarize verified accomplishments clearly in the user's language, " +
-            "highlight any skipped/failed steps honestly without inventing missing results, and give the concrete deliverable."
+                "highlight any skipped/failed steps honestly without inventing missing results, and give the concrete deliverable."
+        }
         val synth = AiClient.chat(
             app,
             finalPrompt,
             listOf(AiMessage("user", "GOAL:\n$cleanGoal\n\nSTEP OUTPUTS:\n$scratch")),
-            strong = true
+            strong = !fastMode,
+            forceFast = fastMode
         )
         val answer = if (synth.ok) synth.text!! else scratch.toString().ifBlank { "Goal run finished without a model summary." }
         val anyOk = steps.any { it.status == StepStatus.COMPLETED || it.status == StepStatus.RECOVERED }
         val finalLedger = GoalLedger(goalId, cleanGoal, if (anyOk) Status.COMPLETED else Status.FAILED, steps.toList(), answer)
         _ledger.value = finalLedger
-        return formatLedger(finalLedger, answer)
+        return if (fastMode) answer.trim() else formatLedger(finalLedger, answer)
     }
 
     private suspend fun executeSingleStep(context: Context, goal: String, step: GoalStep, priorContext: String): Pair<Boolean, String> {

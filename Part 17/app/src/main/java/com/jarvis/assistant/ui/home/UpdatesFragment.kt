@@ -37,12 +37,12 @@ class UpdatesFragment : Fragment() {
         val features = listOf(
             FeatureNotice("Installed version", "THOR " + installed,
                 "Downloads are checked against the release checksum and your installed app’s signing certificate before Android opens the installer."),
-            FeatureNotice("Screen Vision-Action Co-Pilot", "Live UI Grounding & Interactive Control (/screen)",
-                "Inspects live screen & accessibility tree to execute multi-step UI tasks safely with SecurityGate checks on sensitive actions."),
-            FeatureNotice("Self-Coding & Living Knowledge Graph", "/synthesize <tool> & /graph Knowledge Engine",
-                "Self-drafts, validates, and auto-rolls back custom .jva skills/tools; plus auto-deduplicated entity-relation long-term memory."),
-            FeatureNotice("Hybrid Brain, Goal Engine & War Room", "Smart Routing (/goal, /warroom) & Encrypted Vault",
-                "Automatic failover across Cloud + Ollama/LAN, 4-Agent War Room, Deep Think Anti-Hallucination, and AES-256-GCM .jarvisbak Vault backups.")
+            FeatureNotice("Fast Voice Parallel Engine", "Low-Latency Goal, War Room & Screen Co-Pilot",
+                "Voice tools now run Memory + Web + Read steps in parallel via fast model tiers (~3-6s) without blocking live speech."),
+            FeatureNotice("Screen Vision-Action Co-Pilot & Self-Coding", "Live UI Control (/screen) & /synthesize",
+                "Inspects live screen & accessibility tree to execute multi-step UI tasks safely and drafts/installs verified .jva tools."),
+            FeatureNotice("Knowledge Graph, Hybrid Brain & Encrypted Vault", "/graph Memory Engine & .jarvisbak Security",
+                "Auto-deduplicated entity-relation memory, smart failover across Cloud + Groq + Ollama, and AES-256 encrypted Vault backups.")
         )
         val list = binding.updatesList
         list.removeAllViews()
