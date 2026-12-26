@@ -70,6 +70,20 @@ class SecurityActivity : AppCompatActivity() {
         b.addView(sw("Include API keys in the file (keep the file private)", includeKeys) { includeKeys = it })
         b.addView(UiKit.button(this, "Create backup file") { export.launch("jarvis-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".json") })
         b.addView(UiKit.button(this, "Restore from backup file") { import.launch(arrayOf("application/json", "*/*")) })
+        b.addView(UiKit.button(this, "Create Encrypted Vault (.jarvisbak)") {
+            promptPassphrase("Encrypt Vault Backup", "Enter a passphrase (4+ chars) to AES-256 encrypt this backup:") { pass ->
+                pendingPassphrase = pass
+                encryptedExportMode = true
+                export.launch("thor-vault-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".jarvisbak")
+            }
+        })
+        b.addView(UiKit.button(this, "Restore Encrypted Vault (.jarvisbak)") {
+            promptPassphrase("Unlock Vault Backup", "Enter the passphrase used to create this encrypted vault:") { pass ->
+                pendingPassphrase = pass
+                encryptedImportMode = true
+                import.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
+            }
+        })
         col.addView(b)
 
         val h = UiKit.card(this)
@@ -82,6 +96,28 @@ class SecurityActivity : AppCompatActivity() {
         col.addView(h)
     }
 
+    private var pendingPassphrase: String? = null
+    private var encryptedExportMode = false
+    private var encryptedImportMode = false
+
+    private fun promptPassphrase(title: String, message: String, onDone: (String) -> Unit) {
+        val input = android.widget.EditText(this).apply {
+            hint = "Passphrase"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setView(input)
+            .setPositiveButton("Continue") { _, _ ->
+                val p = input.text?.toString().orEmpty()
+                if (p.length < 4) Toast.makeText(this, "Use at least 4 characters", Toast.LENGTH_SHORT).show()
+                else onDone(p)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     // ---- backup: every jarvis_* preference file (the encrypted key file is skipped unless the user asks) + plugin files
     private fun isAllowedPrefFile(name: String): Boolean =
         (name.startsWith("jarvis_") || name == packageName + "_preferences") &&
@@ -92,8 +128,8 @@ class SecurityActivity : AppCompatActivity() {
 
     private fun isSensitivePrefKey(key: String): Boolean =
         (key.contains("api", true) && key.contains("key", true)) ||
-            key.startsWith("key_") ||
             key.equals("token", true) ||
+            key.startsWith("key_") ||
             key.contains("secret", true) ||
             key.contains("password", true)
 
@@ -102,37 +138,61 @@ class SecurityActivity : AppCompatActivity() {
         return (dir.listFiles() ?: emptyArray()).map { it.name.removeSuffix(".xml") }.filter(::isAllowedPrefFile)
     }
 
+    private fun buildBackupPayload(): JSONObject {
+        val root = JSONObject().put("app", "JARVIS").put("version", 1)
+        val prefs = JSONObject()
+        for (name in prefFiles()) {
+            val o = JSONObject()
+            for ((k, v) in getSharedPreferences(name, Context.MODE_PRIVATE).all) {
+                if (!includeKeys && !encryptedExportMode && isSensitivePrefKey(k)) continue
+                val t = when (v) { is Boolean -> "b"; is Int -> "i"; is Long -> "l"; is Float -> "f"; else -> "s" }
+                o.put(k, JSONObject().put("t", t).put("v", v.toString()))
+            }
+            prefs.put(name, o)
+        }
+        root.put("prefs", prefs)
+        if (includeKeys || encryptedExportMode) {
+            val keys = JSONObject()
+            for (p in com.jarvis.assistant.ai.AiProvider.values()) keys.put(p.id, com.jarvis.assistant.ai.AiSettings.key(this, p))
+            root.put("keys", keys)
+        }
+        val jva = JSONArray()
+        File(filesDir, "jva").listFiles()?.filter { it.isFile && it.name.endsWith(".jva", ignoreCase = true) }?.forEach { jva.put(it.readText()) }
+        root.put("plugins", jva)
+        return root
+    }
+
     private fun doExport(uri: Uri) {
+        val enc = encryptedExportMode
+        val pass = pendingPassphrase
+        encryptedExportMode = false
+        pendingPassphrase = null
         try {
-            val root = JSONObject().put("app", "JARVIS").put("version", 1)
-            val prefs = JSONObject()
-            for (name in prefFiles()) {
-                val o = JSONObject()
-                for ((k, v) in getSharedPreferences(name, Context.MODE_PRIVATE).all) {
-                    if (!includeKeys && isSensitivePrefKey(k)) continue
-                    val t = when (v) { is Boolean -> "b"; is Int -> "i"; is Long -> "l"; is Float -> "f"; else -> "s" }
-                    o.put(k, JSONObject().put("t", t).put("v", v.toString()))
-                }
-                prefs.put(name, o)
+            val root = buildBackupPayload()
+            val outBytes = if (enc && !pass.isNullOrEmpty()) {
+                com.jarvis.assistant.security.LocalVaultCrypto.encryptPayload(root.toString(), pass).toString().toByteArray(Charsets.UTF_8)
+            } else {
+                root.toString().toByteArray(Charsets.UTF_8)
             }
-            root.put("prefs", prefs)
-            if (includeKeys) {
-                val keys = JSONObject()
-                for (p in com.jarvis.assistant.ai.AiProvider.values()) keys.put(p.id, com.jarvis.assistant.ai.AiSettings.key(this, p))
-                root.put("keys", keys)
-            }
-            val jva = JSONArray()
-            File(filesDir, "jva").listFiles()?.filter { it.isFile && it.name.endsWith(".jva", ignoreCase = true) }?.forEach { jva.put(it.readText()) }
-            root.put("plugins", jva)
-            contentResolver.openOutputStream(uri)?.use { it.write(root.toString().toByteArray()) }
-            ActivityLog.add(this, "Backup created")
-            Toast.makeText(this, "Backup saved", Toast.LENGTH_LONG).show()
+            contentResolver.openOutputStream(uri)?.use { it.write(outBytes) }
+            ActivityLog.add(this, if (enc) "Encrypted vault backup created" else "Backup created")
+            Toast.makeText(this, if (enc) "Encrypted Vault saved" else "Backup saved", Toast.LENGTH_LONG).show()
         } catch (e: Exception) { Toast.makeText(this, "Backup failed: " + e.message, Toast.LENGTH_LONG).show() }
     }
 
     private fun doImport(uri: Uri) {
+        val enc = encryptedImportMode
+        val pass = pendingPassphrase
+        encryptedImportMode = false
+        pendingPassphrase = null
         try {
-            val root = JSONObject(contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return)
+            val raw = contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return
+            val jsonStr = if (enc || JSONObject(raw).has("ct")) {
+                val p = pass ?: run { Toast.makeText(this, "Use Restore Encrypted Vault to unlock this file", Toast.LENGTH_LONG).show(); return }
+                com.jarvis.assistant.security.LocalVaultCrypto.decryptPayload(JSONObject(raw), p)
+                    ?: run { Toast.makeText(this, "Wrong passphrase or invalid encrypted vault", Toast.LENGTH_LONG).show(); return }
+            } else raw
+            val root = JSONObject(jsonStr)
             if (root.optString("app") != "JARVIS") { Toast.makeText(this, "That is not a THOR backup", Toast.LENGTH_LONG).show(); return }
             AlertDialog.Builder(this).setTitle("Restore this backup?").setMessage("Your current settings will be replaced. The app should be reopened afterwards.")
                 .setPositiveButton("Restore") { _, _ ->

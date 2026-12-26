@@ -13,7 +13,7 @@ import java.util.Locale
  *  .json  ChatGPT plugin     ai-plugin.json {"name_for_model","description_for_model"} -> instructions (+ OpenAPI if it is inside)
  *  .json  tool list          OpenAI / Claude / Gemini / MCP function schemas -> instructions only (they have no web address to call)
  *  .html / .htm              a game or app (runs offline in the app)
- *  .py / .js / .bat / .ps1   a PC script (runs on the PC after Allow)
+ *  .py / .js / .bat / .ps1   a helper script snippet
  *  .md / .txt                instructions that are added to Jarvis's brain
  */
 object PluginImporter {
@@ -39,8 +39,8 @@ object PluginImporter {
                     return Result(o.toString(), "html app")
                 }
                 lower.endsWith(".py") || lower.endsWith(".js") || lower.endsWith(".bat") || lower.endsWith(".ps1") || lower.endsWith(".sh") -> {
-                    val o = wrap(base, "tools", "Imported PC script (" + lower.substringAfterLast('.') + ").").put("python", text)
-                    return Result(o.toString(), "PC script")
+                    val o = wrap(base, "skills", "Imported script instructions (" + lower.substringAfterLast('.') + ").").put("instructions", text.take(4000))
+                    return Result(o.toString(), "script instructions")
                 }
                 lower.endsWith(".md") || lower.endsWith(".txt") -> {
                     val o = wrap(base, "coding", "Imported instructions.").put("instructions", text.take(4000))
@@ -61,9 +61,9 @@ object PluginImporter {
                     Result(jva.toString(), "tool")
                 }
                 o.has("tools") || o.has("functions") -> fromToolList(base, o.optJSONArray("tools") ?: o.optJSONArray("functions") ?: JSONArray())
-                o.has("mcpServers") -> Result(null, "MCP server configs start local programs, which a phone cannot run. Export the server's tools as OpenAPI JSON, or run the server on the PC and use a .jva with a python part.")
+                o.has("mcpServers") -> Result(null, "MCP server configs start local programs, which a phone cannot run. Export the server's tools as OpenAPI JSON.")
                 o.has("name") && (o.has("parameters") || o.has("input_schema") || o.has("inputSchema")) -> fromToolList(base, JSONArray().put(o))
-                else -> Result(null, "I could not recognise this plugin format. Supported: .jva, THOR tool JSON, OpenAPI JSON, ChatGPT ai-plugin.json, tool lists, .html, .py, .md/.txt.")
+                else -> Result(null, "I could not recognise this plugin format. Supported: .jva, THOR tool JSON, OpenAPI JSON, ChatGPT ai-plugin.json, tool lists, .html, .md/.txt.")
             }
         } catch (e: Exception) {
             return Result(null, "Could not read the file: " + (e.message ?: e.javaClass.simpleName).take(120))

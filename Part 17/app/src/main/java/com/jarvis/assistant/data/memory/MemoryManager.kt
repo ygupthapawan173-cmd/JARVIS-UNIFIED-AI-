@@ -208,6 +208,7 @@ class MemoryManager(
     fun learnPreferencesFromConversation(userSpeech: String) {
         val clean = userSpeech.trim()
         if (clean.isBlank() || clean.length < 3) return
+        runCatching { KnowledgeGraph.ingestText(com.jarvis.assistant.JarvisApp.instance, clean) }
 
         scope.launch(Dispatchers.IO) {
             val lower = clean.lowercase(Locale.ROOT)
@@ -399,6 +400,12 @@ class MemoryManager(
             recentMemories.forEach { text ->
                 sb.append("- ").append(text.take(240)).append('\n')
             }
+        }
+        val graphBlock = runCatching {
+            KnowledgeGraph.promptBlock(com.jarvis.assistant.JarvisApp.instance, query)
+        }.getOrDefault("")
+        if (graphBlock.isNotBlank()) {
+            sb.append('\n').append(graphBlock).append('\n')
         }
 
         // Persistent Dialogue History across App Restarts

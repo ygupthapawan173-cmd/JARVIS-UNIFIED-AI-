@@ -1964,6 +1964,7 @@ class JarvisConversationService : Service() {
                         val needsLongTimeout = name == "web_search" || name == "solve_math_visual" ||
                             name == "look_and_answer" || name == "plan_task" ||
                             name == "run_goal" || name == "war_room" ||
+                            name == "screen_copilot" || name == "synthesize_tool" ||
                             name.startsWith("code_") || name.startsWith("plugin_") || name == "qox_backend_report" ||
                             (name == "native_development" && args.optString("operation") == "discover_tools")
                         val toolTimeoutMs = if (needsLongTimeout) 50_000L else automationToolTimeoutMs()

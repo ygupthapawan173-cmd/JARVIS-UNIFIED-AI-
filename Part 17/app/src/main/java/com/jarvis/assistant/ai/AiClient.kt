@@ -43,35 +43,42 @@ object AiClient {
         provider: AiProvider = AiSettings.active(context),
         strong: Boolean = true
     ): AiResult = withContext(Dispatchers.IO) {
-        val key = AiSettings.key(context, provider)
-        val primary = if (key.isEmpty() && provider != AiProvider.CUSTOM) {
-            AiResult(null, "No " + provider.label + " API key yet. Open Settings > AI Providers and paste one.")
+        val lastUserText = messages.lastOrNull { it.role == "user" }?.text.orEmpty()
+        val hasMedia = messages.any { it.imageBase64 != null || it.audioBase64 != null }
+        val hasPdf = messages.any { it.docBase64 != null }
+        val plan = HybridBrainRouter.plan(context, lastUserText, provider, hasMedia, hasPdf, strong)
+
+        var firstError: AiResult? = null
+        val chain = if (provider != AiSettings.active(context)) {
+            listOf(provider) + plan.orderedProviders.filter { it != provider }
         } else {
-            try {
-                when (provider) {
-                    AiProvider.GEMINI -> gemini(key, system, messages, strong, AiSettings.model(context, provider))
-                    AiProvider.ANTHROPIC -> anthropic(context, key, system, messages)
-                    else -> openAiCompatible(context, provider, key, system, messages)
+            plan.orderedProviders
+        }
+
+        for (candidate in chain) {
+            // Only try non-primary providers when primary failed or Hybrid local fallback is allowed
+            if (candidate != provider && !AiSettings.localFallbackEnabled(context)) continue
+            val key = AiSettings.key(context, candidate)
+            val attempt = if (key.isEmpty() && candidate != AiProvider.CUSTOM) {
+                AiResult(null, "No " + candidate.label + " API key yet. Open Settings > AI Providers and paste one.")
+            } else {
+                try {
+                    when (candidate) {
+                        AiProvider.GEMINI -> gemini(key, system, messages, plan.strongModel, AiSettings.model(context, candidate))
+                        AiProvider.ANTHROPIC -> anthropic(context, key, system, messages)
+                        else -> openAiCompatible(context, candidate, key, system, messages)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AiResult(null, e.javaClass.simpleName + ": " + (e.message ?: "").take(160))
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                AiResult(null, e.javaClass.simpleName + ": " + (e.message ?: "").take(160))
             }
+            if (attempt.ok) return@withContext attempt
+            if (firstError == null) firstError = attempt
+            if (candidate == AiProvider.CUSTOM && chain.size == 1) return@withContext attempt
         }
-        if (primary.ok || provider == AiProvider.CUSTOM) return@withContext primary
-        val canFallback = AiSettings.localFallbackEnabled(context) &&
-            AiSettings.baseUrl(context, AiProvider.CUSTOM).isNotBlank() &&
-            AiSettings.model(context, AiProvider.CUSTOM).isNotBlank() &&
-            messages.none { it.docBase64 != null }
-        if (!canFallback) return@withContext primary
-        return@withContext try {
-            openAiCompatible(context, AiProvider.CUSTOM, AiSettings.key(context, AiProvider.CUSTOM), system, messages)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            primary
-        }
+        return@withContext firstError ?: AiResult(null, "No configured AI provider succeeded.")
     }
 
     // ------------------------------------------------------------------ Gemini

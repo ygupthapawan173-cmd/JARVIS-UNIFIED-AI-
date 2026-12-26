@@ -37,12 +37,12 @@ class UpdatesFragment : Fragment() {
         val features = listOf(
             FeatureNotice("Installed version", "THOR " + installed,
                 "Downloads are checked against the release checksum and your installed app’s signing certificate before Android opens the installer."),
-            FeatureNotice("Autonomous Goal Engine", "Multi-Step Goal Execution (/goal)",
-                "Break large tasks into tracked execution steps with SecurityGate safety checks, automatic tool calls, and self-recovery."),
-            FeatureNotice("Multi-Agent War Room", "4-Agent Reasoning (/warroom) & Deep Think",
-                "Planner, Researcher, Builder, and Critic collaborate on hard problems with Semantic Memory + Anti-Hallucination verification."),
-            FeatureNotice("Daily Life, Models & Safety", "Groq, DeepSeek, Mistral, Perplexity & Vault",
-                "Fast model presets alongside Gemini, ChatGPT, Claude, OpenRouter & local fallback; plus Daily Digest, Driving Mode, SOS & UPI tracker.")
+            FeatureNotice("Screen Vision-Action Co-Pilot", "Live UI Grounding & Interactive Control (/screen)",
+                "Inspects live screen & accessibility tree to execute multi-step UI tasks safely with SecurityGate checks on sensitive actions."),
+            FeatureNotice("Self-Coding & Living Knowledge Graph", "/synthesize <tool> & /graph Knowledge Engine",
+                "Self-drafts, validates, and auto-rolls back custom .jva skills/tools; plus auto-deduplicated entity-relation long-term memory."),
+            FeatureNotice("Hybrid Brain, Goal Engine & War Room", "Smart Routing (/goal, /warroom) & Encrypted Vault",
+                "Automatic failover across Cloud + Ollama/LAN, 4-Agent War Room, Deep Think Anti-Hallucination, and AES-256-GCM .jarvisbak Vault backups.")
         )
         val list = binding.updatesList
         list.removeAllViews()

@@ -20,6 +20,7 @@ object ProTools {
 
     private val NAMES = setOf(
         "look_and_answer", "plan_task", "run_goal", "war_room",
+        "screen_copilot", "synthesize_tool", "knowledge_graph",
         "schedule_reminder", "schedule_task", "list_scheduled", "cancel_scheduled",
         "code_list_files", "code_read_file", "code_write_file", "code_edit_file", "code_delete_file", "code_run_js",
         "plugin_list", "qox_open_terminal", "qox_record_research", "qox_track_levels", "qox_backend_report"
@@ -60,6 +61,29 @@ object ProTools {
             "Convenes THOR's 4-agent War Room (Planner, Researcher, Builder, Critic & Verifier) to analyze complex technical, strategic, or coding problems with anti-hallucination verification.",
             mapOf("objective" to p("STRING", "The problem, architecture decision, or deep question.")),
             listOf("objective")
+        ),
+        FeatureTools.decl(
+            "screen_copilot",
+            "Interactive Vision-Action Screen Co-Pilot: reads live Android UI nodes and screen capture, plans multi-step taps/types/scrolls, and executes safely with SecurityGate confirmation on sensitive actions.",
+            mapOf("goal" to p("STRING", "What to inspect or complete on the current screen.")),
+            listOf("goal")
+        ),
+        FeatureTools.decl(
+            "synthesize_tool",
+            "Self-Coding Architect: drafts, validates, repairs, and installs a new .jva skill/tool/offline-app plugin with SecurityGate approval and auto-rollback protection.",
+            mapOf("request" to p("STRING", "Description of the tool, helper skill, or mini offline app to build.")),
+            listOf("request")
+        ),
+        FeatureTools.decl(
+            "knowledge_graph",
+            "Queries or updates THOR's deduplicated Living Knowledge Graph of interconnected facts, people, preferences, and work.",
+            mapOf(
+                "action" to p("STRING", "query (default) or add."),
+                "query" to p("STRING", "Search keyword or topic for query."),
+                "subject" to p("STRING", "Subject entity (for add)."),
+                "relation" to p("STRING", "Relation label (for add)."),
+                "object_value" to p("STRING", "Fact/object value (for add).")
+            )
         ),
         FeatureTools.decl(
             "schedule_reminder",
@@ -156,6 +180,31 @@ object ProTools {
                 else {
                     val report = com.jarvis.assistant.ai.AgentWarRoom.convene(context, obj)
                     FeatureTools.ok(result, com.jarvis.assistant.ai.AgentWarRoom.formatReport(report).take(3500))
+                }
+            }
+            "screen_copilot" -> {
+                val goal = args.optString("goal", "").trim()
+                if (goal.isEmpty()) FeatureTools.fail(result, "Provide a goal for screen_copilot.")
+                else FeatureTools.ok(result, com.jarvis.assistant.vision.ScreenCopilot.run(context, goal).take(3500))
+            }
+            "synthesize_tool" -> {
+                val req = args.optString("request", "").trim()
+                if (req.isEmpty()) FeatureTools.fail(result, "Describe what tool or skill to synthesize.")
+                else FeatureTools.ok(result, SelfToolArchitect.synthesizeAndInstall(context, req).take(3500))
+            }
+            "knowledge_graph" -> {
+                val action = args.optString("action", "query").lowercase(Locale.ROOT).trim()
+                if (action == "add") {
+                    val s = args.optString("subject", "").trim()
+                    val r = args.optString("relation", "").trim()
+                    val o = args.optString("object_value", "").trim()
+                    if (s.isBlank() || r.isBlank() || o.isBlank()) FeatureTools.fail(result, "Provide subject, relation, and object_value.")
+                    else {
+                        com.jarvis.assistant.data.memory.KnowledgeGraph.upsert(context, s, r, o)
+                        FeatureTools.ok(result, "Saved graph fact: $s -> $r -> $o")
+                    }
+                } else {
+                    FeatureTools.ok(result, com.jarvis.assistant.data.memory.KnowledgeGraph.summary(context, args.optString("query", "")))
                 }
             }
             "schedule_reminder" -> schedule(context, "reminder", args, result)

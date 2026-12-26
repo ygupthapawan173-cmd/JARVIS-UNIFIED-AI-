@@ -37,19 +37,21 @@ object ChatEngine {
         }
     }
 
-    /** What Jarvis remembers about the user (the app's memory), ranked semantically for the current query. */
+    /** What Jarvis remembers about the user (the app's memory + Living Knowledge Graph), ranked semantically. */
     private suspend fun memoryBlock(query: String): String = try {
         val mm = JarvisApp.instance.memoryManager
         val hits = mm.semanticSearch(query, limit = 6)
+        val graph = com.jarvis.assistant.data.memory.KnowledgeGraph.promptBlock(JarvisApp.instance, query)
         val all = mm.getSystemPromptContext()
         val combined = buildString {
+            if (graph.isNotBlank()) append(graph).append("\n\n")
             if (hits.isNotEmpty()) {
                 append("[RELEVANT MEMORIES]\n")
                 hits.forEach { append("- ").append(it.rawText.take(240)).append('\n') }
             }
             if (all.isNotBlank()) append(all.take(1800))
         }.trim()
-        if (combined.isBlank()) "" else "\n\n[WHAT YOU REMEMBER ABOUT THE USER - use it naturally, never recite it]\n" + combined.take(2800)
+        if (combined.isBlank()) "" else "\n\n[WHAT YOU REMEMBER ABOUT THE USER - use it naturally, never recite it]\n" + combined.take(3200)
     } catch (e: CancellationException) { throw e }
     catch (e: Exception) { "" }
 

@@ -36,6 +36,9 @@ Commands (type them in chat):
 /summarize <web address>
 /goal <objective>     autonomous step-by-step execution
 /warroom <problem>    4-agent Planner, Researcher, Builder, Critic
+/screen <task>        vision-action UI Co-Pilot on current screen
+/synthesize <tool>    AI self-codes, tests & installs a verified plugin
+/graph [keyword]      inspect deduplicated Living Knowledge Graph
 /plugins              list installed plugins
 /appfunctions         check native AppFunctions availability (read-only)
 /plugin-create <request>  create a documented HTTPS tool plugin draft
@@ -72,6 +75,9 @@ Commands (type them in chat):
                 "summarize" -> summarize(c, arg)
                 "goal" -> GoalEngine.run(c, arg)
                 "warroom" -> AgentWarRoom.formatReport(AgentWarRoom.convene(c, arg))
+                "screen" -> com.jarvis.assistant.vision.ScreenCopilot.run(c, arg)
+                "synthesize" -> com.jarvis.assistant.pro.SelfToolArchitect.synthesizeAndInstall(c, arg)
+                "graph" -> com.jarvis.assistant.data.memory.KnowledgeGraph.summary(c, arg)
                 "tool-search" -> {
                     if (arg.isBlank() || arg.length > 6000) "Usage: /tool-search <keywords>"
                     else {
