@@ -6,6 +6,7 @@ import com.jarvis.assistant.ai.GoalEngine.StepStatus
 import com.jarvis.assistant.data.memory.KnowledgeGraph
 import com.jarvis.assistant.data.memory.MemoryRank
 import com.jarvis.assistant.google.GooglePolicy
+import com.jarvis.assistant.pro.OfflineAssistant
 import com.jarvis.assistant.pro.SelfToolArchitect
 import com.jarvis.assistant.pro.TeluguCommands
 import com.jarvis.assistant.pro.VoiceBuild
@@ -83,6 +84,21 @@ class ThorUpgradeTest {
         assertNull(TeluguCommands.parse("టార్చ్ ఆన్ చేయకు"))
         assertNull(TeluguCommands.parse("0 నిమిషాల టైమర్ పెట్టు"))
         assertNull(TeluguCommands.parse("50000 నిమిషాల టైమర్ పెట్టు"))
+        assertEquals(false, OfflineAssistant.wantsEnabled("turn off the flashlight"))
+        assertEquals(true, OfflineAssistant.wantsEnabled("turn on the flashlight"))
+        assertEquals(false, OfflineAssistant.wantsEnabled("torch off"))
+        assertNull(OfflineAssistant.wantsEnabled("don't turn on the flashlight"))
+        assertEquals(false, OfflineAssistant.wantsEnabled("turn off driving mode"))
+    }
+
+    @Test fun startedWriteIsNotRunAgain() {
+        val write = GoalStep(1, "save", "productivity_add")
+        val started = JSONObject().put("started0", true)
+        assertEquals(StepStatus.FAILED, GoalEngine.resumeStep(write, started, 0).status)
+        val done = GoalEngine.resumeStep(write, JSONObject().put("step0", "saved"), 0)
+        assertEquals(StepStatus.COMPLETED, done.status)
+        val search = GoalStep(1, "look", "web_search")
+        assertEquals(StepStatus.PENDING, GoalEngine.resumeStep(search, started, 0).status)
     }
 
     @Test fun staleFactsAndUnrelatedSearchDoNotLeakIntoContext() {

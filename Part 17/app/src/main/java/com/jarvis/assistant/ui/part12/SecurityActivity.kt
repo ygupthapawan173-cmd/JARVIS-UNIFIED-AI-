@@ -71,14 +71,14 @@ class SecurityActivity : AppCompatActivity() {
         b.addView(UiKit.button(this, "Create backup file") { export.launch("jarvis-backup-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".json") })
         b.addView(UiKit.button(this, "Restore from backup file") { import.launch(arrayOf("application/json", "*/*")) })
         b.addView(UiKit.button(this, "Create Encrypted Vault (.jarvisbak)") {
-            promptPassphrase("Encrypt Vault Backup", "Enter a passphrase (4+ chars) to AES-256 encrypt this backup:") { pass ->
+            promptPassphrase("Encrypt Vault Backup", "Enter a passphrase (8+ characters) to AES-256 encrypt this backup:") { pass ->
                 pendingPassphrase = pass
                 encryptedExportMode = true
                 export.launch("thor-vault-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".jarvisbak")
             }
         })
         b.addView(UiKit.button(this, "Restore Encrypted Vault (.jarvisbak)") {
-            promptPassphrase("Unlock Vault Backup", "Enter the passphrase used to create this encrypted vault:") { pass ->
+            promptPassphrase("Unlock Vault Backup", "Enter the passphrase used to create this encrypted vault:", minLength = 1) { pass ->
                 pendingPassphrase = pass
                 encryptedImportMode = true
                 import.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
@@ -100,7 +100,7 @@ class SecurityActivity : AppCompatActivity() {
     private var encryptedExportMode = false
     private var encryptedImportMode = false
 
-    private fun promptPassphrase(title: String, message: String, onDone: (String) -> Unit) {
+    private fun promptPassphrase(title: String, message: String, minLength: Int = com.jarvis.assistant.security.LocalVaultCrypto.MIN_PASSPHRASE, onDone: (String) -> Unit) {
         val input = android.widget.EditText(this).apply {
             hint = "Passphrase"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -111,7 +111,7 @@ class SecurityActivity : AppCompatActivity() {
             .setView(input)
             .setPositiveButton("Continue") { _, _ ->
                 val p = input.text?.toString().orEmpty()
-                if (p.length < 4) Toast.makeText(this, "Use at least 4 characters", Toast.LENGTH_SHORT).show()
+                if (p.length < minLength) Toast.makeText(this, "Use at least $minLength characters", Toast.LENGTH_SHORT).show()
                 else onDone(p)
             }
             .setNegativeButton("Cancel", null)

@@ -72,7 +72,21 @@ class UpgradedSectionsTest {
         val env = com.jarvis.assistant.security.LocalVaultCrypto.encryptPayload(payload, "token-secret-123")
         assertEquals(payload, com.jarvis.assistant.security.LocalVaultCrypto.decryptPayload(env, "token-secret-123"))
         assertNull(com.jarvis.assistant.security.LocalVaultCrypto.decryptPayload(env, "wrong-token"))
-        assertNotNull(env.optString("iv").takeIf { it.isNotBlank() })
+        assertTrue(env.optString("salt").isNotBlank())
         assertFalse(env.optString("ct").contains("hello"))
+        val old = legacyVault(payload, "shortpw")
+        assertEquals(payload, com.jarvis.assistant.security.LocalVaultCrypto.decryptPayload(old, "shortpw"))
+    }
+
+    private fun legacyVault(payload: String, passphrase: String): org.json.JSONObject {
+        val iv = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        val key = com.jarvis.assistant.security.LocalVaultCrypto.legacyKey(passphrase)
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.GCMParameterSpec(128, iv))
+        val ct = cipher.doFinal(payload.toByteArray())
+        return org.json.JSONObject()
+            .put("v", 2)
+            .put("iv", java.util.Base64.getEncoder().encodeToString(iv))
+            .put("ct", java.util.Base64.getEncoder().encodeToString(ct))
     }
 }

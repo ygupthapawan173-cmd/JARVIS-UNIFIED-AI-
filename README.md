@@ -1,4 +1,4 @@
-# THOR AI 9.1.0
+# THOR AI 9.1.1
 
 The [Part 17](Part%2017) Android app is maintained by **Y Guptha**. The THOR name, Thunder T icon and Orb stay the same. The Android package remains `com.jarvis.assistant` for upgrades from signed releases.
 
@@ -43,7 +43,7 @@ The [MIT license](LICENSE) and upstream attribution to Tajim Uddin remain in pla
 | 14 | [Part 14](Part%2014) | 5.0.0 | Plugin Store, screen game buddy, fixed Call Assistant + diagnostics, Routines (silent times, reminders), Live Translator, PC Tools, persona speaks when no key |
 | 15 | [Part 15](Part%2015) | 6.0.0 | animated welcome (name, persona, API), real-physics games (Carrom, Pool, Air Hockey), call screening + SMS mode, slash commands, deep thinking / research, PDF, plugin permissions + AI builder, app lock, backup, PC dashboard; see FEATURES.md |
 | 16 | [Part 16](Part%2016) | 7.0.0 | non-skippable welcome (name, persona, API, 3 owner voices), Call Assistant "Nothing" + forward, scheduled tasks Jarvis performs, stop / background / shutdown voice controls, Math tab merged into Chat |
-| 17 | [Part 17](Part%2017) | 9.1.0 | THOR AI with Telugu commands, task progress, provider controls and guarded upgrades. |
+| 17 | [Part 17](Part%2017) | 9.1.1 | THOR AI. Offline stop and torch direction, safer vault, screen actions that do not repeat a write. |
 
 <details>
 <summary>Archived upstream notes in English and বাংলা, including older features and setup</summary>

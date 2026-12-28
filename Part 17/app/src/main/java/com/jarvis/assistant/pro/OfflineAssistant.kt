@@ -18,6 +18,9 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.jarvis.assistant.audio.VoskModelManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.vosk.Recognizer
@@ -176,12 +179,13 @@ object OfflineAssistant {
                     if (launch(context, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)))
                         "Going home." else "Could not open Home."
                 } else {
-                    "Okay."
+                    halt(context)
+                    "Stopped."
                 }
             }
             text.contains("flashlight") || text.contains("torch") || text.contains("టార్చ్") -> {
-                val off = text.endsWith("off") || text.contains("ఆపు") || text.contains("బంద్")
-                torch(context, !off)
+                val enabled = wantsEnabled(text) ?: return if (te) "టార్చ్ మార్చలేదు." else "I left the flashlight unchanged."
+                torch(context, enabled)
             }
             text.startsWith("timer") -> timer(context, text)
             text.contains("time") || text.contains("టైం") || text.contains("సమయం") ->
@@ -203,7 +207,7 @@ object OfflineAssistant {
                 String.format(Locale.US, if (te) "%.1f జీబీ ఖాళీ ఉంది." else "%.1f GB of storage is free.", freeGb)
             }
             text.contains("driving mode") -> {
-                val on = !text.endsWith("off")
+                val on = wantsEnabled(text) ?: return if (te) "డ్రైవింగ్ మోడ్ మార్చలేదు." else "I left driving mode unchanged."
                 SafetyGuard.setDrivingMode(context, on)
                 if (on) "Driving mode turned on." else "Driving mode turned off."
             }
@@ -247,6 +251,7 @@ object OfflineAssistant {
             "Volume up." -> "వాల్యూమ్ పెంచాను."
             "Volume down." -> "వాల్యూమ్ తగ్గించాను."
             "Muted." -> "మ్యూట్ చేశాను."
+            "Stopped." -> "ఆపేశాను."
             "Okay." -> "సరే."
             "Going home." -> "హోమ్‌కి వెళ్తున్నాను."
             "No offline notes saved yet." -> "నోట్స్ ఏవీ లేవు."
@@ -259,6 +264,32 @@ object OfflineAssistant {
                 reply.startsWith("I could not") -> "ఆ పని చేయలేకపోయాను."
                 else -> reply
             }
+        }
+    }
+
+    /** True switches on, false switches off, null leaves the control unchanged. */
+    internal fun wantsEnabled(text: String): Boolean? {
+        if (Regex("(?i)(\\bdon't\\b|\\bdo not\\b|\\bnever\\b|చేయకు|వద్దు)").containsMatchIn(text)) return null
+        val off = Regex("(?i)(\\boff\\b|ఆఫ్|ఆపు|బంద్)").findAll(text).lastOrNull()?.range?.first ?: -1
+        val on = Regex("(?i)(\\bon\\b|ఆన్)").findAll(text).lastOrNull()?.range?.first ?: -1
+        return when {
+            off >= 0 && on >= 0 -> on > off
+            off >= 0 -> false
+            else -> true
+        }
+    }
+
+    private fun halt(context: Context) {
+        com.jarvis.assistant.ai.GoalEngine.cancel()
+        runCatching { com.jarvis.assistant.automation.agent.AgentTaskEngine.requestCancellation() }
+        runCatching {
+            context.startService(
+                Intent(context, com.jarvis.assistant.background.JarvisConversationService::class.java)
+                    .setAction(com.jarvis.assistant.background.JarvisConversationService.ACTION_STOP_ALL)
+            )
+        }
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { com.jarvis.assistant.ai.GoalWork.command(context.applicationContext, "stop") }
         }
     }
 

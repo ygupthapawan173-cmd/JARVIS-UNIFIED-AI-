@@ -105,17 +105,17 @@ class UiGroundingEngine {
             var desc = node.contentDescription?.toString()?.trim() ?: ""
             val cls = node.className?.toString() ?: ""
             val vid = node.viewIdResourceName ?: ""
-            var p = node.parent
             var parentClickable = false
+            val parents = ArrayList<AccessibilityNodeInfo>(3)
+            var cursor = node.parent
             var depth = 0
-            while (p != null && depth < 3) {
-                if (p.isClickable) {
-                    parentClickable = true
-                    break
-                }
-                p = p.parent
+            while (cursor != null && depth < 3) {
+                parents.add(cursor)
+                if (cursor.isClickable) parentClickable = true
+                cursor = if (parentClickable || depth + 1 >= 3) null else cursor.parent
                 depth++
             }
+            parents.forEach { runCatching { it.recycle() } }
             val isClickable = node.isClickable || parentClickable
             val isCheckable = node.isCheckable
             val hasSetTextAction = node.actionList.any { 
@@ -160,8 +160,12 @@ class UiGroundingEngine {
 
             for (i in 0 until node.childCount) {
                 val child = node.getChild(i) ?: continue
-                if (visited >= 750) break
-                traverse(child, depthFromRoot + 1)
+                try {
+                    if (visited >= 750) break
+                    traverse(child, depthFromRoot + 1)
+                } finally {
+                    runCatching { child.recycle() }
+                }
             }
         }
 
@@ -476,13 +480,17 @@ class UiGroundingEngine {
         for (i in 0 until minOf(node.childCount, 16)) {
             if (list.size >= 12) break
             val child = node.getChild(i) ?: continue
-            if (child.privateField() || !child.isVisibleToUser) continue
-            val ct = child.text?.toString()?.trim() ?: child.contentDescription?.toString()?.trim() ?: ""
-            if (ct.isNotBlank() && !list.contains(ct)) {
-                list.add(ct)
-            }
-            if (child.childCount > 0) {
-                list.addAll(collectNodeText(child, depth + 1))
+            try {
+                if (child.privateField() || !child.isVisibleToUser) continue
+                val ct = child.text?.toString()?.trim() ?: child.contentDescription?.toString()?.trim() ?: ""
+                if (ct.isNotBlank() && !list.contains(ct)) {
+                    list.add(ct)
+                }
+                if (child.childCount > 0) {
+                    list.addAll(collectNodeText(child, depth + 1))
+                }
+            } finally {
+                runCatching { child.recycle() }
             }
         }
         return list

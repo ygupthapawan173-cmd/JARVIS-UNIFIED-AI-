@@ -122,26 +122,45 @@ object ScreenCopilot {
     }
 
     data class Outcome(val ok: Boolean, val message: String)
+    internal fun typedLanded(before: List<UiElementInfo>, after: List<UiElementInfo>, typed: String, sameApp: Boolean): Boolean {
+        if (!sameApp || typed.isBlank()) return false
+        val prior = before.filter { it.isEditable }.map { it.bounds to it.text }
+        return after.any { el ->
+            el.isEditable && (
+                el.text == typed || el.text.contains(typed) ||
+                    prior.any { (bounds, old) -> bounds == el.bounds && el.text.isNotBlank() && el.text != old }
+                )
+        }
+    }
+
     private val lock = kotlinx.coroutines.sync.Mutex()
     private data class Screen(val pkg: String, val window: Int, val elements: List<UiElementInfo>)
 
     private fun capture(svc: JarvisAccessibilityService, grounding: UiGroundingEngine): Screen? {
         val root = svc.getAppRootNode() ?: return null
-        val pkg = root.packageName?.toString().orEmpty()
-        if (restrictedPackage(pkg)) return null
-        var count = 0
-        fun privateTree(node: AccessibilityNodeInfo, depth: Int): Boolean {
-            if (++count > 750 || depth > 48 || node.privateField()) return true
-            for (i in 0 until node.childCount) {
-                val child = node.getChild(i) ?: continue
-                if (privateTree(child, depth + 1)) return true
+        try {
+            val pkg = root.packageName?.toString().orEmpty()
+            if (restrictedPackage(pkg)) return null
+            var count = 0
+            fun privateTree(node: AccessibilityNodeInfo, depth: Int): Boolean {
+                if (++count > 750 || depth > 48 || node.privateField()) return true
+                for (i in 0 until node.childCount) {
+                    val child = node.getChild(i) ?: continue
+                    try {
+                        if (privateTree(child, depth + 1)) return true
+                    } finally {
+                        runCatching { child.recycle() }
+                    }
+                }
+                return false
             }
-            return false
+            if (privateTree(root, 0)) return null
+            val elements = grounding.scanScreen(root)
+            if (elements.isEmpty() || elements.any { protected.containsMatchIn(it.primaryLabel) }) return null
+            return Screen(pkg, root.windowId, elements)
+        } finally {
+            runCatching { root.recycle() }
         }
-        if (privateTree(root,0)) return null
-        val elements = grounding.scanScreen(root)
-        if (elements.isEmpty() || elements.any { protected.containsMatchIn(it.primaryLabel) }) return null
-        return Screen(pkg, root.windowId, elements)
     }
 
     suspend fun run(context: Context, goal: String, fastMode: Boolean = false) =
@@ -218,7 +237,7 @@ object ScreenCopilot {
             if (d.action == ActionType.TYPE && (d.textToType.isBlank() || d.textToType.length > 1000)) return paused
             if (d.action == ActionType.SCROLL && d.direction !in setOf("up","down","left","right")) return paused
             val label = target?.primaryLabel.orEmpty()
-            if (isSensitiveAction(d) || risky(label) || (target != null && visible.any { risky(it.primaryLabel) })) {
+            if (isSensitiveAction(d) || risky(label)) {
                 val detail = "${before.pkg} · ${d.action}\n" + (if (target != null) label else d.textToType).take(1000)
                 if (!SecurityGate.approve(app,"Confirm screen action",detail,true)) return Outcome(false,"Screen action declined.")
                 delay(320)
@@ -240,7 +259,7 @@ object ScreenCopilot {
                 if (locked()) return paused
                 val after = capture(svc,grounding) ?: continue
                 changed = if (d.action == ActionType.TYPE)
-                    after.pkg == before.pkg && after.elements.any { it.isEditable && it.text == d.textToType }
+                    typedLanded(before.elements, after.elements, d.textToType, after.pkg == before.pkg)
                 else after != before
                 if (changed) break
             }

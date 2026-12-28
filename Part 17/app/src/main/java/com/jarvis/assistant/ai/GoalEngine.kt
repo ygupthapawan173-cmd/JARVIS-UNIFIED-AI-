@@ -17,6 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Autonomous Goal Engine (Wave 1):
@@ -59,6 +60,10 @@ object GoalEngine {
 
     private val _ledger = MutableStateFlow<GoalLedger?>(null)
     val ledger: StateFlow<GoalLedger?> = _ledger.asStateFlow()
+    private val runToken = AtomicInteger(0)
+
+    /** Stops the goal that is running now. The next goal still starts. */
+    fun cancel() { runToken.incrementAndGet() }
 
     private val NATURAL_RISK = Regex("(?i)\\b(delete|remove|wipe|purge|factory\\s+reset|transfer\\s+money|send\\s+money|payment)\\b")
 
@@ -185,6 +190,17 @@ object GoalEngine {
     internal fun blocked(step: GoalStep, steps: List<GoalStep>) =
         step.dependsOn.any { id -> steps.getOrNull(id - 1)?.status !in success }
 
+    private val repeatable = reads + setOf("reason", "war_room")
+
+    /** A write that already started is not run again after the process dies. Reads may resume. */
+    internal fun resumeStep(step: GoalStep, checkpoint: JSONObject, index: Int): GoalStep {
+        val output = checkpoint.optString("step$index")
+        if (output.isNotBlank()) return step.copy(status = StepStatus.COMPLETED, output = output)
+        if (checkpoint.optBoolean("started$index") && step.toolName !in repeatable)
+            return step.copy(status = StepStatus.FAILED, output = "Not repeated. It may already have run.")
+        return step
+    }
+
     /** Only parallelise a contiguous batch of ready reads. No crossing a write or a reasoning barrier. */
     internal fun nextBatch(steps: List<GoalStep>): List<Int> {
         val first = steps.indexOfFirst { it.status == StepStatus.PENDING }
@@ -209,6 +225,7 @@ object GoalEngine {
         if (goal.length !in 1..3000) return Result(Status.FAILED, "Give a goal of 1–3000 characters.")
         val app = context.applicationContext
         val background = checkpoint != null
+        val token = runToken.get()
         val id = UUID.randomUUID().toString().take(8)
         val steps = mutableListOf<GoalStep>()
         fun publish(status: Status, summary: String = ""): GoalLedger {
@@ -245,20 +262,29 @@ object GoalEngine {
             }
             if (checkpoint != null) {
                 checkpoint.put("plan", raw)
-                for (i in steps.indices) {
-                    val output = checkpoint.optString("step$i")
-                    if (output.isNotBlank()) steps[i] = steps[i].copy(status = StepStatus.COMPLETED, output = output)
-                }
+                for (i in steps.indices) steps[i] = resumeStep(steps[i], checkpoint, i)
                 save(checkpoint)
             }
             fun evidence() = steps.filter { it.status !in setOf(StepStatus.RUNNING, StepStatus.PENDING) }
                 .joinToString("\n") { "${it.index} [${it.status}] ${it.title}: ${it.output.take(1200)}" }
             while (true) {
                 currentCoroutineContext().ensureActive()
+                if (runToken.get() != token) {
+                    val note = "Stopped."
+                    publish(Status.CANCELLED, note)
+                    return Result(Status.CANCELLED, note)
+                }
                 val indices = nextBatch(steps)
                 if (indices.isEmpty()) break
                 val prior = evidence()
                 val waiting = indices.map { steps[it] }
+                if (checkpoint != null) {
+                    indices.forEach { index ->
+                        val step = steps[index]
+                        if (step.toolName !in repeatable) checkpoint.put("started$index", true)
+                    }
+                    save(checkpoint)
+                }
                 indices.forEach { steps[it] = steps[it].copy(status = StepStatus.RUNNING) }
                 publish(Status.RUNNING)
                 val results = coroutineScope {
