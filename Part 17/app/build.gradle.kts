@@ -26,8 +26,8 @@ android {
         minSdk = 26
         targetSdk = 34
         // 376 is the next signed in-app update after THOR 9.1.1.
-        versionCode = 376
-        versionName = "9.1.2"
+        versionCode = 377
+        versionName = "9.1.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
