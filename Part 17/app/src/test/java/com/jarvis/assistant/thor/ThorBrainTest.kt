@@ -38,7 +38,7 @@ class ThorBrainTest {
         assertEquals("నేను అల్ట్రాన్. నీ కోసం సిద్ధంగా ఉన్నాను.", ThorBrain.STARTUP_LINE)
         val identity = ThorBrain.identityPrefix()
         assertTrue(identity.contains(ThorBrain.STARTUP_LINE))
-        assertTrue(identity.contains("చెప్పు మిత్రమా."))
+        assertTrue(identity.contains(ThorBrain.WAKE_LINE))
         assertTrue(identity.contains("Never say Boss, Sir, Master, or Commander."))
         assertTrue(identity.contains("Warrior Intelligence"))
         assertTrue(identity.contains("Intelligent failure recovery"))
