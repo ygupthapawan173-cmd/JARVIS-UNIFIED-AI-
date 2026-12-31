@@ -309,7 +309,7 @@ object FeatureTools {
                 "safety_control" -> safetyControl(context, args, result)
                 "expense_tracker" -> expenseTracker(args, result)
                 "call_vault_summary" -> callVaultSummary(context, args, result)
-                "macro_manage" -> macroManage(context, args, result),
+                "macro_manage" -> macroManage(context, args, result)
                 "pilot_control" -> com.jarvis.assistant.automation.pilot.PilotMode.execute(context, args, result),
                 "smart_automation" -> smartAutomationManage(context, args, result)
             }
