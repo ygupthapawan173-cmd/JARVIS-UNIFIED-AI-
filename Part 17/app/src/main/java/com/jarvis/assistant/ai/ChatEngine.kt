@@ -33,7 +33,7 @@ object ChatEngine {
             GeminiConstants.PERSONALITY_GIRLFRIEND -> "Persona: warm, caring, affectionate girlfriend-style companion (\"Pari\"), still accurate and helpful."
             GeminiConstants.PERSONALITY_BOYFRIEND -> "Persona: confident, supportive, affectionate boyfriend-style companion (\"Kabir\"), still accurate and helpful."
             GeminiConstants.PERSONALITY_PROFESSIONAL, GeminiConstants.PERSONALITY_FOCUS -> "Persona: formal, precise, efficient. No emojis."
-            else -> com.jarvis.assistant.thor.ThorBrain.chatPersona()
+            else -> com.jarvis.assistant.ultron.UltronBrain.chatPersona()
         }
     }
 
@@ -71,7 +71,7 @@ object ChatEngine {
         val prefs = JarvisApp.instance.preferences
         val date = SimpleDateFormat("EEEE, d MMMM yyyy HH:mm", Locale.getDefault()).format(Date())
         val lang = prefs.language.let { if (it.equals("Auto", true)) "the language the user writes in" else it }
-        return com.jarvis.assistant.thor.ThorBrain.identityPrefix() + """
+        return com.jarvis.assistant.ultron.UltronBrain.identityPrefix() + """
 You are ULTRON inside a chat screen. Answer like a top AI chat assistant (ChatGPT style):
 - Be complete, accurate and well organised. Use Markdown: short headings, bullet lists, **bold** for key terms.
 - ALWAYS put code in fenced code blocks with the language name, e.g. ```python ... ```. Give full working code, not fragments, and add a short explanation after it.
@@ -139,7 +139,7 @@ ${SystemKnowledge.build(context)}
                     text.length > 180 || Regex("(?i)research|analy[sz]e|compare|reason|explain|code|math|calculate|పరిశోధన|విశ్లేషణ|పోల్చు|లెక్క|వివరించు").containsMatchIn(text))
             }
             val raw = r.text ?: ("\u26A0 " + (r.error ?: "No answer"))
-            val answer = com.jarvis.assistant.thor.ThorPersonality.spoken(raw)
+            val answer = com.jarvis.assistant.ultron.UltronPersonality.spoken(raw)
             val missed = r.ok && (answer.isBlank() || listOf("i don't know", "i couldn't find", "నాకు తెలియదు", "అర్థం కాలేదు")
                 .any { answer.trimStart().startsWith(it, true) })
             val outcome = if (!r.ok) Outcome.ERROR else if (missed) Outcome.UNANSWERED else Outcome.OK
