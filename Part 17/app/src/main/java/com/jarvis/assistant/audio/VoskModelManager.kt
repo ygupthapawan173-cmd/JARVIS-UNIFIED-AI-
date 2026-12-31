@@ -39,16 +39,37 @@ object VoskModelManager {
 
         scope.launch(Dispatchers.IO) {
             try {
-                // 1. Unpack & load speech recognition model
+                // 1. Install speech model into a staging directory. Never expose a
+                // partially copied model as the live model after interruption or I/O failure.
                 val targetDir = File(context.filesDir, "vosk-model")
                 val markerFile = File(targetDir, "am/final.mdl")
 
                 if (!markerFile.exists() || markerFile.length() == 0L) {
-                    Log.i(TAG, "Unpacking Vosk model to internal storage: ${targetDir.absolutePath}")
-                    targetDir.deleteRecursively()
-                    targetDir.mkdirs()
-                    copyAssetFolder(context.assets, "model-en-us", targetDir)
-                    Log.i(TAG, "Vosk model unpacked successfully.")
+                    val stagingDir = File(context.filesDir, "vosk-model.installing")
+                    val backupDir = File(context.filesDir, "vosk-model.previous")
+                    stagingDir.deleteRecursively()
+                    backupDir.deleteRecursively()
+                    Log.i(TAG, "Installing Vosk model into staging directory")
+                    copyAssetFolder(context.assets, "model-en-us", stagingDir)
+
+                    val stagedMarker = File(stagingDir, "am/final.mdl")
+                    if (!stagedMarker.isFile || stagedMarker.length() == 0L) {
+                        stagingDir.deleteRecursively()
+                        throw java.io.IOException("Vosk model extraction incomplete: am/final.mdl missing")
+                    }
+
+                    val hadPrevious = targetDir.exists()
+                    if (hadPrevious && !targetDir.renameTo(backupDir)) {
+                        stagingDir.deleteRecursively()
+                        throw java.io.IOException("Could not move previous Vosk model out of the way")
+                    }
+                    if (!stagingDir.renameTo(targetDir)) {
+                        if (hadPrevious) backupDir.renameTo(targetDir)
+                        stagingDir.deleteRecursively()
+                        throw java.io.IOException("Could not activate staged Vosk model")
+                    }
+                    backupDir.deleteRecursively()
+                    Log.i(TAG, "Vosk model installed atomically")
                 } else {
                     Log.i(TAG, "Vosk model already unpacked at: ${targetDir.absolutePath}")
                 }
@@ -92,22 +113,18 @@ object VoskModelManager {
     private fun copyAssetFolder(assetManager: AssetManager, fromAssetPath: String, toDir: File) {
         val list = assetManager.list(fromAssetPath)
         if (list.isNullOrEmpty()) {
-            try {
-                assetManager.open(fromAssetPath).use { input ->
-                    toDir.parentFile?.mkdirs()
-                    FileOutputStream(toDir).use { output ->
-                        input.copyTo(output)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not copy asset $fromAssetPath: ${e.message}")
+            // Do not swallow copy errors: callers must not treat a partial extraction as valid.
+            toDir.parentFile?.mkdirs()
+            assetManager.open(fromAssetPath).use { input ->
+                FileOutputStream(toDir).use { output -> input.copyTo(output) }
             }
         } else {
-            toDir.mkdirs()
+            if (!toDir.exists() && !toDir.mkdirs()) {
+                throw java.io.IOException("Could not create model directory: ${toDir.absolutePath}")
+            }
             for (item in list) {
                 val childAsset = if (fromAssetPath.isEmpty()) item else "$fromAssetPath/$item"
-                val childTarget = File(toDir, item)
-                copyAssetFolder(assetManager, childAsset, childTarget)
+                copyAssetFolder(assetManager, childAsset, File(toDir, item))
             }
         }
     }
