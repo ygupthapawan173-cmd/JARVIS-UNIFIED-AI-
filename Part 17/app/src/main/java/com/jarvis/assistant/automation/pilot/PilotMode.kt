@@ -124,12 +124,14 @@ object PilotMode {
 
     private fun collect(node: AccessibilityNodeInfo, out: MutableList<String>, depth: Int) {
         if (out.size >= MAX_NODES || depth > 14 || !node.isVisibleToUser) return
-        val text = node.text?.toString()?.trim().orEmpty()
         val description = node.contentDescription?.toString()?.trim().orEmpty()
-        val label = text.ifBlank { description }
+        // Never send live editable-field contents to the model; they may contain private user data.
+        val label = if (node.isEditable || node.isPassword) description.ifBlank { "[editable field]" }
+            else node.text?.toString()?.trim().orEmpty().ifBlank { description }
         if (label.isNotBlank() && !PhoneUiPolicy.secret(label)) {
-            val kind = if (node.isEditable) "field" else if (node.isClickable) "control" else "text"
-            out += "$kind: " + label.take(180)
+            val kind = if (node.isEditable || node.isPassword) "field" else if (node.isClickable) "control" else "text"
+            val redacted = label.replace(Regex("""(?<!\\d)\\d{4,}(?!\\d)"""), "[number hidden]")
+            out += "$kind: " + redacted.take(180)
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
