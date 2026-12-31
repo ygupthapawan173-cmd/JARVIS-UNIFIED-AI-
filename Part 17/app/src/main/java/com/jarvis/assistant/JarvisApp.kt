@@ -66,7 +66,7 @@ class JarvisApp : Application() {
         val boot = runCatching {
             android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.BOOT_COUNT)
         }.getOrNull().orEmpty().ifBlank { "0" }
-        com.jarvis.assistant.thor.ThorBrain.restore(boot, preferences.thorStartupBoot, preferences.thorStartupDelivered) { id, delivered ->
+        com.jarvis.assistant.ultron.UltronBrain.restore(boot, preferences.thorStartupBoot, preferences.thorStartupDelivered) { id, delivered ->
             preferences.thorStartupBoot = id
             preferences.thorStartupDelivered = delivered
         }
