@@ -44,9 +44,9 @@ class UltronBrainTest {
         assertTrue(identity.contains("Intelligent failure recovery"))
         assertFalse(identity.contains("You are JARVIS"))
         assertFalse(identity.contains("Yes, Sir"))
-        assertEquals("Sir, Saved the note.", com.jarvis.assistant.thor.UltronPersonality.spoken("Sir, Saved the note."))
-        assertTrue(com.jarvis.assistant.thor.UltronPersonality.spoken("Yes Boss, done Master.").contains("Boss"))
-        assertTrue(com.jarvis.assistant.thor.UltronPersonality.failure("the mic", "retry").contains("మరో మార్గం"))
+        assertEquals("Sir, Saved the note.", com.jarvis.assistant.ultron.UltronPersonality.spoken("Sir, Saved the note."))
+        assertTrue(com.jarvis.assistant.ultron.UltronPersonality.spoken("Yes Boss, done Master.").contains("Boss"))
+        assertTrue(com.jarvis.assistant.ultron.UltronPersonality.failure("the mic", "retry").contains("మరో మార్గం"))
     }
 
     @Test fun startupLineSurvivesProcessDeathButNotANewBoot() {
