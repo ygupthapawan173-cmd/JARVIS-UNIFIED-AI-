@@ -3133,7 +3133,7 @@ class JarvisConversationService : Service() {
         when (voiceTurnGate.claimAction(turnId, ownerCheckRequired(), key)) {
             VoiceTurnGate.ActionClaim.DUPLICATE ->
                 TurnCommandResult("Already requested this turn. Do not repeat.", duplicate = true)
-            VoiceTurnGate.ActionClaim.UNAUULTRONIZED ->
+            VoiceTurnGate.ActionClaim.UNAUTHORIZED ->
                 TurnCommandResult("Turn expired or not authorized. No action taken.")
             VoiceTurnGate.ActionClaim.CAPACITY ->
                 TurnCommandResult("Too many distinct actions in this turn. No action taken.")
