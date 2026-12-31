@@ -60,7 +60,10 @@ object PilotMode {
                 if (value.isBlank() || value.length > 120) return fail(result, "Provide the exact visible control label.")
                 if (PhoneUiPolicy.secret(value)) return fail(result, "Pilot Mode will not interact with password, PIN, OTP, or verification controls.")
                 if (!SecurityGate.approve(context, "Tap screen control", value, true)) return fail(result, "Tap was not approved.")
-                if (service.clickNodeWithText(value)) ok(result, "Tapped '$value'.") else fail(result, "Could not uniquely activate '$value'.")
+                val root = service.getActiveRootNode() ?: return fail(result, "No active screen is available.")
+                val matches = exactMatches(root, value)
+                if (matches.size != 1) return fail(result, if (matches.isEmpty()) "No exact visible control named '$value'." else "More than one control is named '$value'; refusing an ambiguous tap.")
+                if (service.clickNodeAndTap(matches.single())) ok(result, "Tapped '$value'.") else fail(result, "Android could not activate '$value'.")
             }
             "type" -> {
                 if (service == null) return fail(result, "Enable ULTRON Accessibility first.")
@@ -100,6 +103,23 @@ object PilotMode {
             }
             else -> fail(result, "Unknown Pilot Mode action. Use status, observe, open, tap, type, back, home, notifications, scroll, or wait.")
         }
+    }
+
+    private fun exactMatches(root: AccessibilityNodeInfo, label: String): List<AccessibilityNodeInfo> {
+        val matches = ArrayList<AccessibilityNodeInfo>()
+        fun walk(node: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 14 || matches.size > 1 || !node.isVisibleToUser) return
+            val text = node.text?.toString()?.trim().orEmpty()
+            val description = node.contentDescription?.toString()?.trim().orEmpty()
+            if (text.equals(label, true) || description.equals(label, true)) matches += node
+            for (i in 0 until node.childCount) {
+                val child = node.getChild(i) ?: continue
+                walk(child, depth + 1)
+                if (matches.size > 1) return
+            }
+        }
+        walk(root, 0)
+        return matches
     }
 
     private fun collect(node: AccessibilityNodeInfo, out: MutableList<String>, depth: Int) {
