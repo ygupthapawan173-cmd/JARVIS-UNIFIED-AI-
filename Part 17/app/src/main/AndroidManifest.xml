@@ -183,7 +183,7 @@
         <activity
             android:name=".ui.part12.ShareAskActivity"
             android:exported="true"
-            android:label="Ask THOR"
+            android:label="Ask ULTRON"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -249,7 +249,7 @@
         <service
             android:name=".automation.features.JarvisNotificationListener"
             android:exported="true"
-            android:label="THOR Notification Reader"
+            android:label="ULTRON Notification Reader"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
@@ -260,7 +260,7 @@
             android:name=".background.JarvisTileService"
             android:exported="true"
             android:icon="@drawable/ic_mic_jarvis"
-            android:label="THOR"
+            android:label="ULTRON"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
