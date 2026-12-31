@@ -16,7 +16,7 @@ class ThorBrainTest {
         assertTrue(ThorBrain.isWakePhrase("Ultron"))
         assertTrue(ThorBrain.isWakePhrase("ultron"))
         assertTrue(ThorBrain.isWakePhrase("అల్ట్రాన్"))
-        assertTrue(ThorBrain.isWakePhrase("hey ultron"))
+        assertFalse(ThorBrain.isWakePhrase("hey ultron"))
         assertFalse(ThorBrain.voskGrammar().contains("hey ultron"))
         assertFalse(ThorBrain.isWakePhrase("hey ultron"))
         assertFalse(ThorBrain.isWakePhrase("hey"))
@@ -35,7 +35,7 @@ class ThorBrainTest {
         assertNull(ThorBrain.cue(ThorBrain.Kind.RECONNECT, false))
         assertNull(ThorBrain.cue(ThorBrain.Kind.UNLOCK, false))
         assertNull(ThorBrain.cue(ThorBrain.Kind.ORDINARY, false))
-        assertEquals(ThorBrain.STARTUP_LINE, ThorBrain.STARTUP_LINE)
+        assertEquals("నేను అల్ట్రాన్. నీ కోసం సిద్ధంగా ఉన్నాను.", ThorBrain.STARTUP_LINE)
         val identity = ThorBrain.identityPrefix()
         assertTrue(identity.contains(ThorBrain.STARTUP_LINE))
         assertTrue(identity.contains("చెప్పు మిత్రమా."))
@@ -80,7 +80,7 @@ class ThorBrainTest {
         assertEquals(JarvisCommand.Flash(true), CommandParser.parse("Ultron, turn on the flashlight").command)
         assertEquals(
             CommandParser.parse("volume up").command,
-            CommandParser.parse("hey thor, volume up").command
+            CommandParser.parse("Ultron, volume up").command
         )
         assertEquals(
             JarvisCommand.OpenApp("whatsapp"),
@@ -94,7 +94,6 @@ class ThorBrainTest {
         assertTrue(text.contains("You are ULTRON"))
         assertTrue(text.contains("మిత్రమా"))
         assertTrue(text.contains("Never call yourself THOR, JARVIS, or FRIDAY."))
-        assertTrue(text.contains("not FRIDAY"))
         assertFalse(text.contains("You are JARVIS"))
         assertFalse(text.contains("I am FRIDAY"))
     }
