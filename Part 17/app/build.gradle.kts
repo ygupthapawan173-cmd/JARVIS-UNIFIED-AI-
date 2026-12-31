@@ -25,10 +25,9 @@ android {
         applicationId = "com.jarvis.assistant"
         minSdk = 26
         targetSdk = 34
-        // Reserve the following build number for a signed recovery APK.
-        // 374 was reserved by 9.1.0. 376 is reserved for this release's recovery APK.
-        versionCode = 375
-        versionName = "9.1.1"
+        // 376 is the next signed in-app update after THOR 9.1.1.
+        versionCode = 376
+        versionName = "9.1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
