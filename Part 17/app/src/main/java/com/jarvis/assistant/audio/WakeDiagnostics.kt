@@ -66,7 +66,7 @@ object WakeDiagnostics {
 
         val recent = recent()
         if (recent.isEmpty()) {
-            sb.append("Nothing heard yet. Put THOR in standby (say \"go to background\"), then say \"Thor\" and open this screen again.")
+            sb.append("Nothing heard yet. Put ULTRON in standby (say \"go to background\"), then say \"Ultron\" and open this screen again.")
         } else {
             sb.append("Latest activity:\n")
             for (line in recent) sb.append("- ").append(line).append('\n')

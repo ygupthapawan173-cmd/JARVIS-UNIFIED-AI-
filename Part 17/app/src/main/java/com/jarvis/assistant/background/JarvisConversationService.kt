@@ -236,7 +236,7 @@ class JarvisConversationService : Service() {
         }
 
         /**
-         * Front-camera frame from "THOR Eyes". Only sent while a live session is ready
+         * Front-camera frame from "ULTRON Eyes". Only sent while a live session is ready
          * and only when the user switched Eyes on (CameraEyes controls that).
          */
         fun sendCameraFrame(jpegBytes: ByteArray) {
@@ -630,7 +630,7 @@ class JarvisConversationService : Service() {
                 val shown = taskProgressOverlay?.update(snapshot, showIdleAvatar) == true
                 if (snapshot != null && !shown && overlayPermissionWarningTaskId != snapshot.taskId) {
                     overlayPermissionWarningTaskId = snapshot.taskId
-                    _events.emit("Task progress is shown inside THOR Home. Allow Display over other apps if you want the floating task panel over Instagram, Spotify, and Chrome.")
+                    _events.emit("Task progress is shown inside ULTRON Home. Allow Display over other apps if you want the floating task panel over Instagram, Spotify, and Chrome.")
                 }
             }
         }
@@ -643,7 +643,7 @@ class JarvisConversationService : Service() {
                         !PermissionHelper.hasNotificationPermission(this@JarvisConversationService))) {
                     Log.w("JarvisService", "A required runtime permission was revoked during the live session; stopping the session")
                     stopActiveConversation()
-                    serviceScope.launch { _events.emit("THOR paused because a required permission was turned off. Re-enable it in System Permissions to continue.") }
+                    serviceScope.launch { _events.emit("ULTRON paused because a required permission was turned off. Re-enable it in System Permissions to continue.") }
                 }
                 if (com.jarvis.assistant.automation.agent.AgentTaskEngine.current() != null &&
                     !PermissionHelper.isAccessibilityServiceEnabled(this@JarvisConversationService)) {
@@ -812,7 +812,7 @@ class JarvisConversationService : Service() {
                 personality = preferences.personality,
                 userName = preferences.userName,
                 memoryContext = memoryContext + pendingPlan + Evolution.voice(app) +
-                    "\nWhen asked to check THOR for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
+                    "\nWhen asked to check ULTRON for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
                 favoriteSong = favSong,
                 userBirthday = preferences.userBirthday,
                 userLocation = preferences.userLocation,
@@ -896,7 +896,7 @@ class JarvisConversationService : Service() {
         if (apiKey.isBlank()) {
             _liveError.value = JarvisLiveError(
                 title = "API KEY MISSING",
-                message = "No Gemini API Key configured. Please enter your API Key in Settings to activate THOR.",
+                message = "No Gemini API Key configured. Please enter your API Key in Settings to activate ULTRON.",
                 errorCode = "API_KEY_MISSING",
                 actionText = "OPEN SETTINGS"
             )
@@ -908,11 +908,11 @@ class JarvisConversationService : Service() {
         if (!PermissionHelper.hasConversationPermissions(this)) {
             _liveError.value = JarvisLiveError(
                 title = "PERMISSIONS REQUIRED",
-                message = "THOR requires Microphone and Notification permissions to run. Please grant them in Authorizations.",
+                message = "ULTRON requires Microphone and Notification permissions to run. Please grant them in Authorizations.",
                 errorCode = "PERMISSIONS_MISSING",
                 actionText = "GRANT PERMISSIONS"
             )
-            serviceScope.launch { _events.emit("Please allow all required permissions in Settings to use THOR.") }
+            serviceScope.launch { _events.emit("Please allow all required permissions in Settings to use ULTRON.") }
             fullStop()
             return
         }
@@ -1545,7 +1545,7 @@ class JarvisConversationService : Service() {
                                 "API_KEY_MISSING" -> {
                                     _liveError.value = JarvisLiveError(
                                         title = "API KEY MISSING",
-                                        message = "No Gemini API key found. Enter your BYOK key in Settings to activate THOR.",
+                                        message = "No Gemini API key found. Enter your BYOK key in Settings to activate ULTRON.",
                                         errorCode = "API_KEY_MISSING",
                                         actionText = "OPEN SETTINGS"
                                     )
@@ -1891,7 +1891,7 @@ class JarvisConversationService : Service() {
                                             setConversationState(ConversationState.IDLE)
                                             lastResponseTimedOut = true
                                             updateNotification()
-                                            serviceScope.launch { _events.emit("THOR did not receive a reply. Check the connection and repeat your request.") }
+                                            serviceScope.launch { _events.emit("ULTRON did not receive a reply. Check the connection and repeat your request.") }
                                         }
                                     }
                                 }
@@ -1917,7 +1917,7 @@ class JarvisConversationService : Service() {
             _liveError.value = JarvisLiveError(
                 title = "MICROPHONE UNAVAILABLE",
                 message = if (locked) {
-                    "Android blocked the microphone while the screen is locked. Unlock once, then say Thor. The lock screen is not bypassed."
+                    "Android blocked the microphone while the screen is locked. Unlock once, then say Ultron. The lock screen is not bypassed."
                 } else {
                     "Check microphone access, close any other recorder and retry."
                 },
@@ -2069,7 +2069,7 @@ class JarvisConversationService : Service() {
                             operation !in setOf("read_source","discover_tools","discover_features","plan_features")) {
                             val locked = keyguard?.isDeviceLocked == true
                             result.put("success", !locked)
-                            result.put("message", if (locked) "Unlock to read the THOR error report."
+                            result.put("message", if (locked) "Unlock to read the ULTRON error report."
                                 else com.jarvis.assistant.pro.VoiceBuild.localReport(applicationContext))
                             result.put("system_directive","Read-only diagnostics. Briefly summarize recorded issues in the user's language. Do not open the builder, generate changes or run any further tools.")
                         } else if (operation == "discover_tools" && request.isNotBlank() && request.length <= 6000) {
@@ -2500,7 +2500,7 @@ class JarvisConversationService : Service() {
                             is com.jarvis.assistant.util.ContactCaller.CallResult.Success -> Pair(true, "Calling ${callResult.contact.name}.")
                             is com.jarvis.assistant.util.ContactCaller.CallResult.NoMatch -> Pair(false, "Could not find contact $contact.")
                             is com.jarvis.assistant.util.ContactCaller.CallResult.MultipleMatches -> Pair(false, "Multiple contacts found for $contact.")
-                            is com.jarvis.assistant.util.ContactCaller.CallResult.MissingContactsPermission -> Pair(false, "Contacts permission is not granted, so THOR cannot look up that saved contact.")
+                            is com.jarvis.assistant.util.ContactCaller.CallResult.MissingContactsPermission -> Pair(false, "Contacts permission is not granted, so ULTRON cannot look up that saved contact.")
                             is com.jarvis.assistant.util.ContactCaller.CallResult.MissingCallPermission -> Pair(false, "Phone call permission is not granted.")
                             is com.jarvis.assistant.util.ContactCaller.CallResult.CallFailed -> Pair(false, "Could not place phone call.")
                         }
@@ -2539,7 +2539,7 @@ class JarvisConversationService : Service() {
                         val userAskedForStandby = isExplicitStandbyCommand(requestTranscript)
                         if (!userAskedForStandby) {
                             result.put("success", false)
-                            result.put("message", "REFUSED: The user's current request did not explicitly ask THOR to go to standby. Keep the conversation active and continue the requested task.")
+                            result.put("message", "REFUSED: The user's current request did not explicitly ask ULTRON to go to standby. Keep the conversation active and continue the requested task.")
                         } else if (isAutonomousTaskRunning) {
                             // Going to standby mid-task stopped the conversation and left the task unfinished.
                             result.put("success", false)
@@ -2548,7 +2548,7 @@ class JarvisConversationService : Service() {
                             minimizeToHomeScreen()
                             enterStandby(announce = false)
                             result.put("success", true)
-                            result.put("message", "Sent THOR to background standby mode.")
+                            result.put("message", "Sent ULTRON to background standby mode.")
                         }
                     }
 
@@ -3514,8 +3514,8 @@ class JarvisConversationService : Service() {
             val duration = lastEnd - firstStart
             Log.i("JarvisService", "Vosk candidate hypothesis: '$cleanPhrase' (words=$wordList, avgConf=$avgConf, duration=${duration}s)")
             if (!com.jarvis.assistant.thor.ThorBrain.passesConfidence(cleanPhrase, wordConfMap, avgConf)) {
-                Log.d("JarvisService", "WAKE REJECTED: '$cleanPhrase' is not THOR.")
-                com.jarvis.assistant.audio.WakeDiagnostics.record("heard '$cleanPhrase' - not THOR")
+                Log.d("JarvisService", "WAKE REJECTED: '$cleanPhrase' is not ULTRON.")
+                com.jarvis.assistant.audio.WakeDiagnostics.record("heard '$cleanPhrase' - not ULTRON")
                 return
             }
 
@@ -3763,9 +3763,9 @@ class JarvisConversationService : Service() {
         val app = application as? JarvisApp
         val movedBack = app?.moveAppToBack() == true
         if (movedBack) {
-            Log.i("JarvisService", "THOR foreground activity moved to back safely")
+            Log.i("JarvisService", "ULTRON foreground activity moved to back safely")
         } else {
-            Log.i("JarvisService", "THOR going to background standby; leaving active foreground app intact")
+            Log.i("JarvisService", "ULTRON going to background standby; leaving active foreground app intact")
         }
     }
 
@@ -3796,7 +3796,7 @@ class JarvisConversationService : Service() {
 
     private fun createChannel() {
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "THOR", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_ID, "ULTRON", NotificationManager.IMPORTANCE_LOW)
         )
     }
 
@@ -3807,20 +3807,20 @@ class JarvisConversationService : Service() {
 
     private fun buildNotification(): android.app.Notification {
         val (title, text) = when {
-            _isStandby.value -> "THOR is in the background" to "Say \"Thor\" or \"థోర్\" to wake me up"
+            _isStandby.value -> "ULTRON is in the background" to "Say \"Ultron\" or \"అల్ట్రాన్\" to wake me up"
             _isSessionOn.value && !_connectionStatus.value.equals("LIVE", ignoreCase = true) ->
-                "THOR is reconnecting" to "Connection: ${_connectionStatus.value}. Requests may not be heard yet."
+                "ULTRON is reconnecting" to "Connection: ${_connectionStatus.value}. Requests may not be heard yet."
             _isSessionOn.value && lastResponseTimedOut ->
-                "THOR did not reply" to "Connection is active. Repeat your request."
+                "ULTRON did not reply" to "Connection is active. Repeat your request."
             _isSessionOn.value && _conversationState.value == ConversationState.SPEAKING ->
-                "THOR is replying" to "Audio response is playing"
+                "ULTRON is replying" to "Audio response is playing"
             _isSessionOn.value && _conversationState.value == ConversationState.THINKING ->
-                "THOR is thinking" to "Processing your request"
+                "ULTRON is thinking" to "Processing your request"
             _isSessionOn.value && _conversationState.value == ConversationState.LISTENING ->
-                "THOR is listening" to "Speak your request now"
+                "ULTRON is listening" to "Speak your request now"
             _isSessionOn.value ->
-                "THOR is ready" to "Connected. Say your request, or say Thor."
-            else -> "THOR" to "Starting up\u2026"
+                "ULTRON is ready" to "Connected. Say your request, or say Ultron."
+            else -> "ULTRON" to "Starting up\u2026"
         }
         val contentIntent = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),

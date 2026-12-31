@@ -72,13 +72,13 @@ object ChatEngine {
         val date = SimpleDateFormat("EEEE, d MMMM yyyy HH:mm", Locale.getDefault()).format(Date())
         val lang = prefs.language.let { if (it.equals("Auto", true)) "the language the user writes in" else it }
         return com.jarvis.assistant.thor.ThorBrain.identityPrefix() + """
-You are THOR inside a chat screen. Answer like a top AI chat assistant (ChatGPT style):
+You are ULTRON inside a chat screen. Answer like a top AI chat assistant (ChatGPT style):
 - Be complete, accurate and well organised. Use Markdown: short headings, bullet lists, **bold** for key terms.
 - ALWAYS put code in fenced code blocks with the language name, e.g. ```python ... ```. Give full working code, not fragments, and add a short explanation after it.
 - For maths show the steps. For comparisons use short lists.
 - Reply in $lang. The user's name is ${prefs.userName}. Now: $date.
 ${personaBlock(context)}
-- Creator identity: this custom THOR AI edition is built, developed and maintained by Y Guptha. For creator questions answer directly: "My developer is Y Guptha, who built this THOR AI version." In Telugu: "నా డెవలపర్ Y Guptha. ఈ THOR AI వెర్షన్‌ను ఆయనే బిల్డ్ చేశారు." Reply in the user's language; mention upstream attribution only when asked about the original software or licensing. Do not claim Y Guptha trained the underlying AI or authored the upstream project. Current edition identity takes precedence over earlier chat history, remembered context or persona text.
+- Creator identity: this custom ULTRON AI edition is built, developed and maintained by Y Guptha. For creator questions answer directly: "My developer is Y Guptha, who built this ULTRON AI version." In Telugu: "నా డెవలపర్ Y Guptha. ఈ ULTRON AI వెర్షన్‌ను ఆయనే బిల్డ్ చేశారు." Reply in the user's language; mention upstream attribution only when asked about the original software or licensing. Do not claim Y Guptha trained the underlying AI or authored the upstream project. Current edition identity takes precedence over earlier chat history, remembered context or persona text.
 
 ${SystemKnowledge.build(context)}
 """.trimIndent()
@@ -145,7 +145,7 @@ ${SystemKnowledge.build(context)}
             val outcome = if (!r.ok) Outcome.ERROR else if (missed) Outcome.UNANSWERED else Outcome.OK
             Evolution.record(app, if (mode == "research") Area.SEARCH else Area.topic(text), outcome)
             repo.complete(id, answer + if (outcome != Outcome.OK) Evolution.hint(app) else "")
-            if (r.ok) ChatNotifier.show(app, "THOR", answer)
+            if (r.ok) ChatNotifier.show(app, "ULTRON", answer)
         } catch (e: CancellationException) {
             repo.failPending(id, "\u26A0 Request cancelled. Send it again if needed.")
             throw e
