@@ -12,6 +12,16 @@ class AppPreferences(context: Context) {
     private val gson = Gson()
 
     init {
+        // Migrate the one-time startup cue state from older installations, then discard legacy keys.
+        val migration = prefs.edit()
+        if (!prefs.contains(KEY_ULTRON_BOOT) && prefs.contains(LEGACY_STARTUP_BOOT)) {
+            migration.putString(KEY_ULTRON_BOOT, prefs.getString(LEGACY_STARTUP_BOOT, "") ?: "")
+        }
+        if (!prefs.contains(KEY_ULTRON_DELIVERED) && prefs.contains(LEGACY_STARTUP_DELIVERED)) {
+            migration.putBoolean(KEY_ULTRON_DELIVERED, prefs.getBoolean(LEGACY_STARTUP_DELIVERED, false))
+        }
+        migration.remove(LEGACY_STARTUP_BOOT).remove(LEGACY_STARTUP_DELIVERED).apply()
+
         val current = prefs.getString(KEY_MODEL, null)
         if (current == null || current !in GeminiConstants.SUPPORTED_MODELS) {
             prefs.edit().putString(KEY_MODEL, GeminiConstants.DEFAULT_MODEL).apply()
@@ -25,8 +35,10 @@ class AppPreferences(context: Context) {
         private const val KEY_VOICE = "key_voice"
         private const val KEY_PERSONALITY = "key_personality"
         private const val KEY_USER_NAME = "key_user_name"
-        private const val KEY_THOR_BOOT = "thor_startup_boot"
-        private const val KEY_THOR_DELIVERED = "thor_startup_delivered"
+        private const val KEY_ULTRON_BOOT = "ultron_startup_boot"
+        private const val KEY_ULTRON_DELIVERED = "ultron_startup_delivered"
+        private const val LEGACY_STARTUP_BOOT = "thor_startup_boot"
+        private const val LEGACY_STARTUP_DELIVERED = "thor_startup_delivered"
         private const val KEY_MIC_MUTED = "key_mic_muted"
         private const val KEY_CHAT_HISTORY = "key_chat_history"
         private const val KEY_FAVORITE_SONG = "key_favorite_song"
@@ -209,13 +221,13 @@ class AppPreferences(context: Context) {
             prefs.edit().putString(KEY_USER_NAME, value.trim()).commit()
         }
 
-    var thorStartupBoot: String
-        get() = prefs.getString(KEY_THOR_BOOT, "") ?: ""
-        set(value) = prefs.edit().putString(KEY_THOR_BOOT, value).apply()
+    var ultronStartupBoot: String
+        get() = prefs.getString(KEY_ULTRON_BOOT, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_ULTRON_BOOT, value).apply()
 
-    var thorStartupDelivered: Boolean
-        get() = prefs.getBoolean(KEY_THOR_DELIVERED, false)
-        set(value) = prefs.edit().putBoolean(KEY_THOR_DELIVERED, value).apply()
+    var ultronStartupDelivered: Boolean
+        get() = prefs.getBoolean(KEY_ULTRON_DELIVERED, false)
+        set(value) = prefs.edit().putBoolean(KEY_ULTRON_DELIVERED, value).apply()
 
     var appTheme: String
         get() {
