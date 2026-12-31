@@ -3807,7 +3807,7 @@ class JarvisConversationService : Service() {
 
     private fun buildNotification(): android.app.Notification {
         val (title, text) = when {
-            _isStandby.value -> "ULTRON is in the background" to "Say \"Thor\" or \"థోర్\" to wake me up"
+            _isStandby.value -> "ULTRON is in the background" to "Say \"Ultron\" or \"అల్ట్రాన్\" to wake me up"
             _isSessionOn.value && !_connectionStatus.value.equals("LIVE", ignoreCase = true) ->
                 "ULTRON is reconnecting" to "Connection: ${_connectionStatus.value}. Requests may not be heard yet."
             _isSessionOn.value && lastResponseTimedOut ->
