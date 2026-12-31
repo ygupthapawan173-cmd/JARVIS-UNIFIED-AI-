@@ -47,12 +47,12 @@ class TaskProgressOverlay(private val context: Context) {
         elevation = dp(12).toFloat()
     }
     private val header = TextView(context).apply {
-        text = "THOR  ⋮⋮"
+        text = "ULTRON  ⋮⋮"
         setTextColor(Color.rgb(215, 220, 228))
         textSize = 10f
         typeface = android.graphics.Typeface.DEFAULT_BOLD
         setPadding(0, 0, 0, dp(5))
-        contentDescription = "Drag THOR task overlay anywhere on screen"
+        contentDescription = "Drag ULTRON task overlay anywhere on screen"
     }
     private val title = label(11f, true).apply { maxLines = 1 }
     private val progressText = label(11f, true).apply {
@@ -210,7 +210,7 @@ class TaskProgressOverlay(private val context: Context) {
     }
 
     private fun renderIdle() {
-        title.text = "THOR"
+        title.text = "ULTRON"
         stepRows.removeAllViews()
         stepRows.addView(label(9f, false).apply { text = "Ready · Double-tap for task status" }, matchWrap())
         progress.visibility = View.GONE

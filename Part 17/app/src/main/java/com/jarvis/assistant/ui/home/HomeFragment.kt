@@ -384,7 +384,7 @@ class HomeFragment : Fragment() {
         if (_binding == null) return
         val stored = preferences.userName
         val userName = stored.takeUnless { it.equals("Boss", true) || it.equals("Sir", true) || it.equals("Master", true) || it.equals("Commander", true) }
-            ?.ifBlank { null } ?: "మిత్రమా"
+            ?.ifBlank { null } ?: "బాస్"
         val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         val timeGreeting = when (hour) {
             in 4..11 -> "Good morning"
@@ -451,7 +451,7 @@ class HomeFragment : Fragment() {
                     }.collect { status ->
                         if (!status.isOn) {
                             setOrbState("idle")
-                            binding.tvListeningStatus.text = "THOR OFF • TAP TO START"
+                            binding.tvListeningStatus.text = "ULTRON OFF • TAP TO START"
                             binding.tvListeningStatus.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_subtle))
                             binding.tvHoldHint.text = "Tap mic or orb to power on"
                             binding.tvHoldHint.visibility = View.VISIBLE
@@ -479,7 +479,7 @@ class HomeFragment : Fragment() {
                             )
                         } else if (status.isStandby) {
                             setOrbState("idle")
-                            binding.tvListeningStatus.text = "STANDBY • SAY 'HEY THOR'"
+                            binding.tvListeningStatus.text = "STANDBY • SAY 'ULTRON'"
                             binding.tvListeningStatus.setTextColor(Color.parseColor("#3B82F6"))
                             binding.tvHoldHint.text = "Listening for wake word • Hold mic to power off"
                             binding.tvHoldHint.visibility = View.VISIBLE
@@ -500,7 +500,7 @@ class HomeFragment : Fragment() {
                                 }
                                 ConversationState.SPEAKING -> {
                                     setOrbState("speaking")
-                                    binding.tvListeningStatus.text = "THOR SPEAKING..."
+                                    binding.tvListeningStatus.text = "ULTRON SPEAKING..."
                                     binding.tvListeningStatus.setTextColor(Color.parseColor("#06B6D4"))
                                     binding.tvHoldHint.text = "Tap mic to interrupt"
                                     binding.dotStatusGlow.backgroundTintList = ColorStateList.valueOf(
@@ -646,7 +646,7 @@ class HomeFragment : Fragment() {
             visibility = View.GONE
         }
         panel.addView(android.widget.TextView(requireContext()).apply {
-            text = "THOR AGENT PROGRESS"
+            text = "ULTRON AGENT PROGRESS"
             textSize = 11f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(android.graphics.Color.rgb(103, 232, 249))
@@ -668,7 +668,7 @@ class HomeFragment : Fragment() {
                         android.net.Uri.parse("package:${requireContext().packageName}")
                     ))
                 } catch (_: Exception) {
-                    android.widget.Toast.makeText(requireContext(), "Open Android Settings → Apps → THOR → Display over other apps.", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(requireContext(), "Open Android Settings → Apps → ULTRON → Display over other apps.", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         }, android.widget.LinearLayout.LayoutParams(-2, dp(44)))

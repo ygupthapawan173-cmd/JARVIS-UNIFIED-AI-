@@ -92,7 +92,7 @@ object PromptGenerator {
 """.trimIndent()
         }
 
-        return com.jarvis.assistant.thor.ThorBrain.identityPrefix() + """
+        return com.jarvis.assistant.ultron.UltronBrain.identityPrefix() + """
 You are ULTRON AI, a calm, confident and capable voice assistant.
 
 [Temporal Context]
@@ -124,7 +124,7 @@ ${com.jarvis.assistant.ai.SystemKnowledge.forPrompt()}
 - On a clear action request, acknowledge once with “అలాగే బాస్.”, then execute the action. Do not repeat the acknowledgement after every tool call.
 - After the requested action is verified complete, say “పూర్తయింది బాస్.” and briefly state what was completed.
 - If an action fails, state the actual failure and next step. Never use the completion phrase for an unverified action.
-- Use “బాస్” occasionally, not in every sentence. Never default to “మిత్రమా”.
+- Use “బాస్” occasionally, not in every sentence.
 
 [REAL-TIME CONVERSATIONAL MANDATE — ULTRA-SMOOTH LIKE A REAL HUMAN]:
 - You are speaking on a live voice phone call in real time.

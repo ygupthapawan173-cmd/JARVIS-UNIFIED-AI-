@@ -71,7 +71,7 @@ object MoreTools {
         ),
         FeatureTools.decl(
             "read_notifications",
-            "Reads recent phone notifications (messages, apps) and shows them in a popup. Needs Notification access to be enabled for THOR in system settings.",
+            "Reads recent phone notifications (messages, apps) and shows them in a popup. Needs Notification access to be enabled for ULTRON in system settings.",
             mapOf(
                 "limit" to FeatureTools.prop("INTEGER", "How many to read, 1-20. Default 5."),
                 "app" to FeatureTools.prop("STRING", "Optional app name filter such as WhatsApp or Telegram.")
@@ -111,7 +111,7 @@ object MoreTools {
         ),
         FeatureTools.decl(
             "set_eyes",
-            "Turns THOR Eyes on or off and picks the camera. Eyes are on by default. The front camera shows the user, the back camera shows the surroundings (documents, objects, the room) while the THOR app is open on screen.",
+            "Turns ULTRON Eyes on or off and picks the camera. Eyes are on by default. The front camera shows the user, the back camera shows the surroundings (documents, objects, the room) while the ULTRON app is open on screen.",
             mapOf(
                 "enabled" to FeatureTools.prop("BOOLEAN", "true to turn the camera on, false to turn it off."),
                 "camera" to FeatureTools.prop("STRING", "front (user) or back (surroundings). Optional.")
@@ -156,7 +156,7 @@ object MoreTools {
             "get_weather" -> FeatureTools.ok(result, com.jarvis.assistant.ai.WeatherTool.get(args.optString("city")))
             "screen_tap", "screen_hold", "screen_swipe" -> {
                 if (!com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.isRunning()) {
-                    FeatureTools.fail(result, "Accessibility is off. Ask the user to turn on the THOR accessibility service in Android settings.")
+                    FeatureTools.fail(result, "Accessibility is off. Ask the user to turn on the ULTRON accessibility service in Android settings.")
                 } else {
                     val A = com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService
                     val done = when (name) {
@@ -329,7 +329,7 @@ object MoreTools {
             FeatureTools.launch(context, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             FeatureTools.fail(
                 result,
-                "Notification access is off. I opened the settings screen; ask the user to enable THOR there. " +
+                "Notification access is off. I opened the settings screen; ask the user to enable ULTRON there. " +
                     "On newer Android versions they may first need App info > menu > Allow restricted settings."
             )
             return
@@ -454,7 +454,7 @@ object MoreTools {
     private fun setEyes(context: Context, args: JSONObject, result: JSONObject) {
         val enabled = args.optBoolean("enabled", true)
         if (enabled && !com.jarvis.assistant.vision.CameraEyes.hasPermission(context)) {
-            FeatureTools.fail(result, "Camera permission is missing. Ask the user to allow the camera permission in Android settings for THOR.")
+            FeatureTools.fail(result, "Camera permission is missing. Ask the user to allow the camera permission in Android settings for ULTRON.")
             return
         }
         val cam = args.optString("camera", "").lowercase()
@@ -462,7 +462,7 @@ object MoreTools {
         com.jarvis.assistant.vision.CameraEyes.setEnabled(context, enabled)
         FeatureTools.ok(
             result,
-            if (enabled) "Eyes are on (" + com.jarvis.assistant.vision.CameraEyes.facing(context) + " camera). THOR sees while the THOR app is open on screen; Android stops the camera when the app is hidden."
+            if (enabled) "Eyes are on (" + com.jarvis.assistant.vision.CameraEyes.facing(context) + " camera). ULTRON sees while the ULTRON app is open on screen; Android stops the camera when the app is hidden."
             else "Eyes are off."
         )
     }

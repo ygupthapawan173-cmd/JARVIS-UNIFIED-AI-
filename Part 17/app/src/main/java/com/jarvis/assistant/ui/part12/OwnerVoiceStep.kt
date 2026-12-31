@@ -37,11 +37,11 @@ class OwnerVoiceStep(
     private val onChange: () -> Unit
 ) {
     private val phrases = listOf(
-        "Thor",
-        "Thor, what's the weather today",
-        "Thor, play some music",
-        "Thor, set an alarm for seven",
-        "Thor, call my friend"
+        "Ultron",
+        "Ultron, what's the weather today",
+        "Ultron, play some music",
+        "Ultron, set an alarm for seven",
+        "Ultron, call my friend"
     )
     private var selected = 1
     private var job: Job? = null
@@ -71,7 +71,7 @@ class OwnerVoiceStep(
         card.addView(UiKit.label(activity, "Owner $slot" + if (slot == 1) " (you)" else " (optional)", 17f, bold = true))
         val name: EditText = UiKit.input(activity, "Name", if (has) OwnerVoices.name(activity, slot) else "")
         card.addView(name)
-        card.addView(UiKit.label(activity, if (has) "Voice saved. THOR will answer this voice." else "Say 5 short phrases. The words light up as you speak.", 12f, muted = true))
+        card.addView(UiKit.label(activity, if (has) "Voice saved. ULTRON will answer this voice." else "Say 5 short phrases. The words light up as you speak.", 12f, muted = true))
         card.addView(UiKit.button(activity, if (has) "Record again" else "Start voice setup") {
             if (!micOk()) { askMic(); return@button }
             session(slot, name.text.toString().ifBlank { "Owner $slot" })

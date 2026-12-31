@@ -70,7 +70,7 @@ internal object VoiceBuild {
             if (it.optString("stage") == "failed") it.optString("reason","Last build stopped. No specific error was saved.")
             else it.optString("label").take(170)
         } ?: "No saved build."
-        return "THOR local observations only (30 days, up to 400). " +
+        return "ULTRON local observations only (30 days, up to 400). " +
             com.jarvis.assistant.evolution.Evolution.summary(c).report +
             "\nBuild: " + last + "\nCoding provider configured: " + CodingEngine.hasConfigured(c) +
             "; GitHub key saved: " + (NativeCandidate.savedAutomationToken(c) != null) +
@@ -88,7 +88,7 @@ internal object VoiceBuild {
         val service = if (github) "GitHub" else "Coding provider"
         return when {
             e.javaClass.simpleName.contains("ForegroundServiceStartNotAllowed") ->
-                Failure("Android blocked background execution. Reopen THOR.",true)
+                Failure("Android blocked background execution. Reopen ULTRON.",true)
             e is java.net.SocketTimeoutException -> Failure("Network timeout.",true)
             e is java.net.UnknownHostException -> Failure("Network name lookup failed.",true)
             e is IOException -> Failure("Network or file transfer interrupted.",true)
@@ -199,12 +199,12 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
     private val ctx = applicationContext
     private val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private fun notice(message: String, ongoing: Boolean) : android.app.Notification {
-        manager.createNotificationChannel(NotificationChannel(VoiceBuild.CHANNEL,"THOR coding",NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(VoiceBuild.CHANNEL,"ULTRON coding",NotificationManager.IMPORTANCE_LOW))
         val open = Intent(ctx,PluginBuilderActivity::class.java).putExtra(PluginBuilderActivity.EXTRA_UPGRADE,true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return NotificationCompat.Builder(ctx,VoiceBuild.CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("THOR · Development").setContentText(message)
+            .setContentTitle("ULTRON · Development").setContentText(message)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setOnlyAlertOnce(true)
             .setContentIntent(PendingIntent.getActivity(ctx,VoiceBuild.NOTICE,open,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
@@ -351,7 +351,7 @@ class VoiceBuildWorker(c: Context, params: WorkerParameters) : CoroutineWorker(c
                     setForeground(info("Downloading and verifying signed APK…"))
                     val apk = SecureApkUpdater.downloadLatest(ctx,p.tag,p.commit)
                     if (apk == null) return finish("done","Already updated.")
-                    return finish("ready","Signed update verified. Open THOR after unlocking to install.")
+                    return finish("ready","Signed update verified. Open ULTRON after unlocking to install.")
                 }
                 else -> return Result.failure()
             }

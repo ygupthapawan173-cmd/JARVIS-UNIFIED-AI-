@@ -13,7 +13,7 @@ import java.util.Locale
 
 /**
  * Self-Coding & Self-Upgrading AI Architect (Wave 2):
- * Lets THOR draft, validate, sandbox-verify, install with SecurityGate approval,
+ * Lets ULTRON draft, validate, sandbox-verify, install with SecurityGate approval,
  * and automatically roll back custom .jva capabilities cleanly on failure.
  */
 object SelfToolArchitect {
@@ -110,11 +110,11 @@ object SelfToolArchitect {
 
     suspend fun install(context: Context, request: String, fastMode: Boolean = false): InstallResult {
         val clean = request.trim()
-        if (clean.length < 4) return InstallResult(false, "Usage: /synthesize <describe the tool, helper skill, or mini offline app you want THOR to build>")
+        if (clean.length < 4) return InstallResult(false, "Usage: /synthesize <describe the tool, helper skill, or mini offline app you want ULTRON to build>")
         val app = context.applicationContext
 
         val sys = """
-You are THOR's Self-Coding Architect. Generate a complete, self-contained .jva JSON plugin for the user's request.
+You are ULTRON's Self-Coding Architect. Generate a complete, self-contained .jva JSON plugin for the user's request.
 Output ONLY a raw JSON object (no prose). Choose ONE format:
 Format A (HTTPS API tool package):
 {"jva":1,"id":"short_snake_id","name":"Readable Name","category":"tools","description":"what it does","version":"1.0","instructions":"when to use","tools":[{"name":"plugin_action_name","description":"...","method":"GET","url":"https://api.example.com/data?q={{query}}","params":{"query":"string"},"required":["query"],"confirm":true}]}

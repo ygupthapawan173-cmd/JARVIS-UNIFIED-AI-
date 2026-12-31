@@ -103,7 +103,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="7dp"
-                        android:text="THOR · Charon"
+                        android:text="ULTRON · Charon"
                         android:textColor="?attr/themeTextPrimary"
                         android:textSize="16sp"
                         android:textStyle="bold" />
@@ -142,7 +142,7 @@
                         android:src="@drawable/ic_nav_home"
                         app:tint="@color/accent_sapphire"
                         android:padding="12dp"
-                        android:contentDescription="THOR" />
+                        android:contentDescription="ULTRON" />
                 </FrameLayout>
 
                 <LinearLayout
@@ -161,7 +161,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="THOR"
+                            android:text="ULTRON"
                             android:textColor="?attr/themeTextPrimary"
                             android:textSize="16sp"
                             android:fontFamily="sans-serif-medium"

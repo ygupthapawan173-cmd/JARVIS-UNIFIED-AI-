@@ -213,7 +213,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        Log.i(TAG, "THORAccessibilityService connected and active")
+        Log.i(TAG, "ULTRONAccessibilityService connected and active")
         ensureJarvisServiceActive()
     }
 
@@ -225,10 +225,10 @@ class JarvisAccessibilityService : AccessibilityService() {
                     action = com.jarvis.assistant.background.JarvisConversationService.ACTION_ENTER_STANDBY
                 }
                 androidx.core.content.ContextCompat.startForegroundService(this, intent)
-                Log.i(TAG, "THORAccessibilityService ensured THORConversationService is running in standby")
+                Log.i(TAG, "ULTRONAccessibilityService ensured ULTRONConversationService is running in standby")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start THORConversationService from accessibility service: ${e.message}")
+            Log.e(TAG, "Failed to start ULTRONConversationService from accessibility service: ${e.message}")
         }
     }
 
@@ -300,7 +300,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
-        Log.w(TAG, "THORAccessibilityService interrupted")
+        Log.w(TAG, "ULTRONAccessibilityService interrupted")
     }
 
     override fun onDestroy() {

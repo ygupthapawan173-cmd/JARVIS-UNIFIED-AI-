@@ -35,7 +35,7 @@ class UpdatesFragment : Fragment() {
         val ctx = requireContext()
         val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty()
         val features = listOf(
-            FeatureNotice("Installed version", "THOR " + installed,
+            FeatureNotice("Installed version", "ULTRON " + installed,
                 "Downloads are checked against the release checksum and your installed app’s signing certificate before Android opens the installer."),
             FeatureNotice("Goals", "Progress and recovery",
                 "Use /background for read-only research, /jobs for progress and /stopgoal to cancel. Dependent steps wait for verified results."),
@@ -47,7 +47,7 @@ class UpdatesFragment : Fragment() {
         val list = binding.updatesList
         list.removeAllViews()
         list.addView(android.widget.Button(requireContext()).apply {
-            text = "View THOR AI releases"
+            text = "View ULTRON AI releases"
             isAllCaps = false
             setOnClickListener {
                 try {

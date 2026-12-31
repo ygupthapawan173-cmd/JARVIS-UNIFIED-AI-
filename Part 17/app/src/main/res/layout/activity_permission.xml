@@ -75,15 +75,15 @@
                 <ImageView
                     android:layout_width="140dp"
                     android:layout_height="48dp"
-                    android:src="@drawable/ic_jarvis_logo"
+                    android:src="@drawable/ic_ultron_logo"
                     android:scaleType="fitCenter"
-                    android:contentDescription="THOR Logo" />
+                    android:contentDescription="ULTRON Logo" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="Y Guptha • THOR AI"
+                    android:text="Y Guptha • ULTRON AI"
                     android:textColor="?attr/themeTextPrimary"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -93,7 +93,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:gravity="center"
-                    android:text="Grant necessary authorizations so THOR can listen, speak, deliver accurate weather, and process your requests seamlessly."
+                    android:text="Grant necessary authorizations so ULTRON can listen, speak, deliver accurate weather, and process your requests seamlessly."
                     android:textColor="?attr/themeTextMuted"
                     android:textSize="12.5sp"
                     android:lineSpacingExtra="2dp" />
@@ -162,7 +162,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="Required for voice conversations, voice recognition, and real-time audio interaction with THOR."
+                    android:text="Required for voice conversations, voice recognition, and real-time audio interaction with ULTRON."
                     android:textColor="?attr/themeTextMuted"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -366,7 +366,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="Optional: Allows THOR floating bubble to appear anywhere on your phone for quick one-tap voice commands."
+                    android:text="Optional: Allows ULTRON floating bubble to appear anywhere on your phone for quick one-tap voice commands."
                     android:textColor="?attr/themeTextMuted"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -434,7 +434,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="Essential for autonomous AI actions: allows THOR to tap buttons, search apps, type messages, and scroll hands-free on your screen."
+                    android:text="Essential for autonomous AI actions: allows ULTRON to tap buttons, search apps, type messages, and scroll hands-free on your screen."
                     android:textColor="?attr/themeTextMuted"
                     android:textSize="12sp" />
             </LinearLayout>

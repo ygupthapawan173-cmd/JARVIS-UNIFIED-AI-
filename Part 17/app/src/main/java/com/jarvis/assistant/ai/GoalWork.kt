@@ -113,7 +113,7 @@ class GoalWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             val result = JSONObject().put("id",id.toString()).put("state",output.status.name)
                 .put("answer",output.text.take(8000)).put("completed",row.keys().asSequence().count { it.startsWith("step") })
             GoalWork.save(applicationContext, result)
-            runCatching { ChatNotifier.show(applicationContext, "THOR", "Research · ${output.status.name}. Open /jobs to view.") }
+            runCatching { ChatNotifier.show(applicationContext, "ULTRON", "Research · ${output.status.name}. Open /jobs to view.") }
             Result.success()
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { if (runAttemptCount < 2) Result.retry() else Result.failure() }

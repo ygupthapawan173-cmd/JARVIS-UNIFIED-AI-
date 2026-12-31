@@ -70,9 +70,9 @@
             android:id="@+id/ivHeaderJarvisLogo"
             android:layout_width="110dp"
             android:layout_height="34dp"
-            android:src="@drawable/ic_jarvis_logo"
+            android:src="@drawable/ic_ultron_logo"
             android:scaleType="fitCenter"
-            android:contentDescription="THOR Logo" />
+            android:contentDescription="ULTRON Logo" />
 
         <TextView
             android:id="@+id/tvGreeting"

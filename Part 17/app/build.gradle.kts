@@ -25,9 +25,9 @@ android {
         applicationId = "com.jarvis.assistant"
         minSdk = 26
         targetSdk = 34
-        // 379 is the next signed in-app update after ULTRON 9.1.3.
-        versionCode = 379
-        versionName = "9.1.4"
+        // 380 is reserved for the 9.1.4 recovery build.
+        versionCode = 381
+        versionName = "9.1.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

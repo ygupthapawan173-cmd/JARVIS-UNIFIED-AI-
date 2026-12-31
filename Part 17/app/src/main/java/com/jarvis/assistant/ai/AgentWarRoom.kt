@@ -97,7 +97,7 @@ object AgentWarRoom {
             stages += StageNote(Role.RESEARCHER, evidence.take(300))
 
             val fastPrompt = ChatEngine.systemPrompt(app) + "\n\n" +
-                "You are running THOR Fast Voice War Room (Planner + Builder + Critic combined). " +
+                "You are running ULTRON Fast Voice War Room (Planner + Builder + Critic combined). " +
                 "Verify every fact strictly against the evidence without fabricating numbers or links, " +
                 "and respond in 2 to 4 crisp, natural spoken sentences in the user's language."
             val fastRes = AiClient.chat(

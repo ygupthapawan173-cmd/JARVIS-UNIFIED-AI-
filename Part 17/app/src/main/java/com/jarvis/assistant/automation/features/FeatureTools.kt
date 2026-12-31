@@ -192,7 +192,7 @@ object FeatureTools {
         ),
         decl(
             "call_vault_summary",
-            "Shows recent calls handled by THOR Call Assistant with caller intent badges (SPAM, DELIVERY, URGENT, WORK, PERSONAL) and spoken replies.",
+            "Shows recent calls handled by ULTRON Call Assistant with caller intent badges (SPAM, DELIVERY, URGENT, WORK, PERSONAL) and spoken replies.",
             mapOf("hours" to prop("INTEGER", "Lookback window in hours. Default 24."))
         ),
         decl(
@@ -725,10 +725,10 @@ object FeatureTools {
         val text = JSONObject().put("app", "JARVIS").put("memories", arr).toString(2)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "THOR memories backup")
+            putExtra(Intent.EXTRA_SUBJECT, "ULTRON memories backup")
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        val chooser = Intent.createChooser(send, "THOR memories")
+        val chooser = Intent.createChooser(send, "ULTRON memories")
         if (launch(context, chooser)) ok(result, "Share sheet opened with ${memories.size} memories.")
         else fail(result, "Could not open the share sheet.")
     }

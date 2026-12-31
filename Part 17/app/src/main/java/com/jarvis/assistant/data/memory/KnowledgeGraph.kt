@@ -8,7 +8,7 @@ import java.util.Locale
 /**
  * Long-Term Living Knowledge Graph (Wave 2):
  * Extracts, deduplicates, updates, and queries structured (subject, relation, object) triples
- * so THOR remembers interconnected people, work, preferences, and facts cleanly without duplicates.
+ * so ULTRON remembers interconnected people, work, preferences, and facts cleanly without duplicates.
  */
 object KnowledgeGraph {
 

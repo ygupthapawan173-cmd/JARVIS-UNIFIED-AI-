@@ -182,7 +182,7 @@ class JarvisConversationService : Service() {
         }
 
         fun restartSession() {
-            com.jarvis.assistant.thor.ThorBrain.onExplicitRestart()
+            com.jarvis.assistant.ultron.UltronBrain.onExplicitRestart()
             activeInstance?.let { service ->
                 if (_isSessionOn.value) {
                     service.stopActiveConversation()
@@ -1024,12 +1024,12 @@ class JarvisConversationService : Service() {
                                     openingCueSent = true
                                     if (!hasSpeechInCurrentUtterance) {
                                         val kind = if (isPendingWakeGreeting) {
-                                            com.jarvis.assistant.thor.ThorBrain.Kind.WAKE
+                                            com.jarvis.assistant.ultron.UltronBrain.Kind.WAKE
                                         } else {
-                                            com.jarvis.assistant.thor.ThorBrain.Kind.POWER_ON
+                                            com.jarvis.assistant.ultron.UltronBrain.Kind.POWER_ON
                                         }
                                         isPendingWakeGreeting = false
-                                        val cue = com.jarvis.assistant.thor.ThorBrain.cue(kind, false)
+                                        val cue = com.jarvis.assistant.ultron.UltronBrain.cue(kind, false)
                                         if (!cue.isNullOrBlank()) liveWebSocket?.sendClientContent(cue)
                                     } else {
                                         isPendingWakeGreeting = false
@@ -1116,7 +1116,7 @@ class JarvisConversationService : Service() {
                                 LiveStreamGuard.append(currentTurnAssistantText, textChunk, keepRepeatedPhrases = true)
                                 val cut = LiveStreamGuard.repeatedTailStart(currentTurnAssistantText.toString())
                                 if (cut != null) currentTurnAssistantText.setLength(cut)
-                                _liveAssistantResponse.value = com.jarvis.assistant.thor.ThorPersonality.spoken(currentTurnAssistantText.toString())
+                                _liveAssistantResponse.value = com.jarvis.assistant.ultron.UltronPersonality.spoken(currentTurnAssistantText.toString())
                                 cut != null
                             }
                             if (repeated) {
@@ -1368,7 +1368,7 @@ class JarvisConversationService : Service() {
                                 if (!preferences.isSilentExecutionMode && !isLive && assistantTurnText.isBlank() &&
                                     audioPlayer?.isPlaying() != true) {
                                     Log.i("JarvisService", "Speaking local confirmation")
-                                    tts?.speak(com.jarvis.assistant.thor.ThorPersonality.spoken(summaryToSpeak.orEmpty()), TextToSpeech.QUEUE_FLUSH, null, "task_done")
+                                    tts?.speak(com.jarvis.assistant.ultron.UltronPersonality.spoken(summaryToSpeak.orEmpty()), TextToSpeech.QUEUE_FLUSH, null, "task_done")
                                 }
                             }
 
@@ -2760,7 +2760,7 @@ class JarvisConversationService : Service() {
                                 if (!alreadySpoke && liveWebSocket?.isSessionReady() != true && audioPlayer?.isPlaying() != true) {
                                     // Offline fallback: speak via TTS only when Gemini Live is offline
                                     lastCompletedTaskSummary = null
-                                    tts?.speak(com.jarvis.assistant.thor.ThorPersonality.spoken(summary), TextToSpeech.QUEUE_FLUSH, null, "task_done")
+                                    tts?.speak(com.jarvis.assistant.ultron.UltronPersonality.spoken(summary), TextToSpeech.QUEUE_FLUSH, null, "task_done")
                                 }
                             }
                         }
@@ -3170,7 +3170,7 @@ class JarvisConversationService : Service() {
                     Evolution.record(app, Area.DEVICE, if (action.success) Outcome.OK else Outcome.ERROR)
                     action.message
                 } else app.commandExecutor.execute(command)
-                val result = com.jarvis.assistant.thor.ThorPersonality.spoken(raw)
+                val result = com.jarvis.assistant.ultron.UltronPersonality.spoken(raw)
                 if (DeviceControlRouter.actionKey(command) != null) _events.emit(result)
                 Log.i("JarvisService", "Local command result: $result")
                 app.memoryManager.addShortTermTurn(source, result)
@@ -3182,7 +3182,7 @@ class JarvisConversationService : Service() {
 
     private fun finalizeTurn() {
         val rawReply = currentTurnAssistantText.toString().trim()
-        val reply = com.jarvis.assistant.thor.ThorPersonality.spoken(rawReply.replace(Regex("\\s+"), " "))
+        val reply = com.jarvis.assistant.ultron.UltronPersonality.spoken(rawReply.replace(Regex("\\s+"), " "))
         val rawQuery = userTranscriptSnapshot().trim()
         val query = rawQuery.replace(Regex("\\s+"), " ")
         val app = application as? JarvisApp
@@ -3348,7 +3348,7 @@ class JarvisConversationService : Service() {
         try {
             standbyActivatedTime = System.currentTimeMillis()
             // Phrase grammar: allow single-word "jarvis", multi-syllable wake phrases, and [unk]
-            val grammar = com.jarvis.assistant.thor.ThorBrain.voskGrammar()
+            val grammar = com.jarvis.assistant.ultron.UltronBrain.voskGrammar()
             val rec = Recognizer(model, 16000.0f, grammar)
             rec.setWords(true)
             val spkModel = VoskModelManager.speakerModel
@@ -3382,7 +3382,7 @@ class JarvisConversationService : Service() {
             ""
         }
         val partial = rawPartial.trim().lowercase(Locale.ROOT)
-        val hasWakeWord = com.jarvis.assistant.thor.ThorBrain.containsWakeWord(partial)
+        val hasWakeWord = com.jarvis.assistant.ultron.UltronBrain.containsWakeWord(partial)
         if (!hasWakeWord) {
             partialWakeText = ""
             partialWakeSinceMs = 0L
@@ -3513,7 +3513,7 @@ class JarvisConversationService : Service() {
             val lastEnd = resultArr.getJSONObject(resultArr.length() - 1).optDouble("end", 0.0)
             val duration = lastEnd - firstStart
             Log.i("JarvisService", "Vosk candidate hypothesis: '$cleanPhrase' (words=$wordList, avgConf=$avgConf, duration=${duration}s)")
-            if (!com.jarvis.assistant.thor.ThorBrain.passesConfidence(cleanPhrase, wordConfMap, avgConf)) {
+            if (!com.jarvis.assistant.ultron.UltronBrain.passesConfidence(cleanPhrase, wordConfMap, avgConf)) {
                 Log.d("JarvisService", "WAKE REJECTED: '$cleanPhrase' is not ULTRON.")
                 com.jarvis.assistant.audio.WakeDiagnostics.record("heard '$cleanPhrase' - not ULTRON")
                 return
@@ -3652,7 +3652,7 @@ class JarvisConversationService : Service() {
     // ---------------------------------------------------------------------
 
     private fun fullStop(userPowerOff: Boolean = true) {
-        if (userPowerOff) com.jarvis.assistant.thor.ThorBrain.onPowerOff()
+        if (userPowerOff) com.jarvis.assistant.ultron.UltronBrain.onPowerOff()
         stopActiveConversation()
         exitStandbyListening()
         _isStandby.value = false
@@ -3719,7 +3719,7 @@ class JarvisConversationService : Service() {
         val clean = text.lowercase(Locale.ROOT).trim()
         val patterns = listOf(
             "shut down yourself", "shutdown yourself", "shut yourself down", "shut down jarvis", "shutdown jarvis", "shut jarvis down",
-            "shut down thor", "shutdown thor", "turn off thor", "exit thor", "quit thor",
+            "shut down ultron", "shutdown ultron", "turn off ultron", "exit ultron", "quit ultron",
             "turn yourself off", "turn off yourself", "turn off jarvis", "power off yourself", "close yourself", "exit jarvis", "quit jarvis",
             "nijeke bondho koro", "nijeke band koro", "bondho hoye jao", "band ho jao", "khud ko band karo", "apne aap ko band karo"
         )
@@ -3740,7 +3740,7 @@ class JarvisConversationService : Service() {
             "go to background", "go background", "go in background", "go in the background",
             "background me jao", "background mein jao", "send to background", "move to background",
             "minimize", "go home", "go to home", "go to home screen",
-            "go to sleep", "sleep jarvis", "sleep thor", "enter standby", "standby mode", "go to standby",
+            "go to sleep", "sleep jarvis", "sleep ultron", "enter standby", "standby mode", "go to standby",
             "take a break", "so jao"
         )
         return patterns.any { containsPhrase(clean, it) }

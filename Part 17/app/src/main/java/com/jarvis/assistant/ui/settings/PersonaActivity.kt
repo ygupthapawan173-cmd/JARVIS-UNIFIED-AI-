@@ -135,9 +135,9 @@ class PersonaActivity : AppCompatActivity() {
         val persona = when (currentSelectedPersona) {
             GeminiConstants.PERSONALITY_GIRLFRIEND -> "Pari"
             GeminiConstants.PERSONALITY_BOYFRIEND -> "Kabir"
-            else -> CustomPersonas.find(this, currentSelectedPersona)?.name ?: "THOR"
+            else -> CustomPersonas.find(this, currentSelectedPersona)?.name ?: "ULTRON"
         }
-        val operator = binding.etUserName.text?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: "మిత్రమా"
+        val operator = binding.etUserName.text?.toString()?.trim().takeUnless { it.isNullOrBlank() } ?: "బాస్"
         binding.tvPersonaPreview.text = "$persona · ${getSelectedVoice()}"
         binding.tvPersonaGreeting.text = "Ready to help, $operator."
     }
@@ -180,7 +180,7 @@ class PersonaActivity : AppCompatActivity() {
         val personaDisplayName = when (currentSelectedPersona) {
             GeminiConstants.PERSONALITY_GIRLFRIEND -> "Pari (Girlfriend Mode)"
             GeminiConstants.PERSONALITY_BOYFRIEND -> "Kabir (Boyfriend Mode)"
-            else -> CustomPersonas.find(this, currentSelectedPersona)?.name ?: "THOR"
+            else -> CustomPersonas.find(this, currentSelectedPersona)?.name ?: "ULTRON"
         }
 
         Toast.makeText(

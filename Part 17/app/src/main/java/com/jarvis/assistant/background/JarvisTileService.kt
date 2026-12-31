@@ -15,7 +15,7 @@ class JarvisTileService : TileService() {
         super.onStartListening()
         qsTile?.let {
             it.state = Tile.STATE_INACTIVE
-            it.label = "THOR"
+            it.label = "ULTRON"
             it.updateTile()
         }
     }

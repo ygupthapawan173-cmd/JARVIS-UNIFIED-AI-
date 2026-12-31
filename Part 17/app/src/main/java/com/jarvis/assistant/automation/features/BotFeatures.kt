@@ -50,7 +50,7 @@ object BotFeatures {
             mapOf("name" to FeatureTools.prop("STRING", "Saved skill name.")),
             listOf("name")
         ),
-        FeatureTools.decl("list_departments", "List THOR departments. Telugu: విభాగాలు చెప్పు. These are roles in this app, not separate computers.")
+        FeatureTools.decl("list_departments", "List ULTRON departments. Telugu: విభాగాలు చెప్పు. These are roles in this app, not separate computers.")
     )
 
     suspend fun execute(context: Context, name: String, args: JSONObject, result: JSONObject): Boolean {

@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Autonomous Goal Engine (Wave 1):
  * Decomposes a multi-step user objective into a tracked execution ledger,
- * invokes existing THOR tools (search, memory, briefings, expenses, JS sandbox, tasks),
+ * invokes existing ULTRON tools (search, memory, briefings, expenses, JS sandbox, tasks),
  * enforces SecurityGate confirmation on mutating/destructive steps, self-recovers on failures,
  * and returns a verified final synthesis.
  */
@@ -241,7 +241,7 @@ object GoalEngine {
             gmail_search(query), calendar_today(), drive_search(name), reason()
         """.trimIndent()
         val prompt = """
-            Plan at most $cap steps for THOR. Output a JSON array only, in execution order.
+            Plan at most $cap steps for ULTRON. Output a JSON array only, in execution order.
             [{"title":"...","tool":"...","args":{},"dependsOn":[],"approval":false}]
             Available tools: $tools. Use only the stated literal argument keys and values.
             dependsOn contains earlier 1-based step numbers, [] only for independent operations.
@@ -328,7 +328,7 @@ object GoalEngine {
     }
 
     private suspend fun runStep(app: Context, goal: String, step: GoalStep, prior: String, fast: Boolean): GoalStep {
-        if (step.requiresApproval && !SecurityGate.approve(app, "THOR · ${step.toolName}",
+        if (step.requiresApproval && !SecurityGate.approve(app, "ULTRON · ${step.toolName}",
                 "${step.title}\n${step.argsJson.take(800)}", true)) {
             return step.copy(status = StepStatus.SKIPPED, output = "Approval declined or timed out")
         }

@@ -45,11 +45,11 @@ class MemoryManager(
 
     suspend fun rememberFact(rawInput: String): String {
         val clean = rawInput
-            .replace(Regex("(?i)^(hey thor|thor|థోర్|hey jarvis|jarvis|please)?[,\\s]*(remember that|remember to|remember|yaad rakhna ki|yaad rakhna)\\s*"), "")
+            .replace(Regex("(?i)^(ultron|అల్ట్రాన్|hey jarvis|jarvis|please)?[,\\s]*(remember that|remember to|remember|yaad rakhna ki|yaad rakhna)\\s*"), "")
             .trim()
 
         if (clean.isBlank()) {
-            return com.jarvis.assistant.thor.ThorPersonality.spoken("I didn't catch what you'd like me to remember.")
+            return com.jarvis.assistant.ultron.UltronPersonality.spoken("I didn't catch what you'd like me to remember.")
         }
 
         learnPreferencesFromConversation(clean)
@@ -76,14 +76,14 @@ class MemoryManager(
             value = clean
         )
         Log.i(TAG, "Saved long-term memory in category '$category'")
-        val response = com.jarvis.assistant.thor.ThorPersonality.spoken("Saved: $clean.")
+        val response = com.jarvis.assistant.ultron.UltronPersonality.spoken("Saved: $clean.")
         chatRepository.addTurn(clean, response)
         return response
     }
 
     suspend fun forgetFact(query: String): String {
         val clean = query
-            .replace(Regex("(?i)^(?:(?:hey|hi|hello|ok|okay)\\s+)?(?:thor|థోర్|jarvis|please)?\\s*(forget that|forget my|forget about|forget|bhool jao)\\s*"), "")
+            .replace(Regex("(?i)^(?:(?:hey|hi|hello|ok|okay)\\s+)?(?:ultron|అల్ట్రాన్|jarvis|please)?\\s*(forget that|forget my|forget about|forget|bhool jao)\\s*"), "")
             .trim()
 
         if (clean.isBlank()) {
@@ -418,7 +418,7 @@ class MemoryManager(
                 val j = turn.jarvisResponse.trim()
                 if (u.isNotBlank() && j.isNotBlank() && u != "(Audio query)" && j != "(Audio response)") {
                     sb.append("User: \"$u\"\n")
-                    sb.append("THOR: \"$j\"\n")
+                    sb.append("ULTRON: \"$j\"\n")
                 }
             }
         }

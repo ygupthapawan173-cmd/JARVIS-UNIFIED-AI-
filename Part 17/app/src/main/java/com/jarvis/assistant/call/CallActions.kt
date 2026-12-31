@@ -39,17 +39,17 @@ object CallActions {
 
     fun smsText(c: Context, status: String): String {
         val user = com.jarvis.assistant.JarvisApp.instance.preferences.userName.ifBlank { "the person you called" }
-        return if (status == CallAssistantStore.NOTHING) "Sorry, $user cannot take your call right now. Please leave a message or call again later. (THOR assistant)"
-        else "Sorry, $user is $status right now and cannot take calls. Please call later or send a message. (THOR assistant)"
+        return if (status == CallAssistantStore.NOTHING) "Sorry, $user cannot take your call right now. Please leave a message or call again later. (ULTRON assistant)"
+        else "Sorry, $user is $status right now and cannot take calls. Please call later or send a message. (ULTRON assistant)"
     }
 
     fun record(c: Context, name: String, status: String, reason: String, language: String, number: String) {
         CallAssistantStore.addLog(c, CallAssistantStore.LogEntry(System.currentTimeMillis(), name.ifBlank { number }, status, reason, language))
         val text = (if (status == CallAssistantStore.NOTHING) "$name called." else "$name called while you were $status.") + "\nMessage: $reason" + if (language.isNotBlank()) "\nLanguage: $language" else ""
         val fwd = CallAssistantStore.forwardNumber(c)
-        if (fwd.isNotBlank()) sendSms(c, fwd, "THOR: " + text.replace("\n", " | "))      // forward the caller's message as a text
+        if (fwd.isNotBlank()) sendSms(c, fwd, "ULTRON: " + text.replace("\n", " | "))      // forward the caller's message as a text
         com.jarvis.assistant.ai.ActivityLog.add(c, "Call from " + name.ifBlank { number } + " handled (" + status + ")")
-        ChatNotifier.show(c, "Call handled by THOR", text, onlyInBackground = false)
+        ChatNotifier.show(c, "Call handled by ULTRON", text, onlyInBackground = false)
         CallAssistantStore.trace(c, "done: notification sent and saved in the call log")
     }
 }

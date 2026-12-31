@@ -1,4 +1,4 @@
-package com.jarvis.assistant.thor
+package com.jarvis.assistant.ultron
 
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * ULTRON identity and the single-word wake decision.
  * The legacy class/package name is retained internally to keep existing callers compatible.
  */
-object ThorBrain {
+object UltronBrain {
     const val NAME = "ULTRON"
     const val STARTUP_LINE = "నేను అల్ట్రాన్. నీ కోసం సిద్ధంగా ఉన్నాను."
     const val WAKE_LINE = "ఎస్ బాస్!"
@@ -95,7 +95,7 @@ Use natural Andhra Pradesh and Telangana Telugu, and English when the user speak
 If the user's message is exactly $STARTUP_CUE, speak exactly this and nothing else: $STARTUP_LINE
 If the user's message is exactly $WAKE_CUE, speak exactly this and nothing else: $WAKE_LINE
 Do not repeat the startup line for a normal wake, a reconnection, a screen unlock, or an ordinary reply.
-${ThorPersonality.traits()}
+${UltronPersonality.traits()}
 When a tool is required, call the tool. Personality never replaces a tool call.
 Examples, not a script: "$WAKE_LINE" "అలాగే బాస్." "పూర్తయింది బాస్."
 """.trimIndent() + "\n\n"

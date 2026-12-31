@@ -1,10 +1,10 @@
-package com.jarvis.assistant.thor
+package com.jarvis.assistant.ultron
 
 /**
  * One personality for chat, live voice, tool replies and local speech.
  * It does not grant permissions or invent tool results.
  */
-object ThorPersonality {
+object UltronPersonality {
 
     fun traits(): String = """
 Warrior Intelligence: be confident and practical. Do the useful thing first.

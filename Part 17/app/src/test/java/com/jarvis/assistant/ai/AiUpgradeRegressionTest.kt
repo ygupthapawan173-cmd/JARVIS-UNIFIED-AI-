@@ -15,7 +15,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
-class ThorUpgradeTest {
+class AiUpgradeRegressionTest {
     private fun plan(raw: String, background: Boolean = false) = GoalEngine.checkedPlan(raw, 5, background)
     private val read = GoalStep(1,"read","web_search")
 
@@ -77,7 +77,7 @@ class ThorUpgradeTest {
     }
 
     @Test fun offlineTeluguCommandsRespectNegationAndTimerLimits() {
-        assertEquals("torch off",TeluguCommands.parse("థోర్ టార్చ్ ఆఫ్ చెయ్"))
+        assertEquals("torch off",TeluguCommands.parse("అల్ట్రాన్ టార్చ్ ఆఫ్ చెయ్"))
         assertEquals("timer 5 minutes",TeluguCommands.parse("ఐదు నిమిషాల టైమర్ పెట్టు"))
         assertEquals("battery",TeluguCommands.parse("బ్యాటరీ ఎంత ఉంది?"))
         assertEquals("open camera",TeluguCommands.parse("కెమెరా ఓపెన్ చేయి"))

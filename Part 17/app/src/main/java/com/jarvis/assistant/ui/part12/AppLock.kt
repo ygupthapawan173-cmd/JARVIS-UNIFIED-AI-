@@ -40,7 +40,7 @@ object AppLock {
             setPadding(0, UiKit.dp(activity, 8), 0, UiKit.dp(activity, 12))
         }
         val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        col.addView(TextView(activity).apply { text = "THOR is locked"; textSize = 22f; setTextColor(UiKit.primary(activity)); gravity = Gravity.CENTER })
+        col.addView(TextView(activity).apply { text = "ULTRON is locked"; textSize = 22f; setTextColor(UiKit.primary(activity)); gravity = Gravity.CENTER })
         col.addView(status)
         col.addView(UiKit.button(activity, "Unlock") { prompt(activity, cover, root, status) })
         cover.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { setMargins(UiKit.dp(activity, 48), 0, UiKit.dp(activity, 48), 0) })
@@ -65,7 +65,7 @@ object AppLock {
                 status.text = "Biometric unlock unavailable; unlock your device or check security settings."
                 return
             }
-            val p = BiometricPrompt.Builder(activity).setTitle("Unlock THOR")
+            val p = BiometricPrompt.Builder(activity).setTitle("Unlock ULTRON")
                 .setAllowedAuthenticators(authenticators).build()
             try {
                 p.authenticate(CancellationSignal(), activity.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
@@ -89,7 +89,7 @@ object AppLock {
         } else {
             val km = activity.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
             if (!km.isDeviceSecure) { done(cover, root); return }          // no screen lock set on the phone: nothing to ask
-            @Suppress("DEPRECATION") val i = km.createConfirmDeviceCredentialIntent("Unlock THOR", null)
+            @Suppress("DEPRECATION") val i = km.createConfirmDeviceCredentialIntent("Unlock ULTRON", null)
             if (i != null) {
                 pendingCover = WeakReference(cover) to WeakReference(root)
                 activity.startActivityForResult(i, 7712)

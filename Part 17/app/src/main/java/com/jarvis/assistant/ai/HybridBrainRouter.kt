@@ -6,7 +6,7 @@ import java.util.Locale
 
 /**
  * Hybrid Cloud & On-Device Brain Smart Router (Wave 2):
- * Evaluates prompt complexity, connectivity, and configured provider keys so THOR:
+ * Evaluates prompt complexity, connectivity, and configured provider keys so ULTRON:
  *   - uses light/fast local tier for simple utility prompts when local/custom model is enabled
  *   - scales up to strong cloud reasoning models for coding, research, vision, and PDFs
  *   - builds an ordered failover provider chain (Primary -> backup cloud keys -> local Custom/Ollama -> OfflineAssistant)

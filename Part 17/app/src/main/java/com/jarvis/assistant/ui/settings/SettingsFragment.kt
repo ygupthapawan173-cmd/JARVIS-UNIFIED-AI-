@@ -66,9 +66,9 @@ class SettingsFragment : Fragment() {
     private fun loadUserData() {
         val stored = preferences.userName
         val userName = stored.takeUnless { it.equals("Boss", true) || it.equals("Sir", true) || it.equals("Master", true) || it.equals("Commander", true) }
-            ?.ifBlank { null } ?: "మిత్రమా"
+            ?.ifBlank { null } ?: "బాస్"
         binding.tvProfileName.text = userName
-        binding.tvProfileSubtitle.text = "THOR OPERATOR • PRIMARY USER"
+        binding.tvProfileSubtitle.text = "ULTRON OPERATOR • PRIMARY USER"
 
         // Owner Voice Profile Status
         val hasVoiceProfile = preferences.hasOwnerVoiceProfile()
@@ -203,7 +203,7 @@ class SettingsFragment : Fragment() {
         binding.tvFooterCredit.setOnClickListener {
             MaterialAlertDialogBuilder(requireContext())
                 .setTitle("Open-source attribution")
-                .setMessage("THOR AI is a modified version maintained by Y Guptha. Original upstream copyright and MIT license notices are retained in the source repository.")
+                .setMessage("ULTRON AI is a modified version maintained by Y Guptha. Original upstream copyright and MIT license notices are retained in the source repository.")
                 .setPositiveButton("View licenses") { _, _ ->
                     openUrl("https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/blob/main/LICENSE")
                 }
@@ -232,7 +232,7 @@ class SettingsFragment : Fragment() {
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Wake Words & Sensitivity")
             .setMessage(
-                "Wake word: Thor or థోర్. Hey is not required.\n\n" +
+                "Wake word: Ultron / అల్ట్రాన్. Say the name alone.\n\n" +
                     com.jarvis.assistant.audio.WakeDiagnostics.report(requireContext())
             )
             .setPositiveButton("Got It", null)
@@ -242,7 +242,7 @@ class SettingsFragment : Fragment() {
     private fun showAppAutomationDialog() {
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Autonomous App Automation")
-            .setMessage("THOR is integrated with your device capabilities:\n\n• WhatsApp: Hands-free messaging & calls\n• YouTube: Search and playback automation\n• Phone Controls: Flashlight, Volume, Brightness, Bluetooth\n• Apps & Tools: Launch, search, and manage apps via voice")
+            .setMessage("ULTRON is integrated with your device capabilities:\n\n• WhatsApp: Hands-free messaging & calls\n• YouTube: Search and playback automation\n• Phone Controls: Flashlight, Volume, Brightness, Bluetooth\n• Apps & Tools: Launch, search, and manage apps via voice")
             .setPositiveButton("Close", null)
             .show()
     }
@@ -254,7 +254,7 @@ class SettingsFragment : Fragment() {
         }
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Operator Name")
-            .setMessage("Enter the name THOR should use to address you:")
+            .setMessage("Enter the name ULTRON should use to address you:")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
                 val newName = input.text.toString().trim()

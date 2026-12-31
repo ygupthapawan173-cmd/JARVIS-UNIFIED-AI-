@@ -429,7 +429,7 @@ object OfflineAssistant {
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) { done() }
             })
-            t.speak(com.jarvis.assistant.thor.ThorPersonality.spoken(text), TextToSpeech.QUEUE_FLUSH, null, "jarvis_offline")
+            t.speak(com.jarvis.assistant.ultron.UltronPersonality.spoken(text), TextToSpeech.QUEUE_FLUSH, null, "jarvis_offline")
         }
         tts = engine
         // Safety net: never leave the engine open if speaking stalls.

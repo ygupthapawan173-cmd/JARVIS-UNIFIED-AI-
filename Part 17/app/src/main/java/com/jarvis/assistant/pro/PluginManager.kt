@@ -85,7 +85,7 @@ object PluginManager {
         val name = o.optString("name", "").trim()
         if (!NAME_RE.matches(name)) return Pair(null, "\"name\" must be 2-32 characters: a-z, 0-9 and _ only.")
         val description = o.optString("description", "").trim()
-        if (description.isEmpty()) return Pair(null, "\"description\" is required (it tells THOR when to use the plugin).")
+        if (description.isEmpty()) return Pair(null, "\"description\" is required (it tells ULTRON when to use the plugin).")
         val method = o.optString("method", "GET").uppercase(Locale.ROOT)
         if (method !in setOf("GET", "POST", "PUT", "PATCH")) return Pair(null, "\"method\" must be GET, POST, PUT or PATCH.")
         val url = o.optString("url", "").trim()
@@ -324,7 +324,7 @@ object PluginManager {
 
     private fun buildRequest(plugin: Plugin, args: JSONObject): Request {
         val url = fill(plugin.url, args, true)
-        val builder = Request.Builder().url(url).header("User-Agent", "THOR-Plugin")
+        val builder = Request.Builder().url(url).header("User-Agent", "ULTRON-Plugin")
         for ((k, v) in plugin.headers) builder.header(k, fill(v, args, false))
         return if (plugin.method == "GET") builder.get().build() else {
             val body = fill(plugin.body, args, false).ifBlank { "{}" }
@@ -338,7 +338,7 @@ object PluginManager {
         for (param in plugin.params) args.put(param.name, when (param.type) {
             "number", "integer" -> 7
             "boolean" -> true
-            else -> "THOR test & తెలుగు"
+            else -> "ULTRON test & తెలుగు"
         })
         val request = buildRequest(plugin,args)
         check(request.isHttps && request.method == plugin.method && plugin.confirm)

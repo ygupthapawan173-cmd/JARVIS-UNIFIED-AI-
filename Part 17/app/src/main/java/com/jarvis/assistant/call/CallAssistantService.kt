@@ -113,7 +113,7 @@ class CallAssistantService : Service() {
             if (nm.getNotificationChannel(CHANNEL) == null) nm.createNotificationChannel(NotificationChannel(CHANNEL, "Call assistant", NotificationManager.IMPORTANCE_LOW))
         }
         val n: Notification = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_mic_jarvis)
-            .setContentTitle("THOR Call Assistant").setContentText(text).setOngoing(true).setPriority(NotificationCompat.PRIORITY_LOW).build()
+            .setContentTitle("ULTRON Call Assistant").setContentText(text).setOngoing(true).setPriority(NotificationCompat.PRIORITY_LOW).build()
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(4712, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(4712, n)
             return true
@@ -186,7 +186,7 @@ class CallAssistantService : Service() {
         val missing = missingPermissions(app)
         if (missing.isNotEmpty()) { CallAssistantStore.trace(app, "ringing $shown: missing permission " + missing.joinToString { it.substringAfterLast('.') }); return }
         if (!CallActions.claim(number)) { CallAssistantStore.trace(app, "ringing $shown: already handled by call screening"); return }
-        CallAssistantStore.trace(app, "ringing $shown: THOR answers (you are: $sel)")
+        CallAssistantStore.trace(app, "ringing $shown: ULTRON answers (you are: $sel)")
         launchHandle(number, false)
     }
 
@@ -318,8 +318,8 @@ Listen to the audio and answer ONLY with JSON (no markdown):
         CallAssistantStore.addLog(ctx, CallAssistantStore.LogEntry(System.currentTimeMillis(), name.ifBlank { number }, status, reason, language, intentBadge, reply))
         val text = (if (status == CallAssistantStore.NOTHING) "$name [$intentBadge] called." else "$name [$intentBadge] called while you were $status.") + "\nMessage: $reason" + if (language.isNotBlank()) "\nLanguage: $language" else ""
         val fwd = CallAssistantStore.forwardNumber(ctx)
-        if (fwd.isNotBlank()) sendSms(fwd, "THOR: " + text.replace("\n", " | "))
-        ChatNotifier.show(ctx, "Call handled by THOR ($intentBadge)", text, onlyInBackground = false)
+        if (fwd.isNotBlank()) sendSms(fwd, "ULTRON: " + text.replace("\n", " | "))
+        ChatNotifier.show(ctx, "Call handled by ULTRON ($intentBadge)", text, onlyInBackground = false)
         CallAssistantStore.trace(ctx, "done: notification sent and saved in the call log")
     }
 

@@ -17,7 +17,7 @@ import org.json.JSONObject
 import java.net.URI
 
 /**
- * Share target ("Ask THOR"): receive shared text/links/messages from any app for instant
+ * Share target ("Ask ULTRON"): receive shared text/links/messages from any app for instant
  * Telugu/English summary, reply drafting, phishing/scam URL check, or local note/expense saving.
  */
 class ShareAskActivity : AppCompatActivity() {
@@ -49,7 +49,7 @@ class ShareAskActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeManager.applyTheme(this)
         super.onCreate(savedInstanceState)
-        val col = UiKit.page(this, "Ask THOR")
+        val col = UiKit.page(this, "Ask ULTRON")
         val shared = (intent?.getStringExtra(Intent.EXTRA_TEXT) ?: intent?.getStringExtra(Intent.EXTRA_SUBJECT) ?: "").trim()
         if (shared.isBlank()) {
             col.addView(UiKit.label(this, "No text or link was shared.", 14f))
@@ -80,7 +80,7 @@ class ShareAskActivity : AppCompatActivity() {
         fun ask(prompt: String) {
             resultView.text = "Thinking..."
             lifecycleScope.launch {
-                val r = AiClient.chat(this@ShareAskActivity, "You are THOR, a helpful bilingual Telugu & English assistant.", listOf(AiMessage("user", "$prompt\n\nContent:\n$shared")))
+                val r = AiClient.chat(this@ShareAskActivity, "You are ULTRON, a helpful bilingual Telugu & English assistant.", listOf(AiMessage("user", "$prompt\n\nContent:\n$shared")))
                 resultView.text = if (r.ok) r.text else "AI error: ${r.error}"
             }
         }

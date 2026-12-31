@@ -55,13 +55,13 @@ object ProTools {
             mapOf("action" to p("STRING","start, status or stop"), "objective" to p("STRING","Research question for start")), listOf("action")),
         FeatureTools.decl(
             "run_goal",
-            "Runs THOR's Autonomous Goal Engine: breaks a multi-step objective into a tracked ledger, executes tools safely with approval gates, recovers from errors, and returns a verified synthesis.",
-            mapOf("objective" to p("STRING", "The complete goal the user wants THOR to accomplish.")),
+            "Runs ULTRON's Autonomous Goal Engine: breaks a multi-step objective into a tracked ledger, executes tools safely with approval gates, recovers from errors, and returns a verified synthesis.",
+            mapOf("objective" to p("STRING", "The complete goal the user wants ULTRON to accomplish.")),
             listOf("objective")
         ),
         FeatureTools.decl(
             "war_room",
-            "Convenes THOR's 4-agent War Room (Planner, Researcher, Builder, Critic & Verifier) to analyze complex technical, strategic, or coding problems with anti-hallucination verification.",
+            "Convenes ULTRON's 4-agent War Room (Planner, Researcher, Builder, Critic & Verifier) to analyze complex technical, strategic, or coding problems with anti-hallucination verification.",
             mapOf("objective" to p("STRING", "The problem, architecture decision, or deep question.")),
             listOf("objective")
         ),
@@ -79,7 +79,7 @@ object ProTools {
         ),
         FeatureTools.decl(
             "knowledge_graph",
-            "Queries or updates THOR's deduplicated Living Knowledge Graph of interconnected facts, people, preferences, and work.",
+            "Queries or updates ULTRON's deduplicated Living Knowledge Graph of interconnected facts, people, preferences, and work.",
             mapOf(
                 "action" to p("STRING", "query (default) or add."),
                 "query" to p("STRING", "Search keyword or topic for query."),
@@ -101,7 +101,7 @@ object ProTools {
         ),
         FeatureTools.decl(
             "schedule_task",
-            "Schedules ANY task for a later time: when the time comes THOR opens by itself and does it with its tools " +
+            "Schedules ANY task for a later time: when the time comes ULTRON opens by itself and does it with its tools " +
                 "(e.g. at 8:00 call Rahim, at 6 pm play a song on YouTube, tomorrow 9:00 send a WhatsApp message to mom, every morning tell me the weather).",
             mapOf(
                 "prompt" to p("STRING", "The question or task to run."),
@@ -157,7 +157,7 @@ object ProTools {
             listOf("code")
         ),
         FeatureTools.decl("plugin_list", "Lists the installed user plugins (extra tools) and what each one does."),
-        FeatureTools.decl("qox_open_terminal", "Open the separate Sovereign trading terminal only when the user explicitly asks to OPEN or SHOW the trading terminal/dashboard/screen. Never call automatically after analysis. THOR Pro only."),
+        FeatureTools.decl("qox_open_terminal", "Open the separate Sovereign trading terminal only when the user explicitly asks to OPEN or SHOW the trading terminal/dashboard/screen. Never call automatically after analysis. ULTRON Pro only."),
         FeatureTools.decl("qox_record_research", "Record a concise market research note in the local terminal journal after the user explicitly requests stock or crypto analysis. Do not open the screen. Label uncertain or unavailable data; do not store secrets or raw conversation.", mapOf("market" to p("STRING", "NSE, BSE or CRYPTO"), "symbol" to p("STRING", "Asset ticker"), "note" to p("STRING", "Concise research, source/time, conditions and uncertainty; not a verified signal")), listOf("market", "symbol", "note")),
         FeatureTools.decl("qox_track_levels", "Save hypothetical price levels ONLY when the user explicitly requests tracking specified levels. Does not place orders or open screen. No automatic alerts. Do not invent missing levels.", mapOf("market" to p("STRING","NSE, BSE or CRYPTO"), "symbol" to p("STRING","Ticker"), "direction" to p("STRING","LONG or SHORT"), "entry" to p("NUMBER","Explicit entry level"), "target" to p("NUMBER","Explicit target level"), "stop" to p("NUMBER","Explicit stop level")), listOf("market","symbol","direction","entry","target","stop")),
         FeatureTools.decl("qox_backend_report","Fetch keyless research evidence for an explicit request. Crypto uses public closed candles and local cache; NSE/BSE use imported authorized historical datasets; NFT uses public Solana collection snapshots or authorized historical imports. No data credentials or server. Never claim live stock or NFT data. Does not open terminal.",mapOf("market" to p("STRING","NSE, BSE, CRYPTO or NFT; use NIFTY50 or BANKNIFTY for NSE index"),"symbol" to p("STRING","Asset ticker, Solana collection slug or imported NFT collection identifier")),listOf("market","symbol"))

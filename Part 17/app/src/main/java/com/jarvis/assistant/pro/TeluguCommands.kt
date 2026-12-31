@@ -36,7 +36,7 @@ internal object TeluguCommands {
 
     fun parse(input: String): String? {
         val q = input.trim().trimEnd('?','!','.', '।').replace(Regex("\\s+")," ")
-            .removePrefix("థోర్ ").removePrefix("దయచేసి ").removeSuffix(" చెప్పు")
+            .removePrefix("అల్ట్రాన్ ").removePrefix("అల్ట్రన్ ").removePrefix("దయచేసి ").removeSuffix(" చెప్పు")
             .replace(Regex(" (చెయ్యి|చేయి|చెయ్|చేయ్)$"), "")
         commands[q]?.let { return it }
         if (q.endsWith(" తెరువు") || q.endsWith(" ఓపెన్")) {

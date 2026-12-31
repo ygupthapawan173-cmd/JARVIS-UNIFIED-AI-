@@ -48,14 +48,14 @@ class SecurityActivity : AppCompatActivity() {
         col.removeAllViews()
         val a = UiKit.card(this)
         a.addView(UiKit.label(this, "Lock and privacy", 15f, bold = true))
-        a.addView(sw("Lock THOR with fingerprint / face / screen lock", AppLock.enabled(this)) { AppLock.setEnabled(this, it) })
+        a.addView(sw("Lock ULTRON with fingerprint / face / screen lock", AppLock.enabled(this)) { AppLock.setEnabled(this, it) })
         a.addView(sw("Privacy mode: hide message text in notifications", AppLock.privacyMode(this)) { AppLock.setPrivacyMode(this, it) })
         a.addView(UiKit.label(this, "API keys are stored encrypted with the Android Keystore.", 12f, muted = true))
         col.addView(a)
 
         val e = UiKit.card(this)
         e.addView(UiKit.label(this, "Emergency stop", 15f, bold = true))
-        e.addView(UiKit.label(this, "Stops the voice session and call assistant at once. Open THOR again to start them.", 12f, muted = true))
+        e.addView(UiKit.label(this, "Stops the voice session and call assistant at once. Open ULTRON again to start them.", 12f, muted = true))
         e.addView(UiKit.button(this, "STOP EVERYTHING") {
             try { startService(Intent(this, JarvisConversationService::class.java).setAction(JarvisConversationService.ACTION_STOP_ALL)) } catch (ex: Exception) { }
             CallAssistantService.stopWatch(this)
@@ -74,7 +74,7 @@ class SecurityActivity : AppCompatActivity() {
             promptPassphrase("Encrypt Vault Backup", "Enter a passphrase (8+ characters) to AES-256 encrypt this backup:") { pass ->
                 pendingPassphrase = pass
                 encryptedExportMode = true
-                export.launch("thor-vault-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".jarvisbak")
+                export.launch("ultron-vault-" + SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date()) + ".jarvisbak")
             }
         })
         b.addView(UiKit.button(this, "Restore Encrypted Vault (.jarvisbak)") {
@@ -193,7 +193,7 @@ class SecurityActivity : AppCompatActivity() {
                     ?: run { Toast.makeText(this, "Wrong passphrase or invalid encrypted vault", Toast.LENGTH_LONG).show(); return }
             } else raw
             val root = JSONObject(jsonStr)
-            if (root.optString("app") != "JARVIS") { Toast.makeText(this, "That is not a THOR backup", Toast.LENGTH_LONG).show(); return }
+            if (root.optString("app") != "JARVIS") { Toast.makeText(this, "That is not a ULTRON backup", Toast.LENGTH_LONG).show(); return }
             AlertDialog.Builder(this).setTitle("Restore this backup?").setMessage("Your current settings will be replaced. The app should be reopened afterwards.")
                 .setPositiveButton("Restore") { _, _ ->
                     val prefs = root.optJSONObject("prefs") ?: JSONObject()
@@ -211,7 +211,7 @@ class SecurityActivity : AppCompatActivity() {
                     root.optJSONObject("keys")?.let { ks -> for (p in com.jarvis.assistant.ai.AiProvider.values()) ks.optString(p.id).takeIf { it.isNotBlank() }?.let { com.jarvis.assistant.ai.AiSettings.setKey(this, p, it) } }
                     root.optJSONArray("plugins")?.let { a -> for (i in 0 until a.length()) com.jarvis.assistant.pro.JvaPlugins.install(this, a.getString(i)) }
                     ActivityLog.add(this, "Backup restored")
-                    Toast.makeText(this, "Restored. Close and reopen THOR.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Restored. Close and reopen ULTRON.", Toast.LENGTH_LONG).show()
                 }.setNegativeButton("Cancel", null).show()
         } catch (e: Exception) { Toast.makeText(this, "Restore failed: " + e.message, Toast.LENGTH_LONG).show() }
     }
