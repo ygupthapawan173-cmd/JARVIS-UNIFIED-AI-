@@ -47,7 +47,15 @@ object AiSettings {
         var own = SecureStore.get(context, "key_" + provider.id).trim()
         if (own.isEmpty()) {
             val old = p(context).getString("key_" + provider.id, "")?.trim().orEmpty()
-            if (old.isNotEmpty()) { SecureStore.put(context, "key_" + provider.id, old); p(context).edit().remove("key_" + provider.id).apply(); own = old }
+            if (old.isNotEmpty()) {
+                // Do not delete the legacy value unless encrypted persistence succeeded.
+                if (SecureStore.put(context, "key_" + provider.id, old)) {
+                    p(context).edit().remove("key_" + provider.id).apply()
+                    own = old
+                } else {
+                    return ""
+                }
+            }
         }
         if (own.isNotEmpty() || provider != AiProvider.GEMINI) return own
         // The Gemini key that older versions saved in Settings still works.
