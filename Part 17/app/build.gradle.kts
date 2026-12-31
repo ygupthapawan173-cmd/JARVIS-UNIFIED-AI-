@@ -25,9 +25,9 @@ android {
         applicationId = "com.jarvis.assistant"
         minSdk = 26
         targetSdk = 34
-        // 376 is the next signed in-app update after THOR 9.1.1.
-        versionCode = 377
-        versionName = "9.1.3"
+        // 378 is the next signed in-app update after ULTRON 9.1.3.
+        versionCode = 378
+        versionName = "9.1.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

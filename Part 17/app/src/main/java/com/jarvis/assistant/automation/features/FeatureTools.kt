@@ -36,7 +36,7 @@ object FeatureTools {
         "get_device_status", "open_system_panel", "get_crypto_price",
         "convert_currency", "daily_briefing", "export_memories",
         "semantic_memory_search", "safety_control", "expense_tracker",
-        "call_vault_summary", "macro_manage"
+        "call_vault_summary", "macro_manage", "pilot_control", "smart_automation"
     )
 
     fun handles(name: String): Boolean =
@@ -204,6 +204,27 @@ object FeatureTools {
                 "steps" to prop("STRING", "Comma-separated steps for save, e.g. 'open:youtube,wait:1200,scroll:down'.")
             ),
             listOf("action")
+        ),
+        decl(
+            "pilot_control",
+            "ULTRON Pilot Mode for guarded Android screen control. Observe visible accessibility text, open one installed app, tap a named visible control, type into a focused non-sensitive field, navigate back/home/notifications, scroll, or wait. Never use for passwords, PINs, OTPs, payment or secret fields. UI-changing actions request user approval.",
+            mapOf(
+                "action" to prop("STRING", "status, observe, open, tap, type, back, home, notifications, scroll, or wait."),
+                "value" to prop("STRING", "App name/package, exact visible control label, or scroll direction."),
+                "text" to prop("STRING", "Text to type into the currently focused non-sensitive field."),
+                "milliseconds" to prop("INTEGER", "Wait duration in milliseconds, 100–3000.")
+            ),
+            listOf("action")
+        ),
+        decl(
+            "smart_automation",
+            "Learn, list, replay, or delete named local multi-step phone routines. Learning stores only explicitly supplied safe steps; replay always asks for approval and stops on the first failed step. Supported steps: open:<app>, wait:<ms>, tap_text:<label>, type_text:<text>, press:back/home/enter/notifications, scroll:up/down/left/right. Never store or type passwords, PINs, OTPs, or payment secrets.",
+            mapOf(
+                "action" to prop("STRING", "learn, list, replay, or delete."),
+                "name" to prop("STRING", "Routine name."),
+                "steps" to prop("STRING", "Comma-separated safe steps, e.g. open:YouTube,wait:1200,tap_text:Search.")
+            ),
+            listOf("action")
         )
     )
 
@@ -289,6 +310,8 @@ object FeatureTools {
                 "expense_tracker" -> expenseTracker(args, result)
                 "call_vault_summary" -> callVaultSummary(context, args, result)
                 "macro_manage" -> macroManage(context, args, result)
+                "pilot_control" -> com.jarvis.assistant.automation.pilot.PilotMode.execute(context, args, result)
+                "smart_automation" -> smartAutomationManage(context, args, result)
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             Log.e(TAG, "Tool $name failed: ${e.message}", e)
@@ -647,6 +670,21 @@ object FeatureTools {
         result.put("spam_count", spamCount)
         result.put("calls", arr)
         result.put("message", if (entries.isEmpty()) "No handled calls in the last $hours hours." else "${entries.size} calls handled ($spamCount flagged SPAM).")
+    }
+
+    private suspend fun smartAutomationManage(context: Context, args: JSONObject, result: JSONObject) {
+        val action = args.optString("action", "list").lowercase(Locale.ROOT).trim()
+        val mapped = JSONObject(args.toString())
+        mapped.put("action", when (action) {
+            "learn" -> "save"
+            "replay" -> "run"
+            else -> action
+        })
+        if (action !in setOf("learn", "list", "replay", "delete")) {
+            fail(result, "Use learn, list, replay, or delete.")
+            return
+        }
+        macroManage(context, mapped, result)
     }
 
     private suspend fun macroManage(context: Context, args: JSONObject, result: JSONObject) {

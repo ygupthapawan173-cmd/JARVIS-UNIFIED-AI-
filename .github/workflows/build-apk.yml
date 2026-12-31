@@ -1,6 +1,11 @@
 name: Build JARVIS APK (Part 17)
 
 on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "Part 17/**"
+      - ".github/workflows/build-apk.yml"
   push:
     branches: [ main ]
     tags: [ "v*" ]
@@ -75,7 +80,7 @@ jobs:
           PY
 
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk "JARVIS-${GITHUB_REF_NAME}.apk"
+        run: cp app/build/outputs/apk/debug/app-debug.apk "JARVIS-${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -189,7 +194,7 @@ jobs:
           signer = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "jarvis-signer-sha256").read_text()
           assert re.fullmatch(r"[0-9a-f]{64}", signer)
           asset = {"abi": "universal", "url": "https://github.com/" + os.environ["GITHUB_REPOSITORY"] + "/releases/download/" + tag + "/" + apk.name, "size": apk.stat().st_size, "sha256": digest}
-          manifest = {"schemaVersion": 1, "versionName": version, "versionCode": code, "packageId": package, "channel": "stable", "minSdk": minimum, "title": "THOR AI " + version, "features": [], "fixes": [], "assets": [asset], "signerSha256": signer}
+          manifest = {"schemaVersion": 1, "versionName": version, "versionCode": code, "packageId": package, "channel": "stable", "minSdk": minimum, "title": "ULTRON AI " + version, "features": [], "fixes": [], "assets": [asset], "signerSha256": signer}
           pathlib.Path("update-manifest.json").write_text(json.dumps(manifest, indent=2))
           PY
 
