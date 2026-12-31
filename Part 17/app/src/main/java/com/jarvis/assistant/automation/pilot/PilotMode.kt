@@ -60,10 +60,8 @@ object PilotMode {
                 if (value.isBlank() || value.length > 120) return fail(result, "Provide the exact visible control label.")
                 if (PhoneUiPolicy.secret(value)) return fail(result, "Pilot Mode will not interact with password, PIN, OTP, or verification controls.")
                 if (!SecurityGate.approve(context, "Tap screen control", value, true)) return fail(result, "Tap was not approved.")
-                val root = service.getActiveRootNode() ?: return fail(result, "No active screen is available.")
-                val matches = exactMatches(root, value)
-                if (matches.size != 1) return fail(result, if (matches.isEmpty()) "No exact visible control named '$value'." else "More than one control is named '$value'; refusing an ambiguous tap.")
-                if (service.clickNodeAndTap(matches.single())) ok(result, "Tapped '$value'.") else fail(result, "Android could not activate '$value'.")
+                if (tapExact(value)) ok(result, "Tapped '$value'.")
+                else fail(result, "No unique exact control named '$value' was available, or Android could not activate it.")
             }
             "type" -> {
                 if (service == null) return fail(result, "Enable ULTRON Accessibility first.")
@@ -103,6 +101,13 @@ object PilotMode {
             }
             else -> fail(result, "Unknown Pilot Mode action. Use status, observe, open, tap, type, back, home, notifications, scroll, or wait.")
         }
+    }
+
+    fun tapExact(label: String): Boolean {
+        val service = JarvisAccessibilityService.instance ?: return false
+        val root = service.getActiveRootNode() ?: return false
+        val matches = exactMatches(root, label)
+        return matches.size == 1 && service.clickNodeAndTap(matches.single())
     }
 
     private fun exactMatches(root: AccessibilityNodeInfo, label: String): List<AccessibilityNodeInfo> {
