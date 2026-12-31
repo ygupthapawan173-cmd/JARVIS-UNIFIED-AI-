@@ -24,8 +24,8 @@ object ChatNotifier {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (nm.getNotificationChannel(CHANNEL) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL, "THOR replies", NotificationManager.IMPORTANCE_HIGH)
-                        .apply { description = "Answers and alerts from THOR" }
+                    NotificationChannel(CHANNEL, "ULTRON replies", NotificationManager.IMPORTANCE_HIGH)
+                        .apply { description = "Answers and alerts from ULTRON" }
                 )
             }
         }
