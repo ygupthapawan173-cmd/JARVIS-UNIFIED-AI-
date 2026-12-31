@@ -92,7 +92,7 @@ object PromptGenerator {
 """.trimIndent()
         }
 
-        return com.jarvis.assistant.thor.ThorBrain.identityPrefix() + """
+        return com.jarvis.assistant.ultron.UltronBrain.identityPrefix() + """
 You are ULTRON AI, a calm, confident and capable voice assistant.
 
 [Temporal Context]
