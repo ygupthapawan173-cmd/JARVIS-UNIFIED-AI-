@@ -130,7 +130,7 @@ object PilotMode {
             else node.text?.toString()?.trim().orEmpty().ifBlank { description }
         if (label.isNotBlank() && !PhoneUiPolicy.secret(label)) {
             val kind = if (node.isEditable || node.isPassword) "field" else if (node.isClickable) "control" else "text"
-            val redacted = label.replace(Regex("""(?<!\\d)\\d{4,}(?!\\d)"""), "[number hidden]")
+            val redacted = label.replace(Regex("""(?<!\d)\d{4,}(?!\d)"""), "[number hidden]")
             out += "$kind: " + redacted.take(180)
         }
         for (i in 0 until node.childCount) {
