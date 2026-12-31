@@ -8,7 +8,7 @@ Scope: repository-wide inventory, with the active Android app under `Part 17/`.
 
 The repository is not ready for a safe bulk delete. The current active app still contains confirmed THOR-facing identity text in prompts, notifications, wake responses and UI status messages. The root README also still advertises THOR as the product identity. Separately, Parts 1–16 are historical project snapshots and are linked from the README's project-history section; their age alone is not proof that they are unused.
 
-This audit deliberately makes no source or release changes. It records what is safe to clean and what needs reference/build evidence before deletion.
+This audit began as an inventory. The current branch now also applies the confirmed identity cleanup listed below. It does not delete compatibility-sensitive identifiers or unproven code.
 
 ## Confirmed cleanup targets
 
@@ -22,7 +22,7 @@ This audit deliberately makes no source or release changes. It records what is s
 | `README.md` | Title, install instructions, identity and historical feature copy still call the app THOR and mention old wake phrases. | Rewrite current product/install sections as ULTRON; label historical notes clearly or move them to an archive document. |
 | `Part 17/app/src/main/res/values/strings.xml` and other resource files | Legacy resource identifiers and visible strings may remain. | Search every locale and resource reference; change visible text, not resource keys blindly. |
 
-## Repository inventory
+## Applied in this cleanup branch\n\n- Replaced THOR branding in the active voice/chat prompts, creator attribution text, wake response contract, notification title, screen-sharing Toasts and current README product copy.\n- Set the wake response to `ఎస్ బాస్!`; the spoken personality now preserves `Boss` / `బాస్` rather than stripping it.\n- Updated the focused identity tests to cover the new greeting and address behavior.\n- Kept `com.jarvis.assistant`, the internal `thor` package and `ThorBrain` / `ThorPersonality` declarations for now. Their references, persisted data and Android entry points need a complete reference scan before any rename.\n\n## Repository inventory
 
 The recursive Git tree contains 6,463 entries:
 
