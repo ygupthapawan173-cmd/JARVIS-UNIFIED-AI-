@@ -1,6 +1,11 @@
 name: Build JARVIS APK (Part 17)
 
 on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "Part 17/**"
+      - ".github/workflows/build-apk.yml"
   push:
     branches: [ main ]
     tags: [ "v*" ]
