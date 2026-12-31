@@ -2,25 +2,66 @@ package com.jarvis.assistant.ai
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
-/** API keys and other secrets live in Android-Keystore-encrypted preferences. Falls back to normal preferences only if the keystore fails. */
+/**
+ * API keys and other secrets live only in Android-Keystore-encrypted preferences.
+ * If the Keystore is unavailable, reads fail closed and writes are rejected; secrets
+ * are never written to ordinary SharedPreferences.
+ */
 object SecureStore {
+    private const val TAG = "SecureStore"
+    private const val ENCRYPTED_PREFS = "jarvis_secure"
+    private const val LEGACY_FALLBACK_PREFS = "jarvis_secure_fallback"
+
     @Volatile private var cached: SharedPreferences? = null
 
+    @Synchronized
     private fun prefs(c: Context): SharedPreferences {
         cached?.let { return it }
         val app = c.applicationContext
-        val p = try {
-            val key = MasterKey.Builder(app).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
-            EncryptedSharedPreferences.create(app, "jarvis_secure", key,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV, EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
-        } catch (e: Exception) { app.getSharedPreferences("jarvis_secure_fallback", Context.MODE_PRIVATE) }
-        cached = p
-        return p
+        val key = MasterKey.Builder(app)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        val encrypted = EncryptedSharedPreferences.create(
+            app,
+            ENCRYPTED_PREFS,
+            key,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+
+        // Migrate values written by older versions' plaintext fallback, but only after
+        // the encrypted store is available and only clear the legacy file after commit.
+        val legacy = app.getSharedPreferences(LEGACY_FALLBACK_PREFS, Context.MODE_PRIVATE)
+        val oldValues = legacy.all.filterValues { it is String }
+        if (oldValues.isNotEmpty()) {
+            val editor = encrypted.edit()
+            oldValues.forEach { (name, value) ->
+                if (!encrypted.contains(name)) editor.putString(name, value as String)
+            }
+            if (editor.commit()) legacy.edit().clear().commit()
+            else Log.e(TAG, "Could not migrate legacy secret preferences; plaintext source was retained")
+        }
+
+        cached = encrypted
+        return encrypted
     }
 
-    fun get(c: Context, key: String): String = prefs(c).getString(key, "") ?: ""
-    fun put(c: Context, key: String, value: String) { prefs(c).edit().putString(key, value).apply() }
+    fun get(c: Context, key: String): String = try {
+        prefs(c).getString(key, "") ?: ""
+    } catch (e: Exception) {
+        Log.e(TAG, "Secure read unavailable; refusing insecure fallback", e)
+        ""
+    }
+
+    /** Returns false when encrypted storage is unavailable; never writes plaintext. */
+    fun put(c: Context, key: String, value: String): Boolean = try {
+        prefs(c).edit().putString(key, value).commit()
+    } catch (e: Exception) {
+        Log.e(TAG, "Secure write unavailable; secret was not stored", e)
+        false
+    }
 }
