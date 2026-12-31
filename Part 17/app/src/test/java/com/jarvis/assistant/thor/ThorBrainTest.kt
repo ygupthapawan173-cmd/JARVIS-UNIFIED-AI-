@@ -93,7 +93,7 @@ class ThorBrainTest {
         val text = ThorBrain.identityPrefix() + ThorBrain.chatPersona()
         assertTrue(text.contains("You are ULTRON"))
         assertTrue(text.contains("బాస్"))
-        assertTrue(text.contains("Never call yourself THOR, JARVIS, or FRIDAY."))
+        assertTrue(text.contains("Your identity is ULTRON only."))
         assertFalse(text.contains("You are JARVIS"))
         assertFalse(text.contains("I am FRIDAY"))
     }
