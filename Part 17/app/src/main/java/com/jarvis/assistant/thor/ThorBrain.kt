@@ -4,23 +4,24 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * THOR identity, wake-word decision, and the one-time startup line.
- * Internal preference id "Jarvis Pro" stays unchanged so saved settings and tools still match.
+ * ULTRON identity and the single-word wake decision.
+ * The legacy class/package name is retained internally to keep existing callers compatible.
  */
 object ThorBrain {
-    const val NAME = "THOR"
-    const val STARTUP_LINE = "ఓడిన్ కుమారుడిని నేను. నీ కోసం వేచి ఉన్నాను."
-    const val WAKE_LINE = "చెప్పు మిత్రమా."
-    const val STARTUP_CUE = "[THOR_START]"
-    const val WAKE_CUE = "[THOR_WAKE]"
+    const val NAME = "ULTRON"
+    const val STARTUP_LINE = "నేను అల్ట్రాన్. నీ కోసం సిద్ధంగా ఉన్నాను."
+    const val WAKE_LINE = "చెప్పు. వింటున్నాను."
+    const val STARTUP_CUE = "[ULTRON_START]"
+    const val WAKE_CUE = "[ULTRON_WAKE]"
 
     enum class Kind { POWER_ON, WAKE, RECONNECT, UNLOCK, ORDINARY }
 
     private val startupSpoken = AtomicBoolean(false)
     private var bootId = "session"
     private var persist: ((String, Boolean) -> Unit)? = null
-    private val wakeWords = setOf("thor", "థోర్")
-    private val fillers = setOf("hey", "hi", "hello", "ok", "okay", "హే")
+
+    // Accept the name alone. No "Hey", "Hi", or other prefix is required or accepted.
+    private val wakeWords = setOf("ultron", "అల్ట్రాన్", "అల్ట్రన్")
 
     fun resetForTest() {
         startupSpoken.set(false)
@@ -28,10 +29,6 @@ object ThorBrain {
         persist = null
     }
 
-    /**
-     * Survives process death. A new boot may speak once. The same boot does not
-     * speak again after activity recreation, a killed process, or a reconnect.
-     */
     fun restore(currentBoot: String, savedBoot: String, savedDelivered: Boolean, persist: (String, Boolean) -> Unit) {
         bootId = currentBoot.ifBlank { "session" }
         this.persist = persist
@@ -49,15 +46,10 @@ object ThorBrain {
         markStartup(false)
     }
 
-    /** User explicitly restarted the assistant. The Odin line is allowed once more. */
     fun onExplicitRestart() {
         markStartup(false)
     }
 
-    /**
-     * What Gemini should be asked to say, or null when this activation must stay silent.
-     * Wake never consumes the startup line. Reconnect, unlock, and ordinary turns say nothing.
-     */
     fun cue(kind: Kind, alreadySent: Boolean): String? {
         if (alreadySent) return null
         return when (kind) {
@@ -76,40 +68,38 @@ object ThorBrain {
 
     fun containsWakeWord(text: String): Boolean = tokenize(text).any { it in wakeWords }
 
-    /** Hey is allowed but never required. Jarvis is not a wake word. */
+    /** The only accepted wake phrase is the single word "Ultron". */
     fun isWakePhrase(phrase: String): Boolean {
         val words = tokenize(phrase)
-        if (words.isEmpty() || words.none { it in wakeWords }) return false
-        return words.all { it in wakeWords || it in fillers }
+        return words.size == 1 && words[0] in wakeWords
     }
 
     fun passesConfidence(phrase: String, wordConfidence: Map<String, Double>, average: Double): Boolean {
         if (!isWakePhrase(phrase)) return false
-        val key = wakeWords.maxOf { wordConfidence[it] ?: 0.0 }
-        if (key < 0.45) return false
-        val words = tokenize(phrase)
-        return if (words.size == 1) average >= 0.50 else average >= 0.45
+        val key = wordConfidence.filterKeys { it.lowercase(Locale.ROOT) in wakeWords }.values.maxOrNull() ?: 0.0
+        return key >= 0.45 && average >= 0.50
     }
 
-    fun voskGrammar(): String = "[\"thor\", \"hey thor\", \"థోర్\", \"thor thor\", \"[unk]\"]"
+    fun voskGrammar(): String =
+        "[\\"ultron\\", \\"అల్ట్రాన్\\", \\"అల్ట్రన్\\", \\"[unk]\\"]"
 
     fun stripSpokenPrefix(input: String): String = input
-        .replace(Regex("^(?:థోర్|థోరు)[,\\s]+"), "")
-        .replace(Regex("(?i)^(?:hey |hi |hello |ok |okay )?thor(?:[,\\s]+|$)"), "")
+        .replace(Regex("^(?:అల్ట్రాన్|అల్ట్రన్)[,\\s]+"), "")
+        .replace(Regex("(?i)^ultron(?:[,\\s]+|$)"), "")
 
     fun identityPrefix(): String = """
-You are THOR. You are not JARVIS and you are not FRIDAY. Never use those names for yourself.
-A warmer or more formal tone may change how you speak, but your name stays THOR.
-Voice: calm, confident, powerful, and friendly. Keep the existing male Gemini voice. Do not sound like a butler.
+You are ULTRON. Your name is ULTRON only. Never call yourself THOR, JARVIS, or FRIDAY.
+Voice: calm, confident, powerful, and friendly. Keep the existing male Gemini voice.
 The user is a trusted friend. In Telugu, మిత్రమా is natural, but do not put it in every sentence. Never say Boss, Sir, Master, or Commander.
 Use natural Andhra Pradesh and Telangana Telugu, and English when the user speaks English. No dramatic speeches and no repeated greetings.
 If the user's message is exactly $STARTUP_CUE, speak exactly this and nothing else: $STARTUP_LINE
 If the user's message is exactly $WAKE_CUE, speak exactly this and nothing else: $WAKE_LINE
-Do not speak the Odin line for a normal wake, a reconnection, a screen unlock, or an ordinary reply.
+Do not repeat the startup line for a normal wake, a reconnection, a screen unlock, or an ordinary reply.
 ${ThorPersonality.traits()}
 When a tool is required, call the tool. Personality never replaces a tool call.
-Examples, not a script: "$WAKE_LINE" "అలాగే మిత్రమా." "పూర్తయింది మిత్రమా." "మిత్రమా, మరో మార్గం ప్రయత్నిద్దాం." "నీ కోసం చూస్తున్నాను మిత్రమా."
+Examples, not a script: "$WAKE_LINE" "అలాగే మిత్రమా." "పూర్తయింది మిత్రమా."
 """.trimIndent() + "\n\n"
 
-    fun chatPersona(): String = "Persona: THOR, a calm and confident friend. Practical, loyal, and occasionally witty. Address the user as మిత్రమా only sometimes. Never Boss, Sir, Master, Commander, JARVIS, or FRIDAY."
+    fun chatPersona(): String =
+        "Persona: ULTRON, a calm and confident friend. Practical, loyal, and occasionally witty. Address the user as మిత్రమా only sometimes."
 }
