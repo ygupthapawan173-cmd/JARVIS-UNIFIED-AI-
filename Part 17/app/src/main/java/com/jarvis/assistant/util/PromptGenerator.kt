@@ -25,7 +25,7 @@ object PromptGenerator {
         val userGreeting = if (userName.isNotBlank()) {
             "The user's preferred name is $userName. Use it naturally. The respectful Telugu address బాస్ is also welcome occasionally."
         } else {
-            "Address the user respectfully as Boss (బాస్) when natural, but not in every sentence. Do not use మిత్రమా as the default address."
+            "Address the user respectfully as Boss (బాస్) when natural, but not in every sentence."
         }
 
         val favoriteSongInstructions = FavoriteSongPolicy.promptInstructions(favoriteSong)
