@@ -39,13 +39,13 @@ class ThorBrainTest {
         val identity = ThorBrain.identityPrefix()
         assertTrue(identity.contains(ThorBrain.STARTUP_LINE))
         assertTrue(identity.contains(ThorBrain.WAKE_LINE))
-        assertTrue(identity.contains("Never say Boss, Sir, Master, or Commander."))
+        assertTrue(identity.contains("Use “బాస్” occasionally"))
         assertTrue(identity.contains("Warrior Intelligence"))
         assertTrue(identity.contains("Intelligent failure recovery"))
         assertFalse(identity.contains("You are JARVIS"))
         assertFalse(identity.contains("Yes, Sir"))
-        assertEquals("Saved the note.", com.jarvis.assistant.thor.ThorPersonality.spoken("Sir, Saved the note."))
-        assertFalse(com.jarvis.assistant.thor.ThorPersonality.spoken("Yes Boss, done Master.").contains("Boss"))
+        assertEquals("Sir, Saved the note.", com.jarvis.assistant.thor.ThorPersonality.spoken("Sir, Saved the note."))
+        assertTrue(com.jarvis.assistant.thor.ThorPersonality.spoken("Yes Boss, done Master.").contains("Boss"))
         assertTrue(com.jarvis.assistant.thor.ThorPersonality.failure("the mic", "retry").contains("మరో మార్గం"))
     }
 
@@ -92,7 +92,7 @@ class ThorBrainTest {
     @Test fun personalityDoesNotReviveRemovedNames() {
         val text = ThorBrain.identityPrefix() + ThorBrain.chatPersona()
         assertTrue(text.contains("You are ULTRON"))
-        assertTrue(text.contains("మిత్రమా"))
+        assertTrue(text.contains("బాస్"))
         assertTrue(text.contains("Never call yourself THOR, JARVIS, or FRIDAY."))
         assertFalse(text.contains("You are JARVIS"))
         assertFalse(text.contains("I am FRIDAY"))
