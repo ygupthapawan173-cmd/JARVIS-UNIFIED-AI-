@@ -140,7 +140,14 @@ object MacroStore {
                             !PhoneUiPolicy.secret(metadata) && !PhoneUiPolicy.secret(arg) &&
                             service?.typeText(arg) == true
                     }
-                    "press" -> JarvisAccessibilityService.instance?.performSystemGesture(arg.lowercase(Locale.ROOT)) == true
+                    "press" -> {
+                        val service = JarvisAccessibilityService.instance
+                        if (arg.equals("enter", true)) {
+                            val root = service?.getActiveRootNode()
+                            val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                            focused?.performAction(AccessibilityNodeInfo.ACTION_IME_ENTER) == true
+                        } else service?.performSystemGesture(arg.lowercase(Locale.ROOT)) == true
+                    }
                     "scroll" -> JarvisAccessibilityService.instance?.performSmartScroll(arg.lowercase(Locale.ROOT), "medium") == true
                     else -> false
                 }
