@@ -36,7 +36,7 @@ object FeatureTools {
         "get_device_status", "open_system_panel", "get_crypto_price",
         "convert_currency", "daily_briefing", "export_memories",
         "semantic_memory_search", "safety_control", "expense_tracker",
-        "call_vault_summary", "macro_manage"
+        "call_vault_summary", "macro_manage", "pilot_control"
     )
 
     fun handles(name: String): Boolean =
@@ -204,6 +204,17 @@ object FeatureTools {
                 "steps" to prop("STRING", "Comma-separated steps for save, e.g. 'open:youtube,wait:1200,scroll:down'.")
             ),
             listOf("action")
+        ),
+        decl(
+            "pilot_control",
+            "ULTRON Pilot Mode for guarded Android screen control. Observe visible accessibility text, open one installed app, tap a named visible control, type into a focused non-sensitive field, navigate back/home/notifications, scroll, or wait. Never use for passwords, PINs, OTPs, payment or secret fields. UI-changing actions request user approval.",
+            mapOf(
+                "action" to prop("STRING", "status, observe, open, tap, type, back, home, notifications, scroll, or wait."),
+                "value" to prop("STRING", "App name/package, exact visible control label, or scroll direction."),
+                "text" to prop("STRING", "Text to type into the currently focused non-sensitive field."),
+                "milliseconds" to prop("INTEGER", "Wait duration in milliseconds, 100–3000.")
+            ),
+            listOf("action")
         )
     )
 
@@ -288,7 +299,8 @@ object FeatureTools {
                 "safety_control" -> safetyControl(context, args, result)
                 "expense_tracker" -> expenseTracker(args, result)
                 "call_vault_summary" -> callVaultSummary(context, args, result)
-                "macro_manage" -> macroManage(context, args, result)
+                "macro_manage" -> macroManage(context, args, result),
+                "pilot_control" -> com.jarvis.assistant.automation.pilot.PilotMode.execute(context, args, result)
             }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             Log.e(TAG, "Tool $name failed: ${e.message}", e)
