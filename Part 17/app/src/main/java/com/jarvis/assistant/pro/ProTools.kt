@@ -20,7 +20,7 @@ object ProTools {
 
     private val NAMES = setOf(
         "look_and_answer", "plan_task", "run_goal", "war_room", "background_goal", "connector_status",
-        "screen_copilot", "synthesize_tool", "knowledge_graph",
+        "synthesize_tool", "knowledge_graph",
         "schedule_reminder", "schedule_task", "list_scheduled", "cancel_scheduled",
         "code_list_files", "code_read_file", "code_write_file", "code_edit_file", "code_delete_file", "code_run_js",
         "plugin_list", "qox_open_terminal", "qox_record_research", "qox_track_levels", "qox_backend_report"
@@ -64,12 +64,6 @@ object ProTools {
             "Convenes ULTRON's 4-agent War Room (Planner, Researcher, Builder, Critic & Verifier) to analyze complex technical, strategic, or coding problems with anti-hallucination verification.",
             mapOf("objective" to p("STRING", "The problem, architecture decision, or deep question.")),
             listOf("objective")
-        ),
-        FeatureTools.decl(
-            "screen_copilot",
-            "Interactive Vision-Action Screen Co-Pilot: reads live Android UI nodes and screen capture, plans multi-step taps/types/scrolls, and executes safely with SecurityGate confirmation on sensitive actions.",
-            mapOf("goal" to p("STRING", "What to inspect or complete on the current screen.")),
-            listOf("goal")
         ),
         FeatureTools.decl(
             "synthesize_tool",
@@ -193,14 +187,6 @@ object ProTools {
                 else {
                     val report = com.jarvis.assistant.ai.AgentWarRoom.convene(context, obj, fastMode = true)
                     result.put("success", report.success).put("message", report.finalAnswer.take(3500))
-                }
-            }
-            "screen_copilot" -> {
-                val goal = args.optString("goal", "").trim()
-                if (goal.isEmpty()) FeatureTools.fail(result, "Provide a goal for screen_copilot.")
-                else {
-                    val screen = com.jarvis.assistant.vision.ScreenCopilot.execute(context, goal, fastMode = true)
-                    result.put("success", screen.ok).put("message", screen.message.take(3500))
                 }
             }
             "synthesize_tool" -> {

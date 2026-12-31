@@ -1,6 +1,9 @@
 package com.jarvis.assistant.pro
 
 import android.content.Context
+import com.jarvis.assistant.automation.accessibility.TeachTask
+import com.jarvis.assistant.vision.ReplayScreen
+import com.jarvis.assistant.vision.UiGroundingEngine
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -22,7 +25,7 @@ object MacroStore {
     private const val PREFS = "jarvis_macros"
     private const val KEY = "items"
     private const val MAX = 25
-    private const val MAX_STEPS = 15
+    private const val MAX_STEPS = 60
 
     private fun p(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -88,6 +91,16 @@ object MacroStore {
     }
 
     suspend fun run(c: Context, nameRaw: String, result: JSONObject) {
+        if (!TeachTask.mutex.tryLock()) return fail(result,"Another replay is running.")
+        try {
+            if (TeachTask.recording) return fail(result,"Finish recording first.")
+            replay(c,nameRaw,result)
+        } finally { TeachTask.mutex.unlock() }
+    }
+
+    private suspend fun replay(c: Context, nameRaw: String, result: JSONObject) {
+        val ticket = TeachTask.current()
+        val engine = UiGroundingEngine()
         val name = nameRaw.trim().lowercase(Locale.ROOT)
         val arr = list(c)
         var found: JSONObject? = null
@@ -99,13 +112,28 @@ object MacroStore {
         val stepsArr = routine.optJSONArray("steps") ?: JSONArray()
         val steps = (0 until stepsArr.length()).mapNotNull { stepsArr.optString(it).takeIf(String::isNotBlank) }
         if (steps.isEmpty() || steps.size > MAX_STEPS) return fail(result, "Routine is empty or exceeds its safety limit.")
+        if (!com.jarvis.assistant.automation.UiAvailability.await(c)) return fail(result,"Unlock timed out.")
         val approved = SecurityGate.approve(c, "Replay Smart Automation routine: $name", steps.joinToString(" -> ").take(300), true)
         if (!approved) return fail(result, "Routine replay was not approved.")
 
         val completed = ArrayList<String>()
+        var expectedApp: String? = null
         for ((index, step) in steps.withIndex()) {
             val kind = step.substringBefore(":").lowercase(Locale.ROOT).trim()
             val arg = step.substringAfter(":", "").trim()
+            if (kind != "wait" && !com.jarvis.assistant.automation.UiAvailability.await(c))
+                return fail(result,"Unlock timed out before step ${index+1}.")
+            if (kind !in setOf("wait","open") && expectedApp != null) {
+                val root = JarvisAccessibilityService.instance?.getAppRootNode()
+                val active = root?.packageName?.toString()
+                root?.recycle()
+                if (active != expectedApp) return fail(result,"App changed before step ${index+1}.")
+            }
+            val before = if (kind in setOf("open","wait")) null else {
+                val svc = JarvisAccessibilityService.instance ?: return fail(result,"Enable Accessibility.")
+                ReplayScreen.capture(svc,engine) ?: return fail(result,"Protected or unavailable screen.")
+            }
+            if (ticket != TeachTask.current()) return fail(result,"Cancelled.")
             val success = try {
                 when (kind) {
                     "open" -> {
@@ -117,8 +145,18 @@ object MacroStore {
                         val launch = if (matches.size == 1) pm.getLaunchIntentForPackage(matches[0].activityInfo.packageName) else null
                         if (launch == null) false else {
                             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            c.startActivity(launch)
-                            true
+                            if (!com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(c,launch))
+                                return fail(result,"Cannot launch app.")
+                            expectedApp = matches.single().activityInfo.packageName
+                            var opened = false
+                            for (attempt in 1..16) {
+                                delay(200)
+                                val root = JarvisAccessibilityService.instance?.getAppRootNode()
+                                opened = root?.packageName?.toString() == expectedApp
+                                root?.recycle()
+                                if (opened) break
+                            }
+                            opened
                         }
                     }
                     "wait" -> {
@@ -151,6 +189,8 @@ object MacroStore {
                     "scroll" -> JarvisAccessibilityService.instance?.performSmartScroll(arg.lowercase(Locale.ROOT), "medium") == true
                     else -> false
                 }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
             } catch (_: Exception) {
                 false
             }
@@ -160,6 +200,23 @@ object MacroStore {
                 result.put("failed_step", index + 1)
                 result.put("message", "Routine '$name' stopped at step ${index + 1} ('$step'). No later steps were run.")
                 return
+            }
+            if (before != null) {
+                var verified = false
+                for (attempt in 1..8) {
+                    delay(250)
+                    if (ticket != TeachTask.current()) return fail(result,"Cancelled.")
+                    if (!com.jarvis.assistant.automation.UiAvailability.await(c)) return fail(result,"Unlock timed out.")
+                    val after = JarvisAccessibilityService.instance?.let { ReplayScreen.capture(it,engine) } ?: continue
+                    verified = if (kind == "type_text") after.pkg == before.pkg &&
+                        after.elements.any { it.isEditable && it.text.contains(arg) } && after != before
+                    else after != before
+                    if (verified) break
+                }
+                if (!verified) {
+                    result.put("completed_steps", JSONArray(completed)).put("failed_step",index+1)
+                    return fail(result,"Step ${index+1} could not be verified. No retry.")
+                }
             }
             completed += step.substringBefore(":") + " completed"
             if (kind != "wait") delay(350L)

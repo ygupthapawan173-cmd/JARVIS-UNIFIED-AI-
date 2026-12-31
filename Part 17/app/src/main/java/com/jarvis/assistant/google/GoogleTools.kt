@@ -141,7 +141,7 @@ object GoogleTools {
                 return
             }
             if (http.code !in 200..299) {
-                FeatureTools.fail(result, "Google answered HTTP " + http.code + ".")
+                FeatureTools.fail(result, "Google · " + com.jarvis.assistant.ai.ConnectorHealth.label(http.code))
                 return
             }
             val lines = when (name) {

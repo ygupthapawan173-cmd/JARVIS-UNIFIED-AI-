@@ -563,7 +563,9 @@ class JarvisConversationService : Service() {
         return com.jarvis.assistant.vision.ScreenCaptureManager.getInstance().isSharing.value && ws.isSessionReady()
     }
 
-    // --- Standby / wake-word components (Pure Vosk) ---
+    // --- Standby / wake-word components ---
+    @Volatile private var wakeReader: Job? = null
+    @Volatile private var useSpeechFallback = false
     private var voskSpeechService: SpeechService? = null
     private var tts: TextToSpeech? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -577,8 +579,9 @@ class JarvisConversationService : Service() {
     private val screenGate = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val off = intent?.action == Intent.ACTION_SCREEN_OFF
-            displayAwake.set(!off)
-            if (off) com.jarvis.assistant.automation.features.TaskTools.suspendForScreen(applicationContext)
+            val unlocked = !off && com.jarvis.assistant.automation.UiAvailability.ready(this@JarvisConversationService)
+            displayAwake.set(unlocked)
+            if (!unlocked) com.jarvis.assistant.automation.features.TaskTools.suspendForScreen(applicationContext)
             else com.jarvis.assistant.automation.features.TaskTools.resumeFromScreen(applicationContext)
         }
     }
@@ -601,10 +604,11 @@ class JarvisConversationService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        displayAwake.set((getSystemService(POWER_SERVICE) as PowerManager).isInteractive)
+        displayAwake.set(com.jarvis.assistant.automation.UiAvailability.ready(this))
         val screenFilter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(screenGate, screenFilter, RECEIVER_NOT_EXPORTED)
@@ -957,6 +961,7 @@ class JarvisConversationService : Service() {
             onPlaybackStateChanged = { isPlaying ->
                 if (isCurrentAudioSession()) {
                     if (isPlaying) {
+                        com.jarvis.assistant.ultron.UltronHealth.playback()
                         setConversationState(ConversationState.SPEAKING)
                     } else {
                         lastPlaybackEndTime = android.os.SystemClock.elapsedRealtime()
@@ -1452,18 +1457,19 @@ class JarvisConversationService : Service() {
                                         if (isAutonomousTaskRunning && !isExecutingTool && activeToolJobs.isEmpty() &&
                                             pendingToolCalls.isEmpty() && lastUserSpeechDetectedTime <= speechAtTurnEnd &&
                                             liveWebSocket?.isSessionReady() == true) {
+                                            val backgroundStep = com.jarvis.assistant.automation.features.TaskTools.backgroundStep(applicationContext)
                                             val screenWaitStarted = System.currentTimeMillis()
-                                            while (isActive && isAutonomousTaskRunning && !displayAwake.get()) {
+                                            while (!backgroundStep && isActive && isAutonomousTaskRunning && !displayAwake.get()) {
                                                 if (System.currentTimeMillis() - screenWaitStarted > 10 * 60_000L) {
                                                     Log.i("JarvisService", "Screen stayed off. The saved plan is paused and was not continued.")
                                                     return@launch
                                                 }
                                                 kotlinx.coroutines.delay(500L)
                                             }
-                                            if (!isActive || !isAutonomousTaskRunning || !displayAwake.get()) return@launch
+                                            if (!isActive || !isAutonomousTaskRunning || (!backgroundStep && !displayAwake.get())) return@launch
                                             var uiWait: com.jarvis.assistant.vision.UiWaitResult? = null
                                             val uiWaitDeadline = System.currentTimeMillis() + 45_000L
-                                            while (isActive && isAutonomousTaskRunning && System.currentTimeMillis() < uiWaitDeadline &&
+                                            while (!backgroundStep && isActive && isAutonomousTaskRunning && System.currentTimeMillis() < uiWaitDeadline &&
                                                 lastUserSpeechDetectedTime <= speechAtTurnEnd && uiWait?.ready != true) {
                                                 if (!com.jarvis.assistant.automation.agent.AgentTaskEngine.awaitIfRunnable()) return@launch
                                                 val expectedPackage = expectedPackageForTask(autonomousTaskGoal)
@@ -1480,7 +1486,7 @@ class JarvisConversationService : Service() {
                                             val observedScreen = uiWait?.let { wait ->
                                                 com.jarvis.assistant.vision.UiGroundingEngine().formatElementsSummary(wait.elements, wait.root)
                                             }.orEmpty()
-                                            if (uiWait?.ready != true) {
+                                            if (!backgroundStep && uiWait?.ready != true) {
                                                 com.jarvis.assistant.automation.agent.AgentTaskEngine.failCurrentStep(
                                                     "The UI did not become stable within 45 seconds; task needs a fresh strategy."
                                                 )
@@ -1962,11 +1968,14 @@ class JarvisConversationService : Service() {
                         val needsLongTimeout = name == "web_search" || name == "solve_math_visual" ||
                             name == "look_and_answer" || name == "plan_task" ||
                             name == "run_goal" || name == "war_room" || name == "connector_status" ||
-                            name == "screen_copilot" || name == "synthesize_tool" ||
+                            name == "synthesize_tool" ||
                             name.startsWith("code_") || name.startsWith("plugin_") || name == "qox_backend_report" ||
                             (name == "native_development" && args.optString("operation") == "discover_tools")
                         val toolTimeoutMs = when (name) {
-                            "run_goal", "screen_copilot", "synthesize_tool" -> 95_000L
+                            "macro_manage", "smart_automation" -> 780_000L
+                            "click_ui_element", "type_text", "scroll_screen", "press_key", "open_app", "open_website", "search_in_chrome" ->
+                                if (displayAwake.get()) automationToolTimeoutMs() else 640_000L
+                            "run_goal", "synthesize_tool" -> 95_000L
                             else -> if (needsLongTimeout) 50_000L else automationToolTimeoutMs()
                         }
                         withTimeout(toolTimeoutMs) {
@@ -1976,6 +1985,18 @@ class JarvisConversationService : Service() {
                     "open_app", "open_website", "search_in_chrome",
                     "click_ui_element", "type_text", "scroll_screen", "press_key"
                 )
+                if (isAutomationTool && !com.jarvis.assistant.automation.UiAvailability.ready(this@JarvisConversationService)) {
+                    // The old target may have moved. Wait for a real unlock, never tap stale coordinates.
+                    val ready = com.jarvis.assistant.automation.UiAvailability.await(this@JarvisConversationService)
+                    if (!ready || !isActive || autonomousHardStop || liveWebSocket !== originatingSocket ||
+                        !voiceTurnGate.authorized(turnId, ownerCheckRequired()) ||
+                        !originatingSocket.isToolCallCurrent(callId, name)) return@withTimeout
+                    if (name in setOf("click_ui_element","type_text","scroll_screen","press_key")) {
+                        originatingSocket.sendToolResponse(callId, name, JSONObject().put("success",false)
+                            .put("message","Unlocked. No action performed. Inspect the current screen and continue the same goal."))
+                        return@withTimeout
+                    }
+                }
                 if (isAutomationTool && autonomousHardStop) {
                     Log.w("JarvisService", "Automation tool '$name' refused: hard stop is active.")
                     originatingSocket.sendToolResponse(callId, name, JSONObject().apply {
@@ -3282,7 +3303,7 @@ class JarvisConversationService : Service() {
     }
 
     // ---------------------------------------------------------------------
-    // Standby / wake-word listening (Pure Vosk - Continuous Streaming)
+    // Standby / wake-word listening (local Ultron model with speech fallback)
     // ---------------------------------------------------------------------
 
     private fun enterStandby(announce: Boolean = false) {
@@ -3308,7 +3329,7 @@ class JarvisConversationService : Service() {
             // quietly start listening again while still in standby.
             while (_isStandby.value) {
                 delay(10_000)
-                if (_isStandby.value && voskSpeechService == null && !forceFinalizeBusy.get()) {
+                if (_isStandby.value && voskSpeechService == null && wakeReader?.isActive != true && !forceFinalizeBusy.get()) {
                     com.jarvis.assistant.audio.WakeDiagnostics.record("watchdog restarted wake listening")
                     startWakeListening()
                 }
@@ -3318,6 +3339,8 @@ class JarvisConversationService : Service() {
 
     private fun exitStandbyListening() {
         _isStandby.value = false
+        wakeReader?.cancel()
+        wakeReader = null
         try {
             voskSpeechService?.stop()
             voskSpeechService?.shutdown()
@@ -3329,7 +3352,42 @@ class JarvisConversationService : Service() {
 
     private fun startWakeListening() {
         if (!_isStandby.value) return
-        if (voskSpeechService != null) return
+        if (voskSpeechService != null || wakeReader?.isActive == true) return
+        if (!useSpeechFallback && getSharedPreferences("ultron_extras",0).getBoolean("onnx",false)) {
+            wakeReader = serviceScope.launch(Dispatchers.IO) {
+                var verified = false
+                try {
+                    val detected = com.jarvis.assistant.audio.UltronListener.listen(applicationContext) { pcm ->
+                        if (isPhoneCallActive() || audioPlayer?.isPlaying() == true || tts?.isSpeaking == true || SystemClock.elapsedRealtime() - lastPlaybackEndTime < 400L) false
+                        else if (!ownerCheckRequired()) true
+                        else {
+                            val owner = com.jarvis.assistant.audio.OwnerVoiceManager
+                            val match = owner.extractSpeakerVector(pcm)?.let { owner.verifySpeakerVector(it, preferences) }
+                            verified = match?.isMatch == true
+                            // As with short Vosk utterances, an inconclusive score never grants an owner lease.
+                            match == null || verified || match.distance <= match.threshold * 1.6f
+                        }
+                    }
+                    if (detected) withContext(Dispatchers.Main) {
+                        if (_isStandby.value && !isPhoneCallActive()) {
+                            if (verified) voiceTurnGate.recordWakeMatch(SystemClock.elapsedRealtime())
+                            com.jarvis.assistant.audio.WakeDiagnostics.countAccepted()
+                            com.jarvis.assistant.audio.WakeDiagnostics.record("Ultron detected locally")
+                            onWakeWordDetected()
+                        }
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (e: Throwable) {
+                    if (e is VirtualMachineError) throw e
+                    if (isActive && _isStandby.value) {
+                        com.jarvis.assistant.audio.WakeDiagnostics.record("Wake retry: " + e.javaClass.simpleName)
+                        useSpeechFallback = true
+                    }
+                }
+            }
+            return
+        }
 
         val model = VoskModelManager.model
         if (model == null) {
@@ -3347,7 +3405,7 @@ class JarvisConversationService : Service() {
 
         try {
             standbyActivatedTime = System.currentTimeMillis()
-            // Phrase grammar: allow single-word "jarvis", multi-syllable wake phrases, and [unk]
+            // Fallback for devices without working ONNX Runtime.
             val grammar = com.jarvis.assistant.ultron.UltronBrain.voskGrammar()
             val rec = Recognizer(model, 16000.0f, grammar)
             rec.setWords(true)
@@ -3433,7 +3491,7 @@ class JarvisConversationService : Service() {
 
     private val voskListener = object : VoskRecognitionListener {
         override fun onPartialResult(hypothesis: String?) {
-            // Partials never wake JARVIS directly (they are unstable). They only trigger an early
+            // Partials never wake ULTRON directly (they are unstable). They only trigger an early
             // FINAL check when the wake word has been stable for a moment, because in a noisy room
             // the engine may otherwise wait many seconds for a silence that never comes.
             handleVoskPartial(hypothesis)
@@ -3625,6 +3683,7 @@ class JarvisConversationService : Service() {
         synchronized(currentTurnUserText) { currentTurnUserText.clear() }
         hasSpeechInCurrentUtterance = false
         hasSignalledUtteranceEnd = false
+        com.jarvis.assistant.ultron.UltronHealth.detected()
         serviceScope.launch { _wakeEvents.emit(Unit) }
         beginActiveConversation(wakeTriggered = true)
     }

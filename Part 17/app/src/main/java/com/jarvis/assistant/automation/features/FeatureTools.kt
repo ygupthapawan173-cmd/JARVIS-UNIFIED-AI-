@@ -1,6 +1,7 @@
 package com.jarvis.assistant.automation.features
 
 import android.content.Context
+import com.jarvis.assistant.automation.accessibility.TeachTask
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
@@ -218,9 +219,9 @@ object FeatureTools {
         ),
         decl(
             "smart_automation",
-            "Learn, list, replay, or delete named local multi-step phone routines. Learning stores only explicitly supplied safe steps; replay always asks for approval and stops on the first failed step. Supported steps: open:<app>, wait:<ms>, tap_text:<label>, type_text:<text>, press:back/home/enter/notifications, scroll:up/down/left/right. Never store or type passwords, PINs, OTPs, or payment secrets.",
+            "Learn, list, replay, or delete named local multi-step phone routines. Use teach for a user demonstration (నేర్పిస్తాను), learn for up to 60 explicit steps and replay with the exact saved name; replay always asks for approval and stops on the first failed step. Supported steps: open:<app>, wait:<ms>, tap_text:<label>, type_text:<text>, press:back/home/enter/notifications, scroll:up/down/left/right. Never store or type passwords, PINs, OTPs, or payment secrets.",
             mapOf(
-                "action" to prop("STRING", "learn, list, replay, or delete."),
+                "action" to prop("STRING", "teach, learn, list, replay, or delete."),
                 "name" to prop("STRING", "Routine name."),
                 "steps" to prop("STRING", "Comma-separated safe steps, e.g. open:YouTube,wait:1200,tap_text:Search.")
             ),
@@ -674,6 +675,19 @@ object FeatureTools {
 
     private suspend fun smartAutomationManage(context: Context, args: JSONObject, result: JSONObject) {
         val action = args.optString("action", "list").lowercase(Locale.ROOT).trim()
+        val lesson = args.optString("name").trim()
+        if (action == "teach" || (action == "learn" && args.optString("steps").isBlank())) {
+            val message = TeachTask.begin(lesson)
+            result.put("success",message.startsWith("Open the target")).put("message",message)
+            return
+        }
+        if (TeachTask.exists(context,lesson)) {
+            when (action) {
+                "replay" -> { TeachTask.replay(context,lesson,result); return }
+                "delete" -> { TeachTask.remove(context,lesson); ok(result,"Lesson deleted."); return }
+                "learn" -> { fail(result,"Name already used by a lesson."); return }
+            }
+        }
         val mapped = JSONObject(args.toString())
         mapped.put("action", when (action) {
             "learn" -> "save"
@@ -685,6 +699,7 @@ object FeatureTools {
             return
         }
         macroManage(context, mapped, result)
+        if (action == "list") result.put("lessons",JSONArray(TeachTask.names(context)))
     }
 
     private suspend fun macroManage(context: Context, args: JSONObject, result: JSONObject) {

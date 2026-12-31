@@ -60,6 +60,7 @@ class JarvisApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.jarvis.assistant.ultron.UltronHealth.starting()
         instance = this
         if (com.jarvis.assistant.updates.StartupGuard.arm(this)) return
         preferences = AppPreferences(this)
@@ -115,6 +116,7 @@ class JarvisApp : Application() {
                 }
             }
             override fun onActivityResumed(activity: android.app.Activity) {
+                com.jarvis.assistant.ultron.UltronHealth.resumed()
                 currentResumedActivity = activity
                 if (shouldApplyTheme(activity)) com.jarvis.assistant.util.ThemeManager.applyTheme(activity)
             }

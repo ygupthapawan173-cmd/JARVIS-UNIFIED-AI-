@@ -26,8 +26,8 @@ android {
         minSdk = 26
         targetSdk = 34
         // 380 is reserved for the 9.1.4 recovery build.
-        versionCode = 381
-        versionName = "9.1.5"
+        versionCode = 383
+        versionName = "9.1.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

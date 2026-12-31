@@ -236,6 +236,10 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            TeachTask.note(this, event)
+            return
+        }
         windowScroll.note(event)
         val pkg = event.packageName?.toString().orEmpty()
         if (event.eventType in setOf(
@@ -304,6 +308,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        TeachTask.close()
         if (instance === this) instance = null
         super.onDestroy()
     }

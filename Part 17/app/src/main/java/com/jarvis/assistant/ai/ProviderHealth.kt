@@ -16,6 +16,11 @@ internal class ProviderHealth {
         }
     }
 
+    @Synchronized fun quota(p: AiProvider, now: Long) {
+        val old = stats[p] ?: Sample(5000L,1,0L)
+        stats[p] = old.copy(until=maxOf(now+60_000L,old.until))
+    }
+
     @Synchronized fun order(chain: List<AiProvider>, fast: Boolean, now: Long): List<AiProvider> {
         val available = chain.filter { (stats[it]?.until ?: 0L) <= now }
         if (available.isEmpty()) return chain.take(1)

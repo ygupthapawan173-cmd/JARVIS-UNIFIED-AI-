@@ -1,6 +1,9 @@
 package com.jarvis.assistant.ai
 
 import android.content.Context
+import com.jarvis.assistant.automation.accessibility.TeachTask
+import com.jarvis.assistant.ultron.UltronHealth
+import com.jarvis.assistant.automation.features.TaskTools
 import com.jarvis.assistant.JarvisApp
 import com.jarvis.assistant.automation.appfunctions.AppFunctionsStatus
 import com.jarvis.assistant.call.CallAssistantStore
@@ -24,6 +27,11 @@ object CommandRouter {
 
     val HELP = """
 Commands (type them in chat):
+/pcstatus export|import · /youtube <search> · /whatsapp <contact> | <draft>
+/health · /connections · /suggest · /notifications [app]
+/wake classic|onnx|status
+/teach <name> · /lessons · /stopreplay · /replay <name> · /unlearn <name>
+/plan · /replan <remaining steps, one per line>
 /remember <fact>      save something about you
 /memory <word>        search what I remember
 /status <option|off>  set "Now I am ..." (e.g. /status Sleeping)
@@ -40,7 +48,6 @@ Commands (type them in chat):
 /connections   check Gmail, Calendar, Drive and GitHub
 /offline <command>   local English or Telugu commands
 /warroom <problem>    4-agent Planner, Researcher, Builder, Critic
-/screen <task>        vision-action UI Co-Pilot on current screen
 /synthesize <tool>    AI self-codes, tests & installs a verified plugin
 /graph [keyword]      inspect deduplicated Living Knowledge Graph
 /plugins              list installed plugins
@@ -63,7 +70,50 @@ Commands (type them in chat):
                 "help", "?" -> HELP
                 "appfunctions" -> if (arg.isBlank()) AppFunctionsStatus.report(c) else "Usage: /appfunctions"
                 "remember" -> if (arg.isBlank()) "Usage: /remember <fact>" else JarvisApp.instance.memoryManager.rememberFact(arg)
-                "memory" -> { val all = JarvisApp.instance.memoryManager.getSystemPromptContext(); val hits = all.lines().filter { arg.isBlank() || it.contains(arg, true) }.take(20); if (hits.isEmpty()) "Nothing found." else hits.joinToString("\n") }
+                "pcstatus" -> if (arg !in setOf("export","import")) "Usage: /pcstatus export|import" else {
+                    c.startActivity(android.content.Intent(c,com.jarvis.assistant.ultron.StatusExchange::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("export",arg=="export"))
+                    "Choose a JSON file for status $arg."
+                }
+                "youtube" -> if (arg.isBlank()) "Usage: /youtube <query>" else
+                    JarvisApp.instance.youTubeAutomationManager.searchYouTube(arg)
+                "whatsapp" -> if ('|' !in arg) "Usage: /whatsapp <contact> | <draft>" else withContext(Dispatchers.IO) {
+                    JarvisApp.instance.whatsAppAssistant.createDraft(arg.substringBefore('|'),arg.substringAfter('|'))
+                }
+                "health" -> withContext(Dispatchers.IO) { UltronHealth.report(c) }
+                "suggest" -> UltronHealth.advice(c)
+                "notifications" -> UltronHealth.digest(arg)
+                "plan" -> TaskTools.plan(c,"")
+                "replan" -> TaskTools.plan(c,arg)
+                "wake" -> {
+                    val prefs = c.getSharedPreferences("ultron_extras",Context.MODE_PRIVATE)
+                    when (arg) {
+                        "classic","onnx" -> {
+                            prefs.edit().putBoolean("onnx",arg == "onnx").apply()
+                            "Next standby: $arg. Restart the assistant to switch immediately."
+                        }
+                        "","status" -> "Selected: " + (if (prefs.getBoolean("onnx",false)) "onnx" else "classic") +
+                            "\n" + com.jarvis.assistant.audio.WakeDiagnostics.report(c)
+                        else -> "Usage: /wake classic|onnx|status"
+                    }
+                }
+                "stopreplay" -> { TeachTask.stopAll(); "Stop requested." }
+                "teach" -> TeachTask.begin(arg)
+                "lessons" -> TeachTask.names(c).joinToString("\n").ifBlank { "No recorded lessons." }
+                "unlearn" -> if (TeachTask.exists(c,arg)) { TeachTask.remove(c,arg); "Lesson deleted." } else "Lesson not found."
+                "replay" -> {
+                    val response = JSONObject()
+                    if (TeachTask.exists(c,arg)) TeachTask.replay(c,arg,response)
+                    else com.jarvis.assistant.pro.MacroStore.run(c,arg,response)
+                    response.optString("message","No result.")
+                }
+                "memory" -> withContext(Dispatchers.IO) {
+                    val app = JarvisApp.instance
+                    val hits = app.memoryRepository.findRecent(arg.take(200))
+                    if (hits.isEmpty() && arg.isNotBlank())
+                        app.memoryManager.semanticSearch(arg,8).joinToString("\n") { it.rawText }.ifBlank { "Nothing found." }
+                    else hits.joinToString("\n") { it.rawText }.ifBlank { "Nothing found." }
+                }
                 "status" -> {
                     val all = CallAssistantStore.statuses(c)
                     if (arg.isBlank() || arg.equals("off", true) || arg.equals("free", true)) { CallAssistantStore.setSelected(c, null); "Now I am: free. Calls ring you." }
@@ -84,7 +134,6 @@ Commands (type them in chat):
                 "offline" -> com.jarvis.assistant.pro.OfflineAssistant.handle(c, arg)
                 "goal" -> GoalEngine.run(c, arg)
                 "warroom" -> AgentWarRoom.formatReport(AgentWarRoom.convene(c, arg))
-                "screen" -> com.jarvis.assistant.vision.ScreenCopilot.run(c, arg)
                 "synthesize" -> com.jarvis.assistant.pro.SelfToolArchitect.synthesizeAndInstall(c, arg)
                 "graph" -> com.jarvis.assistant.data.memory.KnowledgeGraph.summary(c, arg)
                 "tool-search" -> {

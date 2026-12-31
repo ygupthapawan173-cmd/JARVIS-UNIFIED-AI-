@@ -2,7 +2,7 @@ package com.jarvis.assistant.ai
 
 import com.jarvis.assistant.data.memory.KnowledgeGraph
 import com.jarvis.assistant.pro.SelfToolArchitect
-import com.jarvis.assistant.vision.ScreenCopilot
+import com.jarvis.assistant.vision.ReplayScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,29 +11,15 @@ import org.junit.Test
 class Wave2AiUpgradesTest {
 
     @Test
-    fun screenCopilotParsesDecisionAndGuardsSensitiveActions() {
-        val raw = """
-            ```json
-            {"action":"tap_text","target":"Confirm Purchase","x":520,"y":880,"reason":"Completing order"}
-            ```
-        """.trimIndent()
-        val dec = ScreenCopilot.parseDecisionJson(raw)
-        assertEquals(ScreenCopilot.ActionType.TAP_TEXT, dec.action)
-        assertEquals("Confirm Purchase", dec.targetText)
-        assertTrue(ScreenCopilot.isSensitiveAction(dec))
-
-        val safe = ScreenCopilot.parseDecisionJson("{\"action\":\"scroll\",\"direction\":\"down\",\"reason\":\"See more items\"}")
-        assertEquals(ScreenCopilot.ActionType.SCROLL, safe.action)
-        assertFalse(ScreenCopilot.isSensitiveAction(safe))
+    fun replayRejectsPrivateControls() {
+        assertTrue(ReplayScreen.risky("Confirm Purchase"))
+        assertTrue(ReplayScreen.risky("OTP"))
+        assertFalse(ReplayScreen.risky("Search"))
     }
 
     @Test
-    fun screenCopilotSummarizesUiElementsCleanly() {
-        val els = listOf(
-            ScreenCopilot.NodeSummary(1, "Search", "tap", 60, 45)
-        )
-        val txt = ScreenCopilot.summarizeNodes(els)
-        assertTrue(txt.contains("#1 [tap] \"Search\" @(60,45)"))
+    fun removedToolIsNotAvailable() {
+        assertFalse(com.jarvis.assistant.pro.ProTools.handles("screen_copilot"))
     }
 
     @Test

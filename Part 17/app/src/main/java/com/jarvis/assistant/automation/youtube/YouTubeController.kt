@@ -90,15 +90,16 @@ object YouTubeController {
         // to immediately tap and play the first video result. NEVER open search box with keyboard.
         return try {
             android.util.Log.i("YouTubeController", "Arming accessibility auto-play fallback for \"$cleanQ\"")
-            com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.triggerYouTubeAutoPlay()
+
 
             val encoded = Uri.encode(cleanQ)
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$encoded&gl=IN&hl=en")).apply {
                 setPackage("com.google.android.youtube")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
-            ActivityLauncherHelper.startActivitySafely(context, intent)
-            PlayResult(true, cleanQ, "Playing \"$cleanQ\" on YouTube.")
+            if (!ActivityLauncherHelper.startActivitySafely(context,intent)) return PlayResult(false,null,"YouTube launch failed.")
+            com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService.triggerYouTubeAutoPlay()
+            PlayResult(true,cleanQ,"Requested YouTube playback for $cleanQ.")
         } catch (e: Exception) {
             android.util.Log.e("YouTubeController", "Playback fallback failed", e)
             PlayResult(false, null, "Couldn't open YouTube.")

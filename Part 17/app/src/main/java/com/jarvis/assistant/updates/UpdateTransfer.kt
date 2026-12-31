@@ -86,6 +86,10 @@ internal object UpdateTransfer {
                 return cached
             }
         }
+        val free = directory.usableSpace
+        require(free == 0L || asset.getLong("size") <= free - 8L * 1024 * 1024) {
+            "Insufficient free space for the APK. Free storage and retry."
+        }
         val partial = File.createTempFile("jarvis-", ".part", directory)
         try {
             fetch(partial)

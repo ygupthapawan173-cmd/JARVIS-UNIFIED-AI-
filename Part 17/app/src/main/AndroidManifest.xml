@@ -69,6 +69,7 @@
                 android:resource="@xml/update_file_paths" />
         </provider>
 
+        <activity android:name=".ultron.StatusExchange" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity android:name=".updates.RecoveryActivity" android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 

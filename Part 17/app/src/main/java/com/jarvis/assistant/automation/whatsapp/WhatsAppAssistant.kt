@@ -36,6 +36,8 @@ class WhatsAppAssistant(
     fun isAwaitingDisambiguation(): Boolean = !disambiguationCandidates.isNullOrEmpty()
 
     fun createDraft(targetContact: String, messageText: String): String {
+        pendingDraft = null
+        disambiguationCandidates = null
         val cleanContact = targetContact.trim()
         val cleanMessage = messageText.trim()
 
@@ -124,6 +126,10 @@ class WhatsAppAssistant(
 
     fun confirmAndSend(): String {
         val draft = pendingDraft ?: return "There is no draft waiting to be sent."
+        if (System.currentTimeMillis() - draft.timestamp !in 0L..300_000L) {
+            pendingDraft = null
+            return "Draft expired. Create a new draft."
+        }
         val message = draft.message
         val phone = draft.phoneNumber
 
@@ -158,14 +164,13 @@ class WhatsAppAssistant(
                 }
             }
 
-            // Arm accessibility service BEFORE launching WhatsApp so it's ready to click immediately
-            JarvisAccessibilityService.triggerWhatsAppSend(message)
-
-            ActivityLauncherHelper.startActivitySafely(context, intent)
+            if (!ActivityLauncherHelper.startActivitySafely(context, intent))
+                return "WhatsApp could not open. Draft retained."
+            if (cleanPhone.isNotBlank()) JarvisAccessibilityService.triggerWhatsAppSend(message)
 
             val recipient = draft.contactName
             pendingDraft = null
-            "Sending WhatsApp message to $recipient."
+            "Opened WhatsApp for $recipient. Delivery has not been verified."
         } catch (e: Exception) {
             Log.e(TAG, "Failed to send WhatsApp message: ${e.message}", e)
             pendingDraft = null

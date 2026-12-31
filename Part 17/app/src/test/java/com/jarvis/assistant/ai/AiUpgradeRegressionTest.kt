@@ -10,7 +10,7 @@ import com.jarvis.assistant.pro.OfflineAssistant
 import com.jarvis.assistant.pro.SelfToolArchitect
 import com.jarvis.assistant.pro.TeluguCommands
 import com.jarvis.assistant.pro.VoiceBuild
-import com.jarvis.assistant.vision.ScreenCopilot
+import com.jarvis.assistant.vision.ReplayScreen
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -112,16 +112,11 @@ class AiUpgradeRegressionTest {
         assertTrue(MemoryRank.semanticSelect("ఇల్లు", listOf("unrelated"), 1,false).isEmpty())
     }
 
-    @Test fun unknownScreenCommandsAreNeverDone() {
-        for (raw in listOf("done","{}","""{"action":"mystery"}""","""{"action":"tap_xy","x":10}""",
-                """{"action":"tap_xy","x":-5,"y":50}""")) {
-            assertEquals(ScreenCopilot.ActionType.FAIL,ScreenCopilot.parseDecisionJson(raw).action)
-        }
-        assertTrue(ScreenCopilot.restrictedPackage("com.example.bank"))
-        assertFalse(ScreenCopilot.restrictedPackage("com.example.reader"))
-        assertTrue(ScreenCopilot.risky("డబ్బు పంపండి"))
-        assertTrue(ScreenCopilot.isSensitiveAction(ScreenCopilot.CopilotDecision(ScreenCopilot.ActionType.TAP_XY)))
-        assertFalse(ScreenCopilot.risky("Read next page"))
+    @Test fun replayBlocksProtectedAppsAndControls() {
+        assertTrue(ReplayScreen.restrictedPackage("com.example.bank"))
+        assertFalse(ReplayScreen.restrictedPackage("com.example.reader"))
+        assertTrue(ReplayScreen.risky("డబ్బు పంపండి"))
+        assertFalse(ReplayScreen.risky("Read next page"))
     }
 
     @Test fun generatedToolExercisesRealRequestBuilder() {

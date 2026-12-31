@@ -6,7 +6,7 @@ import com.jarvis.assistant.evolution.TaskLedger
 import org.json.JSONObject
 import java.util.UUID
 
-/** A spoken plan that is still there after the process stops. It does not keep running with the screen off. */
+/** A spoken plan that is still there after the process stops. Wait for unlock only for UI steps. Continue non-UI work in the background. */
 object TaskTools {
     private const val PREFS = "jarvis_task_ledger"
     private const val KEY = "task"
@@ -34,7 +34,7 @@ object TaskTools {
         FeatureTools.decl("cancel_task", "Stop the saved plan and the screen task. Telugu: పని ఆపు.")
     )
 
-    fun execute(context: Context, name: String, args: JSONObject, result: JSONObject): Boolean {
+    @Synchronized fun execute(context: Context, name: String, args: JSONObject, result: JSONObject): Boolean {
         if (!handles(name)) return false
         if (TaskLedger.isCancel(args.optString("goal")) || name == "cancel_task") {
             cancel(context, result)
@@ -75,25 +75,50 @@ object TaskTools {
         return true
     }
 
+    @Synchronized fun plan(context: Context, alternative: String): String {
+        val saved = load(context) ?: return "No saved plan."
+        if (alternative.isBlank()) return buildString {
+            append(saved.status).append(" · ").append(saved.goal)
+            saved.steps.forEachIndexed { i, step ->
+                append("\n").append(if (i < saved.index) "✓ " else if (i == saved.index) "→ " else "· ").append(step)
+            }
+        }
+        if (saved.status != TaskLedger.FAILED) return "Only a failed step can be revised."
+        val steps = com.jarvis.assistant.ultron.UltronPolicy.replan(saved.steps,saved.index,alternative)
+            ?: return "Supply a different next step and remaining steps, one per line, up to eight total."
+        save(context,saved.copy(steps=steps,status=TaskLedger.RUNNING))
+        return "Revised. No action executed. Next: " + steps[saved.index]
+    }
+
     fun pendingLine(context: Context): String {
         val step = TaskLedger.pending(load(context)) ?: return ""
         return "\n[INTERRUPTED PLAN]: Next step still waiting: " + step +
-            ". Do not mark it done until it is verified. It does not keep running with the screen off."
+            ". Do not mark it done until it is verified. Wait for unlock only for UI steps. Continue non-UI work in the background."
     }
 
-    fun suspendForScreen(context: Context) {
-        save(context, TaskLedger.pauseForScreen(load(context)))
+    fun backgroundStep(c: Context): Boolean {
+        val step = TaskLedger.pending(load(c)) ?: return false
+        return Regex("(?i)^(web search|search the web|calculate|timer|alarm|weather|translate|summarize|లెక్కించు|వాతావరణం|టైమర్|అలారం)").containsMatchIn(step.trim())
     }
 
-    fun resumeFromScreen(context: Context) {
+    @Synchronized fun suspendForScreen(context: Context) {
+        val task = load(context) ?: return
+        val step = TaskLedger.pending(task) ?: return
+        if (Regex("(?i)tap|click|scroll|swipe|open app|screen|ట్యాప్|స్క్రోల్|స్క్రీన్").containsMatchIn(step))
+            save(context, TaskLedger.pauseForScreen(task))
+    }
+
+    @Synchronized fun resumeFromScreen(context: Context) {
         save(context, TaskLedger.resumeAfterScreen(load(context)))
     }
 
-    fun cancelSaved(context: Context) {
+    @Synchronized fun cancelSaved(context: Context) {
+        com.jarvis.assistant.automation.accessibility.TeachTask.stopAll()
         save(context, TaskLedger.cancel(load(context)))
     }
 
     private fun cancel(context: Context, result: JSONObject) {
+        com.jarvis.assistant.automation.accessibility.TeachTask.stopAll()
         save(context, TaskLedger.cancel(load(context)))
         runCatching { AgentTaskEngine.requestCancellation() }
         result.put("success", true)

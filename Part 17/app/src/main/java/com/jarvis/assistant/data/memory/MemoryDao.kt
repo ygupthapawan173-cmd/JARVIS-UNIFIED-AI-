@@ -27,6 +27,9 @@ interface MemoryDao {
     @Query("SELECT * FROM memories WHERE instr(lower(rawText), lower(:query)) > 0 OR instr(lower(`key`), lower(:query)) > 0 OR instr(lower(`value`), lower(:query)) > 0 ORDER BY timestamp DESC")
     suspend fun searchMemories(query: String): List<MemoryEntity>
 
+    @Query("SELECT category, rawText FROM memories WHERE instr(lower(rawText), lower(:query)) > 0 OR instr(lower(`key`), lower(:query)) > 0 OR instr(lower(`value`), lower(:query)) > 0 ORDER BY timestamp DESC LIMIT 20")
+    suspend fun findRecent(query: String): List<PromptMemoryRow>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMemory(memory: MemoryEntity): Long
 

@@ -92,6 +92,8 @@ object AiClient {
             val end = SystemClock.elapsedRealtime()
             if (key.isNotEmpty() || candidate == AiProvider.CUSTOM)
                 health.record(candidate, end - begin, attempt.ok, end)
+            if (!attempt.ok && Regex("(?i)429|quota|resource_exhausted").containsMatchIn(attempt.error.orEmpty()))
+                health.quota(candidate,end)
             if (attempt.ok) return@withContext attempt
             if (firstError == null) firstError = attempt
             if (candidate == AiProvider.CUSTOM && chain.size == 1) return@withContext attempt

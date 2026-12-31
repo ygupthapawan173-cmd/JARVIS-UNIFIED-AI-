@@ -11,10 +11,14 @@ import java.util.concurrent.TimeUnit
 object GoogleApi {
     class HttpResult(val code: Int, val body: String)
 
-    private val client = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder().retryOnConnectionFailure(false).followRedirects(false).callTimeout(20, TimeUnit.SECONDS).build()
     private val json = "application/json".toMediaType()
 
-    fun get(token: String, url: String): HttpResult = call(token, url, null)
+    fun get(token: String, url: String): HttpResult {
+        val first = call(token,url,null)
+        return if (com.jarvis.assistant.ultron.UltronPolicy.canRetry("GET", first.code, 1))
+            call(token,url,null) else first
+    }
     fun post(token: String, url: String, body: String): HttpResult = call(token, url, body)
     fun postEmpty(token: String, url: String): HttpResult = call(token, url, "{}")
 
