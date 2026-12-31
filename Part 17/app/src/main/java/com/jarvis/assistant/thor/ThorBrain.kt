@@ -81,10 +81,10 @@ object ThorBrain {
     }
 
     fun voskGrammar(): String =
-        "[\\"ultron\\", \\"అల్ట్రాన్\\", \\"అల్ట్రన్\\", \\"[unk]\\"]"
+        "[\"ultron\", \"అల్ట్రాన్\", \"అల్ట్రన్\", \"[unk]\"]"
 
     fun stripSpokenPrefix(input: String): String = input
-        .replace(Regex("^(?:అల్ట్రాన్|అల్ట్రన్)[,\\s]+"), "")
+        .replace(Regex("^(?:అల్ట్రాన్|అల్ట్రన్)(?:[,\\s]+|$)"), "")
         .replace(Regex("(?i)^ultron(?:[,\\s]+|$)"), "")
 
     fun identityPrefix(): String = """
