@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.view.accessibility.AccessibilityNodeInfo
 import com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService
 import com.jarvis.assistant.automation.accessibility.PhoneUiPolicy
+import com.jarvis.assistant.automation.pilot.PilotMode
 import com.jarvis.assistant.security.SecurityGate
 import kotlinx.coroutines.delay
 import org.json.JSONArray
@@ -126,8 +127,7 @@ object MacroStore {
                         true
                     }
                     "tap_text" -> {
-                        if (PhoneUiPolicy.secret(arg)) false
-                        else JarvisAccessibilityService.instance?.clickNodeWithText(arg) == true
+                        if (PhoneUiPolicy.secret(arg)) false else PilotMode.tapExact(arg)
                     }
                     "type_text" -> {
                         val service = JarvisAccessibilityService.instance
