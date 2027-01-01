@@ -95,7 +95,7 @@ object ProTools {
         ),
         FeatureTools.decl(
             "schedule_task",
-            "Schedules ANY task for a later time: when the time comes ULTRON opens by itself and does it with its tools " +
+            "Schedule a future task. Preserve the exact app names, recipient and content in prompt. Configured apps use Pinky, others use ULTRON. Never promise delivery before verification. " +
                 "(e.g. at 8:00 call Rahim, at 6 pm play a song on YouTube, tomorrow 9:00 send a WhatsApp message to mom, every morning tell me the weather).",
             mapOf(
                 "prompt" to p("STRING", "The question or task to run."),
@@ -354,7 +354,7 @@ object ProTools {
         val whenText = SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()).format(java.util.Date(at))
         FeatureTools.ok(
             result,
-            (if (type == "task") "Task" else "Reminder") + " scheduled for " + whenText +
+            (if (item.route.isNotBlank()) "Pinky task" else if (type == "task") "Task" else "Reminder") + " scheduled for " + whenText +
                 (if (item.repeat != "none") ", repeating " + item.repeat else "") + "."
         )
     }

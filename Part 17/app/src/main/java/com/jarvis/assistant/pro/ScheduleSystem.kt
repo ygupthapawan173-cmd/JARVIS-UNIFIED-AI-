@@ -1,6 +1,7 @@
 package com.jarvis.assistant.pro
 
 import android.app.AlarmManager
+import com.jarvis.assistant.pinky.PinkyWork
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -29,7 +30,8 @@ data class ScheduledItem(
     val type: String,
     val text: String,
     val atMillis: Long,
-    val repeat: String // none, daily or weekly
+    val repeat: String, // none, daily or weekly
+    val route: String = ""
 )
 
 object ScheduleStore {
@@ -49,7 +51,7 @@ object ScheduleStore {
                 out.add(
                     ScheduledItem(
                         o.getString("id"), o.optString("type", "reminder"), o.optString("text", ""),
-                        o.optLong("at", 0L), o.optString("repeat", "none")
+                        o.optLong("at", 0L), o.optString("repeat", "none"), o.optString("route")
                     )
                 )
             }
@@ -65,7 +67,7 @@ object ScheduleStore {
         for (it in items) {
             arr.put(
                 JSONObject().put("id", it.id).put("type", it.type).put("text", it.text)
-                    .put("at", it.atMillis).put("repeat", it.repeat)
+                    .put("at", it.atMillis).put("repeat", it.repeat).put("route",it.route)
             )
         }
         prefs(context).edit().putString(KEY, arr.toString()).apply()
@@ -98,7 +100,8 @@ object ScheduleManager {
 
     fun create(context: Context, type: String, text: String, atMillis: Long, repeat: String): ScheduledItem {
         val cleanRepeat = if (repeat == "daily" || repeat == "weekly") repeat else "none"
-        val item = ScheduledItem(UUID.randomUUID().toString().take(8), type, text, atMillis, cleanRepeat)
+        val item = ScheduledItem(UUID.randomUUID().toString().take(8), type, text, atMillis, cleanRepeat,
+            if (type=="task") PinkyWork.bind(context,text) else "")
         ScheduleStore.put(context, item)
         schedule(context, item)
         return item
@@ -130,6 +133,7 @@ object ScheduleManager {
     fun cancel(context: Context, id: String) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         am.cancel(pendingIntent(context, id))
+        androidx.work.WorkManager.getInstance(context).cancelAllWorkByTag("pinky_item_"+id)
         ScheduleStore.remove(context, id)
     }
 
@@ -195,7 +199,15 @@ object ScheduleRunner {
     suspend fun run(context: Context, id: String) {
         val item = ScheduleStore.find(context, id) ?: return
         if (item.type == "task") {
-            ScheduledTaskLauncher.launch(context, item.text)       // Part 16: Jarvis really does the task (calls, messages, music ...)
+            if (item.route.isNotBlank()) {
+                if (item.atMillis > System.currentTimeMillis()+30000L) return
+                try { PinkyWork.enqueue(context,item) }
+                catch (_: Exception) {
+                    PinkyWork.record(context,"Queue unavailable. Check scheduled tasks.")
+                    ScheduleManager.notify(context,"ULTRON · Pinky","Could not queue the task.",id.hashCode())
+                    return
+                }
+            } else ScheduledTaskLauncher.launch(context, item.text)       // Part 16: Jarvis really does the task (calls, messages, music ...)
         } else {
             ScheduleManager.notify(context, "Reminder", item.text, item.id.hashCode())
         }

@@ -36,6 +36,7 @@ Commands (type them in chat):
 /memory <word>        search what I remember
 /status <option|off>  set "Now I am ..." (e.g. /status Sleeping)
 /remind HH:mm <text>  one-time reminder today/tomorrow
+/pinky               connect apps and review scheduled results
 /schedule HH:mm <task>  ULTRON DOES the task at that time (add 'daily' at the end to repeat)
 /note <text>   /notes   /notes clear
 /todo add <task>   /todo   /todo done <number>
@@ -120,6 +121,11 @@ Commands (type them in chat):
                     else { val m = all.firstOrNull { it.equals(arg, true) } ?: run { CallAssistantStore.addStatus(c, arg); arg }; CallAssistantStore.setSelected(c, m); "Now I am: $m" }
                 }
                 "remind" -> remind(c, arg)
+                "pinky" -> {
+                    c.startActivity(android.content.Intent(c,com.jarvis.assistant.pinky.PinkyActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    "Pinky setup and results."
+                }
                 "schedule" -> schedule(c, arg)
                 "note" -> if (arg.isBlank()) "Usage: /note <text>" else { val l = list(c, "notes"); l.add(0, java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date()) + "  " + arg); save(c, "notes", l.take(200)); "Saved." }
                 "notes" -> if (arg == "clear") { save(c, "notes", emptyList()); "Notes cleared." } else list(c, "notes").take(30).joinToString("\n").ifBlank { "No notes yet." }
@@ -209,8 +215,8 @@ Commands (type them in chat):
         if (text.endsWith(" daily", true)) { repeat = "daily"; text = text.dropLast(6).trim() } else if (text.endsWith(" weekly", true)) { repeat = "weekly"; text = text.dropLast(7).trim() }
         val cal = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, min); set(Calendar.SECOND, 0) }
         if (cal.timeInMillis <= System.currentTimeMillis()) cal.add(Calendar.DAY_OF_YEAR, 1)
-        com.jarvis.assistant.pro.ScheduleManager.create(c, "task", text, cal.timeInMillis, repeat)
-        return "Scheduled for " + java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault()).format(cal.time) + (if (repeat != "none") " ($repeat)" else "") + ": " + text
+        val item = com.jarvis.assistant.pro.ScheduleManager.create(c, "task", text, cal.timeInMillis, repeat)
+        return (if (item.route.isNotBlank()) "Pinky · " else "") + "Scheduled for " + java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault()).format(cal.time) + (if (repeat != "none") " ($repeat)" else "") + ": " + text
     }
 
     private fun todo(c: Context, arg: String): String {
