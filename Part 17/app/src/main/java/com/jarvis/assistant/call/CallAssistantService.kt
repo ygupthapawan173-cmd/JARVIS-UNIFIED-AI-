@@ -285,7 +285,7 @@ Listen to the audio and answer ONLY with JSON (no markdown):
                     t("understood: $language / $reason")
                 } catch (e: Exception) { t("AI returned invalid JSON; using safe fallback") }
             } else t("AI failed: " + r.error)
-        } else if (wav != null) t("no Gemini key: cannot understand the caller (add it in Settings > AI Providers)")
+        } else if (wav != null) t("no Gemini key: cannot understand the caller (add it in Settings > Gemini API key)")
         if (reply.isBlank()) reply = if (takeMessage) "Sorry, $user cannot take your call right now. Please call again later." else "Sorry, $user is $status right now. Please call again later."
         if (reason.isBlank()) reason = if (wav == null) "Could not hear the caller" else "no answer heard"
         t("answering the caller")

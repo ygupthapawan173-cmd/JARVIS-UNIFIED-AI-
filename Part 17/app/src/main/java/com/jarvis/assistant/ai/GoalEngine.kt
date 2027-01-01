@@ -144,7 +144,7 @@ object GoalEngine {
     private val reads = setOf("web_search", "semantic_memory_search", "expense_tracker", "productivity_list",
         "daily_briefing", "calendar_today", "drive_search", "gmail_search")
     private val backgroundTools = setOf("web_search", "reason")
-    private val foregroundTools = reads + setOf("productivity_add", "schedule_reminder", "war_room", "reason", "code_run_js")
+    private val foregroundTools = reads + setOf("productivity_add", "schedule_reminder", "reason")
     private val success = setOf(StepStatus.COMPLETED, StepStatus.RECOVERED)
 
     internal fun outcome(steps: List<GoalStep>): Status = when {
@@ -175,7 +175,7 @@ object GoalEngine {
             if (step.toolName in setOf("schedule_reminder","productivity_add") &&
                 args.optString("text").trim().length !in 1..400) return emptyList()
             step.copy(argsJson = args.toString(), requiresApproval = step.requiresApproval ||
-                step.toolName in setOf("code_run_js", "gmail_search", "drive_search", "calendar_today"))
+                step.toolName in setOf("gmail_search", "drive_search", "calendar_today"))
         }.also { plan ->
             val writes = plan.filter { it.toolName in MUTATING_TOOLS }
             if (writes.distinctBy {
@@ -190,7 +190,7 @@ object GoalEngine {
     internal fun blocked(step: GoalStep, steps: List<GoalStep>) =
         step.dependsOn.any { id -> steps.getOrNull(id - 1)?.status !in success }
 
-    private val repeatable = reads + setOf("reason", "war_room")
+    private val repeatable = reads + setOf("reason")
 
     /** A write that already started is not run again after the process dies. Reads may resume. */
     internal fun resumeStep(step: GoalStep, checkpoint: JSONObject, index: Int): GoalStep {
@@ -237,7 +237,7 @@ object GoalEngine {
         val tools = if (background) "web_search(query), reason()" else """
             semantic_memory_search(query), web_search(query), daily_briefing(), expense_tracker(action="summary",days),
             productivity_list(kind), productivity_add(kind,text) where kind is note or todo,
-            schedule_reminder(text,minutes_from_now), code_run_js(code), war_room(objective),
+            schedule_reminder(text,minutes_from_now),
             gmail_search(query), calendar_today(), drive_search(name), reason()
         """.trimIndent()
         val prompt = """
@@ -359,10 +359,6 @@ object GoalEngine {
                     val r = WebSearchEngine.search(q, detailed = false)
                     if (r.error != null || r.answer.isBlank()) false to (r.error ?: "No search evidence")
                     else true to (r.answer.take(1100) + "\n" + r.sources.take(3).joinToString { it.uri })
-                }
-                "war_room" -> {
-                    val r = AgentWarRoom.convene(app, a.optString("objective").ifBlank { goal }, fast)
-                    r.success to r.finalAnswer
                 }
                 else -> {
                     val result = JSONObject()

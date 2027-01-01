@@ -424,7 +424,6 @@ object PluginManager {
                 client.newCall(request).execute().use { response ->
                     val text = response.body?.string().orEmpty()
                     if (response.isSuccessful) {
-                        if (plugin.name.startsWith("qox_")) runCatching { QuantJournal.capture(context, plugin.name, url, args, text) }
                         val verified = PluginPolicy.verified(true, text)
                         result.put("success", verified)
                         result.put("verified", verified)

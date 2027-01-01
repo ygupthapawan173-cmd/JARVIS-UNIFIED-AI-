@@ -23,7 +23,6 @@ import android.widget.LinearLayout
 /** Settings > Plugins: only .jva files. Games, high-level coding modes and tools plug in automatically. */
 class PluginsActivity : AppCompatActivity() {
 
-    private var create = false
     private lateinit var col: LinearLayout
     private lateinit var status: TextView
 
@@ -45,28 +44,14 @@ class PluginsActivity : AppCompatActivity() {
             if (err == null) { ok++; if (conv.message != "jva") errors.add("$name: plugged in as " + conv.message) } else errors.add("$name: $err")
         }
         status.text = "$ok plugin(s) plugged in." + if (errors.isNotEmpty()) "\n" + errors.joinToString("\n") else ""
-        create = false
         render()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeManager.applyTheme(this)
         super.onCreate(savedInstanceState)
-        create = savedInstanceState?.getBoolean("create") ?: false
         col = PluginUi.page(this, "Plugins")
         status = PluginUi.feedback(this)
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean("create", create)
-        super.onSaveInstanceState(outState)
-    }
-
-    private fun builder(id: String? = null, native: Boolean = false) {
-        startActivity(Intent(this, PluginBuilderActivity::class.java).apply {
-            if (id != null) putExtra(PluginBuilderActivity.EXTRA_REVISION_ID, id)
-            putExtra(PluginBuilderActivity.EXTRA_UPGRADE, native)
-        })
     }
 
     override fun onResume() {
@@ -88,8 +73,7 @@ class PluginsActivity : AppCompatActivity() {
             nav.addView(view, LinearLayout.LayoutParams(0, -2, weight))
         }
         tab("Store", false) { startActivity(Intent(this, PluginStoreActivity::class.java)) }
-        tab("Installed", !create, 1.25f) { create = false; render() }
-        tab("Create", create) { create = true; render() }
+        tab("Installed", true, 1.25f) { render() }
         val options = UiKit.label(this, "⋮", 24f).apply {
             gravity = Gravity.CENTER
             contentDescription = "Advanced"
@@ -112,21 +96,6 @@ class PluginsActivity : AppCompatActivity() {
         nav.addView(options, touch, touch)
         col.addView(nav)
         col.addView(status)
-        if (create) {
-            col.addView(PluginUi.button(this, "Create plugin", true) { builder() })
-            col.addView(PluginUi.button(this, "Improve plugin") {
-                val choices = JvaPlugins.list(this).filter { p ->
-                    val raw = runCatching { JvaPlugins.rawText(this, p.id) }.getOrNull()
-                    raw != null && (JvaPlugins.validateLocalRevision(raw) == null ||
-                        JvaPlugins.validateExistingToolPackage(raw) == null)
-                }
-                if (choices.isEmpty()) status.text = "No editable plugins installed."
-                else AlertDialog.Builder(this).setTitle("Choose plugin")
-                    .setItems(choices.map { it.name }.toTypedArray()) { _, i -> builder(choices[i].id) }.show()
-            })
-            col.addView(PluginUi.button(this, "Upgrade ULTRON") { builder(native = true) })
-            return
-        }
         val items = JvaPlugins.list(this)
         val registered = com.jarvis.assistant.pro.PluginManager.list(this).map { it.name }.toSet()
         val health = items.associate { p ->
@@ -176,10 +145,6 @@ class PluginsActivity : AppCompatActivity() {
                 })
                 val local = runCatching { JvaPlugins.rawText(this, p.id) }.getOrNull()
                 if (local != null && JvaPlugins.validateLocalRevision(local) == null) {
-                    card.addView(PluginUi.button(this, "Improve") {
-                        sheet.dismiss()
-                        builder(p.id)
-                    })
                     if (JvaPlugins.hasLocalRollback(this, p.id)) card.addView(PluginUi.button(this, "Restore previous revision") {
                         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Restore previous local version?")
                             .setPositiveButton("Restore") { _, _ ->
@@ -190,10 +155,6 @@ class PluginsActivity : AppCompatActivity() {
                     })
                 }
                 if (local != null && JvaPlugins.validateExistingToolPackage(local) == null) {
-                    card.addView(PluginUi.button(this, "Improve") {
-                        sheet.dismiss()
-                        builder(p.id)
-                    })
                     if (JvaPlugins.hasToolRollback(this, p.id)) card.addView(PluginUi.button(this, "Restore previous tool revision") {
                         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Restore previous tool revision?")
                             .setMessage("Restore the previous reviewed plugin and its registered tools.")

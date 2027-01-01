@@ -27,7 +27,7 @@ object CommandRouter {
 
     val HELP = """
 Commands (type them in chat):
-/pcstatus export|import · /youtube <search> · /whatsapp <contact> | <draft>
+/youtube <search> · /whatsapp <contact> | <draft>
 /health · /connections · /suggest · /notifications [app]
 /wake classic|onnx|status
 /teach <name> · /lessons · /stopreplay · /replay <name> · /unlearn <name>
@@ -36,7 +36,6 @@ Commands (type them in chat):
 /memory <word>        search what I remember
 /status <option|off>  set "Now I am ..." (e.g. /status Sleeping)
 /remind HH:mm <text>  one-time reminder today/tomorrow
-/pinky               connect apps and review scheduled results
 /schedule HH:mm <task>  ULTRON DOES the task at that time (add 'daily' at the end to repeat)
 /note <text>   /notes   /notes clear
 /todo add <task>   /todo   /todo done <number>
@@ -46,21 +45,12 @@ Commands (type them in chat):
 /goal <objective>     autonomous step-by-step execution
 /background <question>  queue read-only web research and analysis
 /jobs   view progress or result   /stopgoal   cancel or clear
-/connections   check Gmail, Calendar, Drive and GitHub
+/connections   check Gmail, Calendar, Drive
 /offline <command>   local English or Telugu commands
-/warroom <problem>    4-agent Planner, Researcher, Builder, Critic
-/synthesize <tool>    AI self-codes, tests & installs a verified plugin
 /graph [keyword]      inspect deduplicated Living Knowledge Graph
 /plugins              list installed plugins
 /appfunctions         check native AppFunctions availability (read-only)
-/plugin-create <request>  create a documented HTTPS tool plugin draft
 /tool-search <keywords>  discover public tools, APIs and libraries
-/source <file>        open read-only source
-/upgrade <request>    open reviewed native upgrade
-/repair <request>     open reviewed native repair
-/feature <request>    open reviewed native feature builder
-/features             discover source-index-based feature ideas
-/feature-plan 2,4     preview selected feature source batches (read only)
 """.trim()
 
     suspend fun run(c: Context, line: String): String {
@@ -71,11 +61,6 @@ Commands (type them in chat):
                 "help", "?" -> HELP
                 "appfunctions" -> if (arg.isBlank()) AppFunctionsStatus.report(c) else "Usage: /appfunctions"
                 "remember" -> if (arg.isBlank()) "Usage: /remember <fact>" else JarvisApp.instance.memoryManager.rememberFact(arg)
-                "pcstatus" -> if (arg !in setOf("export","import")) "Usage: /pcstatus export|import" else {
-                    c.startActivity(android.content.Intent(c,com.jarvis.assistant.ultron.StatusExchange::class.java)
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("export",arg=="export"))
-                    "Choose a JSON file for status $arg."
-                }
                 "youtube" -> if (arg.isBlank()) "Usage: /youtube <query>" else
                     JarvisApp.instance.youTubeAutomationManager.searchYouTube(arg)
                 "whatsapp" -> if ('|' !in arg) "Usage: /whatsapp <contact> | <draft>" else withContext(Dispatchers.IO) {
@@ -121,11 +106,6 @@ Commands (type them in chat):
                     else { val m = all.firstOrNull { it.equals(arg, true) } ?: run { CallAssistantStore.addStatus(c, arg); arg }; CallAssistantStore.setSelected(c, m); "Now I am: $m" }
                 }
                 "remind" -> remind(c, arg)
-                "pinky" -> {
-                    c.startActivity(android.content.Intent(c,com.jarvis.assistant.pinky.PinkyActivity::class.java)
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                    "Pinky setup and results."
-                }
                 "schedule" -> schedule(c, arg)
                 "note" -> if (arg.isBlank()) "Usage: /note <text>" else { val l = list(c, "notes"); l.add(0, java.text.SimpleDateFormat("dd MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date()) + "  " + arg); save(c, "notes", l.take(200)); "Saved." }
                 "notes" -> if (arg == "clear") { save(c, "notes", emptyList()); "Notes cleared." } else list(c, "notes").take(30).joinToString("\n").ifBlank { "No notes yet." }
@@ -139,8 +119,6 @@ Commands (type them in chat):
                 "connections" -> ConnectorHealth.check(c)
                 "offline" -> com.jarvis.assistant.pro.OfflineAssistant.handle(c, arg)
                 "goal" -> GoalEngine.run(c, arg)
-                "warroom" -> AgentWarRoom.formatReport(AgentWarRoom.convene(c, arg))
-                "synthesize" -> com.jarvis.assistant.pro.SelfToolArchitect.synthesizeAndInstall(c, arg)
                 "graph" -> com.jarvis.assistant.data.memory.KnowledgeGraph.summary(c, arg)
                 "tool-search" -> {
                     if (arg.isBlank() || arg.length > 6000) "Usage: /tool-search <keywords>"
@@ -148,46 +126,6 @@ Commands (type them in chat):
                         val report = com.jarvis.assistant.util.WebSearchEngine.discoverTools(arg)
                         report.answer + if (report.sources.isEmpty()) "" else "\n\nSources:\n" +
                             report.sources.joinToString("\n") { it.title + ": " + it.uri }
-                    }
-                }
-                "plugin-create" -> {
-                    if (arg.isBlank() || arg.length > 6000) "Describe the requested tool plugin (1–6000 characters)."
-                    else {
-                        val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
-                        val intent = android.content.Intent(c, screen)
-                            .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_PLUGIN_REQUEST, arg)
-                            .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_PLUGIN_CATEGORY, "tools")
-                        val opened = withContext(Dispatchers.Main) {
-                            com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(c, intent)
-                        }
-                        if (opened) "Plugin builder requested. No plugin installation verified." else "Open App & Skill Builder."
-                    }
-                }
-                "features" -> com.jarvis.assistant.pro.NativeCandidate.featureDiscoveryReport()
-                "feature-plan" -> com.jarvis.assistant.pro.NativeCandidate.featurePlanReport(arg)
-                "source", "upgrade", "repair", "feature" -> {
-                    if (arg.isBlank() || arg.length > 6000) "Provide a source file or request (1–6000 characters)."
-                    else {
-                        val op = when (cmd) {
-                            "source" -> "read_source"
-                            "upgrade" -> "self_upgrade"
-                            "repair" -> "self_repair"
-                            else -> "add_feature"
-                        }
-                        val keyguard = c.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-                        if (keyguard?.isDeviceLocked == true) "Unlock before opening development review."
-                        else {
-                            val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
-                            val intent = android.content.Intent(c, screen)
-                                .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_OPERATION, op)
-                                .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_REQUEST, arg)
-                            val path = if (cmd == "source") com.jarvis.assistant.pro.NativeCandidate.voicePath(arg, true) else null
-                            if (path != null) intent.putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_PATH, path)
-                            val opened = withContext(Dispatchers.Main) {
-                                com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(c, intent)
-                            }
-                            if (opened) "Development review screen requested. No changes applied." else "Open App & Skill Builder; unlock if needed."
-                        }
                     }
                 }
                 "plugins" -> JvaPlugins.list(c).joinToString("\n") { "- " + it.name + " (" + it.category + ") " + if (JvaPlugins.isEnabled(c, it.id)) "ON" else "OFF" }.ifBlank { "No plugins installed." }

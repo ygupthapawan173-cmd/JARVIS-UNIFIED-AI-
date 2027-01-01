@@ -359,7 +359,6 @@ class PluginStoreActivity : AppCompatActivity() {
     private fun icon(p: Item, size: Int): TextView {
         val symbol = when {
             "ayurveda" in p.id -> "🌿"
-            "quant" in p.id -> "📈"
             "planner" in p.id -> "📅"
             "study" in p.id -> "📚"
             "voice" in p.id -> "🎙"

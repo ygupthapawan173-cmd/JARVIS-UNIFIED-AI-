@@ -50,6 +50,18 @@ object SecureStore {
         return encrypted
     }
 
+    fun forgetRetiredProviders(c: Context) {
+        val old = listOf("openai","anthropic","openrouter","groq","deepseek","mistral","perplexity","custom")
+        val legacy = c.getSharedPreferences("jarvis_ai_providers", Context.MODE_PRIVATE).edit()
+            .remove("active").remove("cloud_fallback").remove("local_fallback")
+        val encrypted = prefs(c).edit()
+        for (id in old) {
+            legacy.remove("key_$id").remove("model_$id").remove("url_$id")
+            encrypted.remove("key_$id")
+        }
+        check(legacy.commit() && encrypted.commit())
+    }
+
     fun get(c: Context, key: String): String = try {
         prefs(c).getString(key, "") ?: ""
     } catch (e: Exception) {

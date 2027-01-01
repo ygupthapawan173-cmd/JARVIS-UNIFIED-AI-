@@ -24,7 +24,7 @@ internal class ProviderHealth {
     @Synchronized fun order(chain: List<AiProvider>, fast: Boolean, now: Long): List<AiProvider> {
         val available = chain.filter { (stats[it]?.until ?: 0L) <= now }
         if (available.isEmpty()) return chain.take(1)
-        if (!fast || available.first() == AiProvider.CUSTOM) return available
+        if (!fast) return available
         return available.sortedBy { stats[it]?.average ?: 4500L }
     }
 

@@ -52,7 +52,7 @@ object MathSolver {
         )
         if (!reply.ok) {
             val provider = com.jarvis.assistant.ai.AiSettings.active(context).label
-            return Solution("", "The solver ($provider) could not answer. Check Settings > AI Providers and the internet.", reply.error)
+            return Solution("", "The solver ($provider) could not answer. Check Settings > Gemini API key and the internet.", reply.error)
         }
         return Solution(reply.text!!, null, null)
     }

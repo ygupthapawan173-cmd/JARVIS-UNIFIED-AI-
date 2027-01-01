@@ -8,7 +8,7 @@ internal enum class Area(val title: String, val target: String) {
     DEVICE("Device commands", "device command"),
     SEARCH("Web search", "web search"),
     CHAT("Chat", "chat"),
-    PLUGIN("Plugin", "PluginBuilderActivity.kt"),
+    PLUGIN("Plugin", "PluginsActivity.kt"),
     VISION("Screen", "screen detection"),
     PLAN("Planner", "planner"),
     MATH("Math", "calculator"),
@@ -32,8 +32,8 @@ internal enum class Area(val title: String, val target: String) {
         }
 
         fun tool(name: String) = when {
-            name.startsWith("plugin_") || name in setOf("native_development","synthesize_tool") -> PLUGIN
-            name in setOf("war_room","web_search","builtin_chrome_search","search_in_chrome","open_website") -> SEARCH
+            name.startsWith("plugin_") -> PLUGIN
+            name in setOf("web_search","builtin_chrome_search","search_in_chrome","open_website") -> SEARCH
             name in setOf("look_and_answer","click_ui_element","type_text","scroll_screen") -> VISION
             name in setOf("plan_task","run_goal") -> PLAN
             name == "solve_math_visual" -> MATH
@@ -100,34 +100,11 @@ internal object Evolution {
     fun record(c: Context, area: Area?, result: Outcome) {
         if (area == null) return
         runCatching {
-            val log = update(c, Signal(day(), area, result))
-            if (result == Outcome.OK || log.takeLast(60).count { it.area == area && it.outcome == result } >= 3)
-                EvolutionPipeline.schedule(c)
+            update(c, Signal(day(), area, result))
         }
     }
     fun tool(c: Context, name: String, ok: Boolean) =
         record(c, Area.tool(name), if (ok) Outcome.OK else Outcome.ERROR)
 
     fun history(c: Context) = update(c)
-    fun clear(c: Context) {
-        EvolutionPipeline.reset(c)
-        synchronized(this) { prefs(c).edit().clear().apply() }
-    }
-    fun summary(c: Context) = Summary(runCatching { update(c) }.getOrDefault(emptyList()))
-
-    @Synchronized fun voice(c: Context): String {
-        val s = summary(c)
-        if (s.top == null) return ""
-        return "\n[Local Evolution summary, last 30 days, up to 400 observations] " +
-            s.report + "\n" + EvolutionPipeline.forecast(c) + "\nOnly if asked for an evolution report, summarize in the user's language. " +
-            "Counts are observations, not a diagnosis. Never trigger actions from this summary."
-    }
-
-    @Synchronized fun hint(c: Context): String {
-        val p = prefs(c)
-        val s = summary(c)
-        if (!s.actionable || p.getLong("hint",-1L) == day()) return ""
-        p.edit().putLong("hint",day()).apply()
-        return "\n\n${s.focus?.title}లో సమస్య ${s.repeats} సార్లు వచ్చింది. వివరాలకు /evolution"
-    }
 }

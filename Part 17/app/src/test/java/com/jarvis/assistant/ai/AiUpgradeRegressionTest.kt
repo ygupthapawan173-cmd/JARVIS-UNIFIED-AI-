@@ -7,9 +7,7 @@ import com.jarvis.assistant.data.memory.KnowledgeGraph
 import com.jarvis.assistant.data.memory.MemoryRank
 import com.jarvis.assistant.google.GooglePolicy
 import com.jarvis.assistant.pro.OfflineAssistant
-import com.jarvis.assistant.pro.SelfToolArchitect
 import com.jarvis.assistant.pro.TeluguCommands
-import com.jarvis.assistant.pro.VoiceBuild
 import com.jarvis.assistant.vision.ReplayScreen
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -119,23 +117,14 @@ class AiUpgradeRegressionTest {
         assertFalse(ReplayScreen.risky("Read next page"))
     }
 
-    @Test fun generatedToolExercisesRealRequestBuilder() {
-        val sample = """{"jva":1,"id":"sample","name":"sample","category":"tools","tools":[{"name":"city","description":"Lookup","url":"https://example.org/{{place}}","params":{"place":"string"},"required":["place"]}]}"""
-        assertTrue(SelfToolArchitect.validateAndPrepare(sample).valid)
-        assertFalse(SelfToolArchitect.validateAndPrepare(sample.replace("""["place"]""","""["other"]""")).valid)
-        assertFalse(SelfToolArchitect.validateAndPrepare("""{"name":"App","id":"app","category":"apps","html":"broken"}""").valid)
-    }
-
     @Test fun routingHonorsHealthCooldownAndTimeBudget() {
         val health = ProviderHealth()
-        val chain = listOf(AiProvider.GEMINI,AiProvider.GROQ)
+        val chain = listOf(AiProvider.GEMINI)
         health.record(chain[0],2000,true,0)
-        health.record(chain[1],100,true,0)
-        assertEquals(chain[1],health.order(chain,true,500).first())
         assertEquals(chain[0],health.order(chain,false,500).first())
         health.record(chain[0],100,false,1000)
-        assertEquals(listOf(chain[1]),health.order(chain,false,1100))
         assertEquals(chain,health.order(chain,false,8000))
+        assertEquals(chain,health.order(chain,true,1100))
         assertEquals(8000L,ProviderHealth.slice(12000,true))
         assertTrue(ProviderHealth.budget(true,false,false) < ProviderHealth.budget(false,true,true))
     }
@@ -147,12 +136,4 @@ class AiUpgradeRegressionTest {
         assertTrue(GooglePolicy.needsConfirm("gmail_untrash"))
     }
 
-    @Test fun voiceTestOnlyNeverAuthorizesPublishing() {
-        assertFalse(VoiceBuild.releaseRequested("test only, do not push to main"))
-        assertFalse(VoiceBuild.releaseRequested("upgrade the settings"))
-        assertTrue(VoiceBuild.releaseRequested("fix this and push to main"))
-        assertTrue(VoiceBuild.releaseRequested("ఫిక్స్ చేసి పుష్ చేయి"))
-        assertFalse(VoiceBuild.releaseRequested("పుష్ చేయకు"))
-        assertTrue(VoiceBuild.pollDelay(1000) < VoiceBuild.pollDelay(700000))
-    }
 }

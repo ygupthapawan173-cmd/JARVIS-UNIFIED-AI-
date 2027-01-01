@@ -57,18 +57,6 @@ object WebSearchEngine {
                 "Reply in the same language as the question. Do not paste URLs in the text."
         }
 
-        // Part 12: with ChatGPT / Claude / OpenRouter the live results come from DuckDuckGo and the active AI writes the answer.
-        val provider = com.jarvis.assistant.ai.AiSettings.active(appContext)
-        if (provider != com.jarvis.assistant.ai.AiProvider.GEMINI) {
-            val raw = fallbackSearch(query, "search through " + provider.label)
-            if (raw.error != null) return raw
-            val written = com.jarvis.assistant.ai.AiClient.chat(
-                appContext, instruction,
-                listOf(com.jarvis.assistant.ai.AiMessage("user", "Question: " + query + "\n\nWeb results found just now:\n" + raw.answer)),
-                provider, strong = detailed
-            )
-            return if (written.ok) raw.copy(answer = written.text!!, fallback = false) else raw
-        }
 
         val body = JSONObject().apply {
             put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instruction))))
@@ -177,12 +165,6 @@ object WebSearchEngine {
             catch (e: Exception) { RegistryResult(provider, emptyList(), e.javaClass.simpleName) }
         }
 
-    internal suspend fun evolutionSearch(provider: String, topic: String): List<RegistryHit> {
-        val query = if (provider == "GitHub") "android $topic archived:false" else topic
-        val result = searchRegistry(provider, query, 1)
-        check(result.error == null)
-        return result.hits.filterNot { it.detail.endsWith("archived=true") }.take(3)
-    }
 
     suspend fun discoverTools(request: String, keywords: String = request, page: Int = 1): SearchResult = coroutineScope {
         require(request.isNotBlank() && request.length <= 6000 && page in 1..100)

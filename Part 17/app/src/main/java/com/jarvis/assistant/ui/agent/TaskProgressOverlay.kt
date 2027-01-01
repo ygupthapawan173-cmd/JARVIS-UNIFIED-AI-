@@ -10,12 +10,6 @@ import android.view.Gravity
 import android.view.WindowManager
 import android.view.ViewConfiguration
 import android.view.View
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import androidx.webkit.WebViewAssetLoader
-import androidx.webkit.WebViewClientCompat
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -28,9 +22,6 @@ import com.jarvis.assistant.automation.agent.TaskStepStatus
 /** Small task HUD owned by the foreground conversation service. */
 class TaskProgressOverlay(private val context: Context) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private val assetLoader = WebViewAssetLoader.Builder()
-        .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
-        .build()
     private val root = FrameLayout(context).apply {
         setBackgroundColor(Color.TRANSPARENT)
         clipChildren = false
@@ -66,20 +57,6 @@ class TaskProgressOverlay(private val context: Context) {
         progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(8, 9, 12))
         progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(55, 230, 234, 240))
     }
-    private val avatar = WebView(context).apply {
-        setBackgroundColor(Color.TRANSPARENT)
-        settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            cacheMode = WebSettings.LOAD_DEFAULT
-            allowFileAccess = false
-        }
-        webViewClient = object : WebViewClientCompat() {
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                assetLoader.shouldInterceptRequest(request.url)
-        }
-        visibility = View.VISIBLE
-    }
     private val params = WindowManager.LayoutParams(
         minOf(dp(236), context.resources.displayMetrics.widthPixels - dp(16)),
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -92,8 +69,15 @@ class TaskProgressOverlay(private val context: Context) {
         y = dp(90)
     }
     private var attached = false
+    private val avatar = android.widget.TextView(context).apply {
+        text = "U"
+        textSize = 24f
+        gravity = Gravity.CENTER
+        setTextColor(Color.WHITE)
+        contentDescription = "ULTRON task progress"
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(18,20,24)) }
+    }
     private var avatarMode = true
-    private var loadedAvatar = ""
     private var displayedTaskId: String? = null
     private var downRawX = 0f
     private var downRawY = 0f
@@ -106,7 +90,7 @@ class TaskProgressOverlay(private val context: Context) {
 
     init {
         pill.visibility = View.GONE
-        avatar.visibility = View.VISIBLE
+        avatar.visibility = View.GONE
         pill.addView(header)
         pill.addView(title, matchWrap())
         pill.addView(stepRows, matchWrap())
@@ -125,7 +109,7 @@ class TaskProgressOverlay(private val context: Context) {
             return false
         }
         val preferences = JarvisApp.instance.preferences
-        if (snapshot == null && !showIdleAvatar && preferences.taskOverlayMode != "always") {
+        if (snapshot == null && (!showIdleAvatar || preferences.taskOverlayMode != "always")) {
             remove()
             displayedTaskId = null
             return true
@@ -134,15 +118,10 @@ class TaskProgressOverlay(private val context: Context) {
             remove()
             return true
         }
-        val selectedAvatar = preferences.taskOverlayAvatar
-        if (selectedAvatar != loadedAvatar) {
-            loadedAvatar = selectedAvatar
-            avatar.loadUrl("https://appassets.androidplatform.net/assets/overlay-toys/$selectedAvatar.html")
-        }
         val nextTaskId = snapshot?.taskId
         if (displayedTaskId != nextTaskId) {
             displayedTaskId = nextTaskId
-            avatarMode = true
+            avatarMode = snapshot == null
         }
         if (!attached) {
             try {

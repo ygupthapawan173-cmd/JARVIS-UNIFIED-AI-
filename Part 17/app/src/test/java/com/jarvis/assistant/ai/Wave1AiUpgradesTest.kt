@@ -46,30 +46,9 @@ class Wave1AiUpgradesTest {
     }
 
     @Test
-    fun warRoomExtractsSearchQueryAndFormatsEvidence() {
-        val plan = """
-            - Break problem into architecture choices
-            - Evaluate latency & cost tradeoffs
-            SEARCH: best lightweight android vector store
-        """.trimIndent()
-        assertEquals("best lightweight android vector store", AgentWarRoom.extractSearchQuery(plan, "fallback"))
-
-        val brief = AgentWarRoom.buildEvidenceBrief(
-            memories = listOf("User prefers offline-first Android modules"),
-            webAnswer = "SQLite FTS5 works locally without native deps.",
-            sources = listOf("SQLite Docs - https://sqlite.org/fts5.html")
-        )
-        assertTrue(brief.contains("User prefers offline-first Android modules"))
-        assertTrue(brief.contains("SQLite FTS5 works locally"))
-        assertTrue(brief.contains("https://sqlite.org/fts5.html"))
-    }
-
-    @Test
-    fun newAiProviderPresetsResolveCleanly() {
-        assertEquals(AiProvider.GROQ, AiProvider.fromId("groq"))
-        assertEquals(AiProvider.DEEPSEEK, AiProvider.fromId("deepseek"))
-        assertEquals(AiProvider.MISTRAL, AiProvider.fromId("mistral"))
-        assertEquals(AiProvider.PERPLEXITY, AiProvider.fromId("perplexity"))
-        assertTrue(AiProvider.GROQ.defaultBaseUrl.startsWith("https://api.groq.com"))
+    fun retiredProvidersMigrateToGemini() {
+        assertEquals(listOf(AiProvider.GEMINI), AiProvider.values().toList())
+        for (old in listOf("openai","anthropic","openrouter","groq","deepseek","mistral","perplexity","custom"))
+            assertEquals(AiProvider.GEMINI, AiProvider.fromId(old))
     }
 }

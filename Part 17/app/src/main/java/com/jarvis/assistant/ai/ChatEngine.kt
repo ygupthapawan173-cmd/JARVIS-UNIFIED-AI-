@@ -91,12 +91,7 @@ ${SystemKnowledge.build(context)}
         // Dispatch slash commands directly. Commands such as /goal can call the configured AI.
         if (attachment == null && text.startsWith("/")) {
             val id0 = repo.addPending(text)
-            val reply = when (text.trim().lowercase(Locale.ROOT)) {
-                "/evolution" -> Evolution.summary(app).report + "\n" + com.jarvis.assistant.evolution.EvolutionPipeline.report(app)
-                "/evolution clear" -> { Evolution.clear(app); "Evolution history cleared." }
-                else -> CommandRouter.run(app, text)
-            }
-            repo.complete(id0, reply)
+            repo.complete(id0, CommandRouter.run(app, text))
             return
         }
         val shown = buildString {
@@ -144,7 +139,7 @@ ${SystemKnowledge.build(context)}
                 .any { answer.trimStart().startsWith(it, true) })
             val outcome = if (!r.ok) Outcome.ERROR else if (missed) Outcome.UNANSWERED else Outcome.OK
             Evolution.record(app, if (mode == "research") Area.SEARCH else Area.topic(text), outcome)
-            repo.complete(id, answer + if (outcome != Outcome.OK) Evolution.hint(app) else "")
+            repo.complete(id, answer)
             if (r.ok) ChatNotifier.show(app, "ULTRON", answer)
         } catch (e: CancellationException) {
             repo.failPending(id, "\u26A0 Request cancelled. Send it again if needed.")

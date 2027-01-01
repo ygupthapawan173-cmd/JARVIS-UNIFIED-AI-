@@ -33,15 +33,14 @@ object SystemKnowledge {
         return """
 [ULTRON SYSTEM MAP - you can read this app's own setup and help the user configure it]
 Where things are (bottom tabs: Home, Chat, Updates, Settings):
-- Settings > AI Providers: choose Gemini, ChatGPT, Claude, OpenRouter, Groq, DeepSeek, Mistral, Perplexity or a custom OpenAI-compatible server, paste the API key, type the model, tap Test.
-- Settings > Gemini Live API & Model: key and model for the live voice conversation.
 - Settings > Persona & Voice: ULTRON, Girlfriend, Boyfriend and up to 2 custom personas (record a real voice or pick the tone by hand).
 - Settings > Owner Voice: enroll your voice so ULTRON answers only you (stricter threshold = safer).
 - Settings > Plugins: import .jva files or open Plugin Store. Use the ON/OFF switch on installed plugins. Voice refreshes when idle.
 - Settings > Call Assistant: ULTRON answers calls for you (question, favorite numbers, "Now I am" options, SMS-only mode, Diagnostics card).
-- Settings > Routines: silent times (school, office, sleep) and reminders (meals, water). Settings > Live Translator. Settings > Security & Backup (app lock, privacy mode, emergency stop, history, encrypted vault backup).
-- Settings > Plugins: Plugin Store (one tap), Build a plugin with AI, import files. Chat: type /help for commands; the + button adds photos, PDFs, files, Deep thinking and Deep research.
-- Home: Screen share, Memories, Language, Currency (live crypto + fiat), Math (type or add a picture with +), ULTRON Eyes (front or back camera, automatic).
+- Settings > Gemini API key & Live model: one key for voice and chat. Settings > Google & Chat: text model and Google connections.
+- Home > Automation > Routines: silent times (school, office, sleep) and reminders (meals, water). Settings > Live Translator. Settings > Security & Backup (app lock, privacy mode, emergency stop, history, encrypted vault backup).
+- Chat: type /help for commands; the + button adds photos, PDFs, files, Deep thinking and Deep research.
+- Home: Screen share, Memories, Language, Currency (live crypto + fiat), Automation (schedule tasks, Pinky setup and results, recorded and manual task library), ULTRON Eyes (front or back camera, automatic).
 Current setup state:
 $state
 When the user asks how to set something up, read this state, say what is missing and give the exact tap path. Never invent settings that are not in this map.

@@ -662,7 +662,6 @@ class JarvisConversationService : Service() {
                 val availability = listOf(
                     prefs.isTaskOverlayEnabled,
                     PermissionHelper.hasOverlayPermission(this@JarvisConversationService),
-                    prefs.taskOverlayAvatar,
                     prefs.taskOverlayMode,
                     prefs.taskOverlayEdge,
                     appForeground,
@@ -815,8 +814,7 @@ class JarvisConversationService : Service() {
             com.jarvis.assistant.util.PromptGenerator.generateSystemPrompt(
                 personality = preferences.personality,
                 userName = preferences.userName,
-                memoryContext = memoryContext + pendingPlan + Evolution.voice(app) +
-                    "\nWhen asked to check ULTRON for errors and report them, summarize the recorded Evolution observations only. Never start a code change for a read-only question.",
+                memoryContext = memoryContext + pendingPlan,
                 favoriteSong = favSong,
                 userBirthday = preferences.userBirthday,
                 userLocation = preferences.userLocation,
@@ -1967,10 +1965,7 @@ class JarvisConversationService : Service() {
                         // Web search and visual math call Gemini over the network and may need longer.
                         val needsLongTimeout = name == "web_search" || name == "solve_math_visual" ||
                             name == "look_and_answer" || name == "plan_task" ||
-                            name == "run_goal" || name == "war_room" || name == "connector_status" ||
-                            name == "synthesize_tool" ||
-                            name.startsWith("code_") || name.startsWith("plugin_") || name == "qox_backend_report" ||
-                            (name == "native_development" && args.optString("operation") == "discover_tools")
+                            name == "run_goal" || name == "connector_status" || name.startsWith("plugin_")
                         val toolTimeoutMs = when (name) {
                             "macro_manage", "smart_automation" -> 780_000L
                             "click_ui_element", "type_text", "scroll_screen", "press_key", "open_app", "open_website", "search_in_chrome" ->
@@ -2081,111 +2076,6 @@ class JarvisConversationService : Service() {
                 val result = JSONObject()
 
                 when (name) {
-                    "native_development" -> {
-                        val operation = args.optString("operation", "")
-                        val request = requestTranscript.trim()
-                        val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
-                        val native = com.jarvis.assistant.pro.NativeCandidate
-                        if (com.jarvis.assistant.pro.VoiceBuild.reportOnly(request) &&
-                            operation !in setOf("read_source","discover_tools","discover_features","plan_features")) {
-                            val locked = keyguard?.isDeviceLocked == true
-                            result.put("success", !locked)
-                            result.put("message", if (locked) "Unlock to read the ULTRON error report."
-                                else com.jarvis.assistant.pro.VoiceBuild.localReport(applicationContext))
-                            result.put("system_directive","Read-only diagnostics. Briefly summarize recorded issues in the user's language. Do not open the builder, generate changes or run any further tools.")
-                        } else if (operation == "discover_tools" && request.isNotBlank() && request.length <= 6000) {
-                            try {
-                                val report = com.jarvis.assistant.util.WebSearchEngine.discoverTools(
-                                    request, args.optString("search_keywords", request), args.optInt("page", 1))
-                                result.put("success", report.error == null)
-                                result.put("verified", false)
-                                result.put("message", report.answer.ifBlank { report.error ?: "No results." })
-                                result.put("sources", org.json.JSONArray().apply {
-                                    report.sources.forEach { source -> put(JSONObject().put("title", source.title).put("url", source.uri)) }
-                                })
-                                result.put("untrusted_content", true)
-                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (e: Exception) {
-                                result.put("success", false)
-                                result.put("message", e.message ?: "Tool discovery failed.")
-                            }
-                        } else if (operation == "create_plugin" && request.isNotBlank() && request.length <= 6000) {
-                            if (keyguard?.isDeviceLocked == true) {
-                                result.put("success", false)
-                                result.put("message", "Unlock before creating the requested plugin.")
-                            } else {
-                                val category = args.optString("plugin_category", "tools")
-                                    .takeIf { it in setOf("tools", "apps", "games", "skills", "coding") } ?: "tools"
-                                val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
-                                val intent = Intent(this@JarvisConversationService, screen)
-                                    .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_PLUGIN_REQUEST, request)
-                                    .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_PLUGIN_CATEGORY, category)
-                                val launched = withContext(Dispatchers.Main) {
-                                    com.jarvis.assistant.util.ActivityLauncherHelper.startActivitySafely(this@JarvisConversationService, intent)
-                                }
-                                result.put("success", launched)
-                                result.put("verified", false)
-                                result.put("message", if (launched) "Plugin creation requested. The builder will generate the draft using configured coding keys. No plugin installation or runtime test verified."
-                                    else "Could not open Plugin Builder.")
-                                result.put("system_directive", "Do not click install or execution confirmation buttons. Do not claim the plugin was created until the builder reports that.")
-                            }
-                        } else if (operation in setOf("discover_features", "plan_features") && request.isNotBlank() && request.length <= 6000) {
-                            try {
-                                val report = if (operation == "discover_features") native.featureDiscoveryReport()
-                                    else native.featurePlanReport(args.optString("feature_ids", ""))
-                                result.put("success", true)
-                                result.put("verified", false)
-                                result.put("message", report)
-                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (e: Exception) {
-                                result.put("success", false)
-                                result.put("message", e.message ?: "Read-only feature planning failed.")
-                            }
-                        } else if (operation == "prepare_features" && request.isNotBlank() && request.length <= 6000) {
-                            try {
-                                val selected = native.resolveSelectedFeatures(request, args.optString("feature_ids", ""))
-                                val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
-                                val intent = Intent(this@JarvisConversationService, screen)
-                                    .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_OPERATION, "add_feature")
-                                    .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_REQUEST, request)
-                                    .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_FEATURE_IDS, selected.ids.joinToString(","))
-                                val queued = com.jarvis.assistant.pro.VoiceBuild.accept(applicationContext, intent)
-                                result.put("success", queued)
-                                result.put("verified", false)
-                                result.put("message", if (queued)
-                                    "Started in the background. Check Development for test results. Publishing requires authorization."
-                                    else "Unlock the phone, check GitHub and the coding provider, and make sure no build is active.")
-                                result.put("system_directive", "Tell the user once, in Telugu, that it started by itself if success is true. Do not open a screen, do not ask for permission, and do not claim the update is installed.")
-                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (e: Exception) {
-                                result.put("success", false)
-                                result.put("message", e.message ?: "Feature selection failed.")
-                            }
-                        } else if (operation !in native.voiceOperations || request.isBlank() || request.length > 6000) {
-                            result.put("success", false)
-                            result.put("message", "An explicit spoken native development request (up to 6000 characters) is required. Ask the user to repeat it.")
-                        } else {
-                            val screen = com.jarvis.assistant.ui.part12.PluginBuilderActivity::class.java
-                            val path = native.voicePath(args.optString("path", ""), operation == "read_source")
-                            val intent = Intent(this@JarvisConversationService, screen)
-                                .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_OPERATION, operation)
-                                .putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_REQUEST, request)
-                            if (path != null) intent.putExtra(com.jarvis.assistant.ui.part12.PluginBuilderActivity.EXTRA_VOICE_PATH, path)
-                            val queued = operation != "read_source" && com.jarvis.assistant.pro.VoiceBuild.accept(applicationContext, intent)
-                            if (queued) {
-                                result.put("success", true)
-                                result.put("verified", false)
-                                result.put("message", "Started in the background. Check Development for test results. Publishing requires authorization.")
-                                result.put("system_directive", "Tell the user once, in Telugu, that the upgrade started by itself. Do not open a screen, do not ask for permission, and do not claim it is installed.")
-                            } else if (operation == "read_source") {
-                                result.put("success", false)
-                                result.put("message", "Reading source still needs the review screen. Say the change you want instead, and it can run without a window.")
-                            } else {
-                                result.put("success", false)
-                                result.put("message", "Unlock the phone, check GitHub and the coding provider, and make sure no build is active.")
-                            }
-                        }
-                    }
                     "open_app" -> {
                         val appName = args.optString("app_name", "")
                         val appNumber = if (args.has("app_number")) args.optInt("app_number", 1) else null
@@ -2797,13 +2687,6 @@ class JarvisConversationService : Service() {
                     }
 
 
-                    "qox_open_terminal" -> {
-                        val opened = com.jarvis.assistant.pro.QuantProAccess.allowsTool(applicationContext, name) &&
-                            !isAutonomousTaskRunning &&
-                            com.jarvis.assistant.pro.QuantOpenIntent.openFromSpeech(applicationContext,requestTranscript)
-                        result.put("success",opened)
-                        result.put("message",if(opened) "Sovereign Terminal opened." else "Explicit foreground voice request required; say Open Trading Terminal.")
-                    }
                     else -> {
                         val handledByFeatures = com.jarvis.assistant.automation.features.FeatureTools.execute(
                             applicationContext, name, args, result

@@ -29,13 +29,20 @@ class ScheduledTasksActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeManager.applyTheme(this)
         super.onCreate(savedInstanceState)
-        col = UiKit.page(this, "Schedule")
+        col = UiKit.page(this, "Automation")
     }
 
     override fun onResume() { super.onResume(); render() }
 
     private fun render() {
         col.removeAllViews()
+        val tabs = LinearLayout(this)
+        tabs.addView(UiKit.chip(this, "Schedule", true) {})
+        tabs.addView(UiKit.chip(this, "Routines", false) {
+            startActivity(android.content.Intent(this, RoutinesActivity::class.java))
+        })
+        tabs.addView(UiKit.chip(this, "Task library", false) { taskLibrary() })
+        col.addView(android.widget.HorizontalScrollView(this).apply { addView(tabs) })
         col.addView(UiKit.button(this,"Pinky · Setup and results") {
             startActivity(android.content.Intent(this,PinkyActivity::class.java))
         })
@@ -68,6 +75,39 @@ class ScheduledTasksActivity : AppCompatActivity() {
             c.addView(row)
             col.addView(c)
         }
+    }
+
+    private var replaying = false
+
+    private fun taskLibrary() {
+        val entries = mutableListOf<Pair<String, Boolean>>()
+        com.jarvis.assistant.automation.accessibility.TeachTask.names(this).forEach { entries.add(it to true) }
+        val manual = com.jarvis.assistant.pro.MacroStore.list(this)
+        for (i in 0 until manual.length()) {
+            val name = manual.optJSONObject(i)?.optString("name").orEmpty()
+            if (name.isNotBlank()) entries.add(name to false)
+        }
+        val labels = entries.map { (name, taught) -> (if (taught) "Recorded · " else "Manual · ") + name }
+        val dialog = AlertDialog.Builder(this).setTitle("Task library").setNegativeButton("Close", null)
+        if (entries.isEmpty()) dialog.setMessage("No saved tasks. Use /teach followed by a task name to record one.")
+        else dialog.setItems(labels.toTypedArray()) { _, i ->
+            val (name, taught) = entries[i]
+            if (replaying) return@setItems
+            AlertDialog.Builder(this).setTitle(labels[i]).setNegativeButton("Cancel", null)
+                .setPositiveButton("Replay") { _, _ ->
+                    if (!replaying) lifecycleScope.launch {
+                        replaying = true
+                        val result = org.json.JSONObject()
+                        try {
+                            if (taught) com.jarvis.assistant.automation.accessibility.TeachTask.replay(this@ScheduledTasksActivity, name, result)
+                            else com.jarvis.assistant.pro.MacroStore.run(this@ScheduledTasksActivity, name, result)
+                            android.widget.Toast.makeText(this@ScheduledTasksActivity, result.optString("message", "No result reported"), android.widget.Toast.LENGTH_LONG).show()
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { android.widget.Toast.makeText(this@ScheduledTasksActivity, "Replay interrupted", android.widget.Toast.LENGTH_LONG).show() }
+                        finally { replaying = false }
+                    }
+                }.show()
+        }
+        dialog.show()
     }
 
     private fun edit() {

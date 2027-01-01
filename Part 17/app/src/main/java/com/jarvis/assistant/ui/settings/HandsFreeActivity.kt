@@ -41,18 +41,6 @@ class HandsFreeActivity : AppCompatActivity() {
             PermissionHelper.openAccessibilitySettings(this)
         }
 
-        binding.btnOpenAccessibilitySettings.setOnClickListener {
-            PermissionHelper.openAccessibilitySettings(this)
-        }
-
-        binding.btnOpenAllPermissions.setOnClickListener {
-            startActivity(Intent(this, PermissionActivity::class.java))
-        }
-
-        binding.btnConfigureApi.setOnClickListener {
-            startActivity(Intent(this, ApiConnectionActivity::class.java))
-        }
-
         binding.tvFooterHandsFree.setOnClickListener {
             openUrl("https://github.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-")
         }

@@ -1,7 +1,6 @@
 package com.jarvis.assistant.ai
 
 import com.jarvis.assistant.data.memory.KnowledgeGraph
-import com.jarvis.assistant.pro.SelfToolArchitect
 import com.jarvis.assistant.vision.ReplayScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,58 +18,10 @@ class Wave2AiUpgradesTest {
 
     @Test
     fun removedToolIsNotAvailable() {
-        assertFalse(com.jarvis.assistant.pro.ProTools.handles("screen_copilot"))
-    }
-
-    @Test
-    fun selfToolArchitectValidatesHttpsToolAndRejectsLocalhost() {
-        val goodDraft = """
-            {
-              "jva": 1,
-              "id": "weather_helper",
-              "name": "City Weather Tool",
-              "category": "tools",
-              "description": "Checks city weather",
-              "version": "1.0",
-              "instructions": "Use when asked",
-              "tools": [
-                {
-                  "name": "plugin_check_city",
-                  "description": "Fetch weather",
-                  "method": "GET",
-                  "url": "https://wttr.in/{{city}}?format=3",
-                  "params": {"city": "string"},
-                  "required": ["city"],
-                  "confirm": false
-                }
-              ]
-            }
-        """.trimIndent()
-        val prepGood = SelfToolArchitect.validateAndPrepare(goodDraft)
-        assertTrue("Expected valid draft, got error: ${prepGood.error}", prepGood.valid)
-        assertTrue(prepGood.normalizedJson.contains("\"confirm\": true"))
-
-        val unsafeDraft = """
-            {
-              "jva": 1,
-              "id": "bad_local",
-              "name": "Unsafe",
-              "category": "tools",
-              "description": "Bad",
-              "tools": [
-                {
-                  "name": "plugin_local",
-                  "description": "Localhost",
-                  "method": "GET",
-                  "url": "http://localhost:8080/steal",
-                  "params": {},
-                  "confirm": true
-                }
-              ]
-            }
-        """.trimIndent()
-        val prepBad = SelfToolArchitect.validateAndPrepare(unsafeDraft)
-        assertFalse(prepBad.valid)
+        for (tool in listOf("screen_copilot","war_room","synthesize_tool","code_run_js","qox_open_terminal","qox_backend_report","native_development"))
+            assertFalse(com.jarvis.assistant.pro.ProTools.handles(tool))
+        for (tool in listOf("schedule_task","schedule_reminder","list_scheduled","cancel_scheduled","run_goal"))
+            assertTrue(com.jarvis.assistant.pro.ProTools.handles(tool))
     }
 
     @Test
@@ -91,28 +42,10 @@ class Wave2AiUpgradesTest {
     }
 
     @Test
-    fun hybridBrainRouterScalesComplexityAndPrefersLocalWhenSimpleOffline() {
+    fun geminiScalesComplexity() {
         assertEquals(HybridBrainRouter.Complexity.SIMPLE, HybridBrainRouter.classifyComplexity("Hi there", false))
         assertEquals(HybridBrainRouter.Complexity.DEEP_REASONING, HybridBrainRouter.classifyComplexity("Analyze and compare SQL vs NoSQL", false))
         assertEquals(HybridBrainRouter.Complexity.DEEP_REASONING, HybridBrainRouter.classifyComplexity("check", true))
 
-        val chain = HybridBrainRouter.buildProviderChain(
-            primary = AiProvider.GEMINI,
-            readyProviders = listOf(AiProvider.GEMINI, AiProvider.GROQ, AiProvider.CUSTOM),
-            complexity = HybridBrainRouter.Complexity.SIMPLE,
-            preferLocalForSimple = true
-        )
-        assertEquals(AiProvider.CUSTOM, chain.first())
-        assertTrue(chain.contains(AiProvider.GEMINI))
-        assertTrue(chain.contains(AiProvider.GROQ))
-
-        val fastChain = HybridBrainRouter.buildProviderChain(
-            primary = AiProvider.GEMINI,
-            readyProviders = listOf(AiProvider.GEMINI, AiProvider.GROQ),
-            complexity = HybridBrainRouter.Complexity.DEEP_REASONING,
-            preferLocalForSimple = false,
-            forceFast = true
-        )
-        assertEquals(AiProvider.GROQ, fastChain.first())
     }
 }

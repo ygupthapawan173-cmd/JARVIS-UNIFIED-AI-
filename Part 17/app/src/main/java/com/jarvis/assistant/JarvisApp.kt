@@ -14,6 +14,7 @@ import com.jarvis.assistant.data.preferences.AppPreferences
 import com.jarvis.assistant.data.preferences.YouTubePreferences
 import com.jarvis.assistant.data.repository.ChatRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +65,21 @@ class JarvisApp : Application() {
         instance = this
         if (com.jarvis.assistant.updates.StartupGuard.arm(this)) return
         preferences = AppPreferences(this)
+        // Only retire jobs and credentials belonging to modules removed in 9.1.8.
+        val cleanup = getSharedPreferences("retired_modules", MODE_PRIVATE)
+        if (!cleanup.getBoolean("v918", false)) appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val ctx = this@JarvisApp
+                ctx.getSystemService(android.app.job.JobScheduler::class.java)?.cancel(7412)
+                androidx.work.WorkManager.getInstance(ctx)
+                    .cancelAllWorkByTag("com.jarvis.assistant.pro.VoiceBuildWorker").result.get()
+                for (name in listOf("jarvis_secure_native_ci", "jarvis_coding_secrets", "quant_alert_job", "evolution_pipeline_1")) {
+                    check(ctx.deleteSharedPreferences(name))
+                }
+                com.jarvis.assistant.ai.SecureStore.forgetRetiredProviders(ctx)
+                cleanup.edit().putBoolean("v918",true).apply()
+            }.onFailure { android.util.Log.w("Ultron","Module cleanup will retry at next launch") }
+        }
         val boot = runCatching {
             android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.BOOT_COUNT)
         }.getOrNull().orEmpty().ifBlank { "0" }
@@ -112,7 +128,6 @@ class JarvisApp : Application() {
                 startedActivities++
                 if (startedActivities == 1) {
                     _isAppForeground.value = true
-                    com.jarvis.assistant.evolution.EvolutionPipeline.schedule(this@JarvisApp)
                 }
             }
             override fun onActivityResumed(activity: android.app.Activity) {

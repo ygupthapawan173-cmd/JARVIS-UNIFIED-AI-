@@ -131,14 +131,15 @@ class SettingsFragment : Fragment() {
             showEditNameDialog()
         }
 
-        // Voice Status Chip on Profile Card -> Opens Voice Enrollment
-        binding.chipProfileVoiceStatus.setOnClickListener {
-            startActivity(Intent(requireContext(), VoiceEnrollmentActivity::class.java))
-        }
 
         // Section 1: AI & Voice Intelligence
         binding.rowOwnerVoice.setOnClickListener {
-            startActivity(Intent(requireContext(), VoiceEnrollmentActivity::class.java))
+            AlertDialog.Builder(requireContext()).setTitle("Owner voices")
+                .setItems(arrayOf("Enroll primary voice", "Manage owner profiles")) { _, index ->
+                    val screen = if (index == 0) VoiceEnrollmentActivity::class.java
+                        else com.jarvis.assistant.ui.part12.OwnerVoicesActivity::class.java
+                    startActivity(Intent(requireContext(), screen))
+                }.show()
         }
 
         binding.rowLanguage.setOnClickListener {
@@ -160,17 +161,11 @@ class SettingsFragment : Fragment() {
             startActivity(Intent(requireContext(), ApiConnectionActivity::class.java))
         }
 
-        binding.rowMemory.setOnClickListener {
-            startActivity(Intent(requireContext(), MemoryActivity::class.java))
-        }
 
         binding.rowAiProviders.setOnClickListener {
             startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.AiProvidersActivity::class.java))
         }
-        binding.rowOwnerVoices.setOnClickListener { startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.OwnerVoicesActivity::class.java)) }
-        binding.rowSchedule.setOnClickListener { startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.ScheduledTasksActivity::class.java)) }
         binding.rowSecurity.setOnClickListener { startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.SecurityActivity::class.java)) }
-        binding.rowRoutines.setOnClickListener { startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.RoutinesActivity::class.java)) }
         binding.rowTranslator.setOnClickListener { startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.TranslatorActivity::class.java)) }
         binding.rowCallAssistant.setOnClickListener {
             startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.CallAssistantActivity::class.java))
@@ -184,7 +179,15 @@ class SettingsFragment : Fragment() {
         }
 
         binding.rowOverlayAvatars.setOnClickListener {
-            startActivity(Intent(requireContext(), OverlayAvatarActivity::class.java))
+            val prefs = JarvisApp.instance.preferences
+            AlertDialog.Builder(requireContext()).setTitle("Task progress")
+                .setSingleChoiceItems(arrayOf("Off", "During tasks", "Always"),
+                    if (!prefs.isTaskOverlayEnabled) 0 else if (prefs.taskOverlayMode == "always") 2 else 1
+                ) { dialog, which ->
+                    prefs.isTaskOverlayEnabled = which != 0
+                    prefs.taskOverlayMode = if (which == 2) "always" else "working"
+                    dialog.dismiss()
+                }.show()
         }
 
         binding.rowApplications.setOnClickListener {

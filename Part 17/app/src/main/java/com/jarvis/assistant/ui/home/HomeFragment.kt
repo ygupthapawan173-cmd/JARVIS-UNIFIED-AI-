@@ -45,7 +45,6 @@ class HomeFragment : Fragment() {
         } else {
             android.widget.Toast.makeText(requireContext(), R.string.eyes_need_permission, android.widget.Toast.LENGTH_SHORT).show()
         }
-        refreshEyesPill()
     }
 
     private var isPageLoaded = false
@@ -124,14 +123,9 @@ class HomeFragment : Fragment() {
             startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.ScheduledTasksActivity::class.java))
         }
 
-        binding.tvEyesToggle.visibility = View.GONE   // Part 12: Eyes are automatic, no button
         if (!com.jarvis.assistant.vision.CameraEyes.hasPermission(requireContext()) &&
             com.jarvis.assistant.vision.CameraEyes.isEnabled(requireContext())) {
             eyesPermissionLauncher.launch(Manifest.permission.CAMERA)
-        }
-        refreshEyesPill()
-        viewLifecycleOwner.lifecycleScope.launch {
-            com.jarvis.assistant.vision.CameraEyes.active.collect { refreshEyesPill() }
         }
 
         // Weather Card Click -> Refresh or Request Permission
@@ -261,32 +255,6 @@ class HomeFragment : Fragment() {
         }
     }
 
-    private fun toggleEyes() {
-        val ctx = requireContext()
-        if (com.jarvis.assistant.vision.CameraEyes.isEnabled(ctx)) {
-            com.jarvis.assistant.vision.CameraEyes.setEnabled(ctx, false)
-            android.widget.Toast.makeText(ctx, R.string.eyes_toast_off, android.widget.Toast.LENGTH_SHORT).show()
-        } else if (!com.jarvis.assistant.vision.CameraEyes.hasPermission(ctx)) {
-            eyesPermissionLauncher.launch(Manifest.permission.CAMERA)
-            return
-        } else {
-            com.jarvis.assistant.vision.CameraEyes.setEnabled(ctx, true)
-            android.widget.Toast.makeText(ctx, R.string.eyes_toast_on, android.widget.Toast.LENGTH_SHORT).show()
-        }
-        refreshEyesPill()
-    }
-
-    private fun refreshEyesPill() {
-        if (_binding == null || !isAdded) return
-        val ctx = requireContext()
-        val on = com.jarvis.assistant.vision.CameraEyes.isEnabled(ctx)
-        binding.tvEyesToggle.text = getString(if (on) R.string.eyes_on else R.string.eyes_off)
-        val tv = android.util.TypedValue()
-        val attr = if (on) R.attr.themeAccent else R.attr.themeTextSecondary
-        if (ctx.theme.resolveAttribute(attr, tv, true)) {
-            binding.tvEyesToggle.setTextColor(tv.data)
-        }
-    }
 
     private fun setOrbPowerSaving() {
         val orb = _binding?.orbWebView ?: return
@@ -316,7 +284,6 @@ class HomeFragment : Fragment() {
         val power = requireContext().getSystemService(android.os.PowerManager::class.java)
         uiPolicy.powerSaving(power?.isPowerSaveMode == true, android.os.SystemClock.elapsedRealtime())
         setOrbRendering(true)
-        refreshEyesPill()
         com.jarvis.assistant.util.ThemeManager.applyDynamicBackground(binding.root)
         renderTaskFallback(com.jarvis.assistant.automation.agent.AgentTaskEngine.taskState.value)
         setOrbTheme(preferences.appTheme, preferences.customThemeColor)

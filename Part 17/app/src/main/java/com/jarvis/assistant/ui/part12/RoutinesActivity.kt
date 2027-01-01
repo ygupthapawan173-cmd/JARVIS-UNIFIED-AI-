@@ -36,8 +36,9 @@ class RoutinesActivity : AppCompatActivity() {
 
     private fun render() {
         col.removeAllViews()
+        col.addView(UiKit.button(this, "‹ Schedule and task library") { finish() })
         col.addView(UiKit.label(this, "Silent times switch the phone to silent / vibrate / do-not-disturb on the days and hours you choose. " +
-            "Reminders notify you (and your PC) at fixed times or every few hours.", 12f, muted = true))
+            "Reminders notify you at fixed times or every few hours.", 12f, muted = true))
 
         // permissions
         if (!RoutineScheduler.hasPolicyAccess(this) || (Build.VERSION.SDK_INT >= 31 && !(getSystemService(Context.ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms())) {

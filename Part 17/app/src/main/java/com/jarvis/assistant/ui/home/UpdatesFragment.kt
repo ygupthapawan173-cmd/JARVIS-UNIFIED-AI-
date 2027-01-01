@@ -42,7 +42,7 @@ class UpdatesFragment : Fragment() {
             FeatureNotice("Voice", "Telugu offline commands",
                 "Try బ్యాటరీ ఎంత ఉంది or ఐదు నిమిషాల టైమర్ పెట్టు. Offline voice needs an installed Telugu speech model."),
             FeatureNotice("Connections", "Check your accounts",
-                "Use /connections for read access checks. Configure Google, GitHub and model fallback in AI Providers.")
+                "Use /connections for read access checks. Configure Google in Settings → Google & Chat.")
         )
         val list = binding.updatesList
         list.removeAllViews()
@@ -95,7 +95,7 @@ class UpdatesFragment : Fragment() {
                         }
                         if (apk == null) {
                             android.widget.Toast.makeText(ctx, "No newer signed release", android.widget.Toast.LENGTH_LONG).show()
-                        } else if (isResumed && !isHidden && com.jarvis.assistant.pro.VoiceBuild.unlocked(ctx)) {
+                        } else if (isResumed && !isHidden && ctx.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == false) {
                             SecureApkUpdater.openInstaller(ctx, apk)
                         } else {
                             android.widget.Toast.makeText(ctx, "Update ready. Tap Check update to install.", android.widget.Toast.LENGTH_LONG).show()

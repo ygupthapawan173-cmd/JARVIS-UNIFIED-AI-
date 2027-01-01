@@ -1,19 +1,15 @@
 package com.jarvis.assistant.pro
+
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.Assert.*
 import org.junit.runner.RunWith
+
+/** Keep the existing Android CI entry point and verify retirement on device. */
 @RunWith(AndroidJUnit4::class)
 class QuantKeylessMigrationTest {
-    @Test fun deletesOnlyLegacyQuantDataPreferences() {
-        val context=InstrumentationRegistry.getInstrumentation().targetContext
-        for(name in QuantKeylessMigration.legacyPreferences) context.getSharedPreferences(name,0).edit().putString("fixture","old").commit()
-        val unrelated=context.getSharedPreferences("quant_keyless_migration_test_unrelated",0)
-        unrelated.edit().putString("fixture","keep").commit()
-        assertTrue(QuantKeylessMigration.clear(context))
-        for(name in QuantKeylessMigration.legacyPreferences) assertTrue(context.getSharedPreferences(name,0).all.isEmpty())
-        assertEquals("keep",unrelated.getString("fixture",null))
-        unrelated.edit().clear().commit()
-    }
+    private val ctx get() = InstrumentationRegistry.getInstrumentation().targetContext
+    @Test fun existingInstallBlocked() { assertTrue(!JvaPlugins.isEnabled(ctx,"jarvis_quant_omega_x")) }
+    @Test fun cannotReactivate() { assertTrue(JvaPlugins.setEnabled(ctx,"jarvis_quant_omega_x",true) != null) }
 }

@@ -13,17 +13,15 @@ import java.util.Locale
 
 /**
  * Part 11 tools: Vision, Smart Planning, Automation (reminders and scheduled tasks),
- * Coding Agent and Plugin listing. All of them are exposed to Gemini as function declarations so they work
+ * and Plugin listing. All of them are exposed to Gemini as function declarations so they work
  * in any spoken language.
  */
 object ProTools {
 
     private val NAMES = setOf(
-        "look_and_answer", "plan_task", "run_goal", "war_room", "background_goal", "connector_status",
-        "synthesize_tool", "knowledge_graph",
+        "look_and_answer", "plan_task", "run_goal", "background_goal", "connector_status",
+        "plugin_list", "knowledge_graph",
         "schedule_reminder", "schedule_task", "list_scheduled", "cancel_scheduled",
-        "code_list_files", "code_read_file", "code_write_file", "code_edit_file", "code_delete_file", "code_run_js",
-        "plugin_list", "qox_open_terminal", "qox_record_research", "qox_track_levels", "qox_backend_report"
     )
 
     fun handles(name: String): Boolean = name in NAMES
@@ -58,18 +56,6 @@ object ProTools {
             "Runs ULTRON's Autonomous Goal Engine: breaks a multi-step objective into a tracked ledger, executes tools safely with approval gates, recovers from errors, and returns a verified synthesis.",
             mapOf("objective" to p("STRING", "The complete goal the user wants ULTRON to accomplish.")),
             listOf("objective")
-        ),
-        FeatureTools.decl(
-            "war_room",
-            "Convenes ULTRON's 4-agent War Room (Planner, Researcher, Builder, Critic & Verifier) to analyze complex technical, strategic, or coding problems with anti-hallucination verification.",
-            mapOf("objective" to p("STRING", "The problem, architecture decision, or deep question.")),
-            listOf("objective")
-        ),
-        FeatureTools.decl(
-            "synthesize_tool",
-            "Self-Coding Architect: drafts, validates, repairs, and installs a new .jva skill/tool/offline-app plugin with SecurityGate approval and auto-rollback protection.",
-            mapOf("request" to p("STRING", "Description of the tool, helper skill, or mini offline app to build.")),
-            listOf("request")
         ),
         FeatureTools.decl(
             "knowledge_graph",
@@ -112,49 +98,7 @@ object ProTools {
             mapOf("number" to p("INTEGER", "1-based number shown by list_scheduled.")),
             listOf("number")
         ),
-        FeatureTools.decl("code_list_files", "Lists files in the Coding Agent workspace on the phone."),
-        FeatureTools.decl(
-            "code_read_file",
-            "Reads a file from the Coding Agent workspace.",
-            mapOf("path" to p("STRING", "Relative path, e.g. app/main.js.")),
-            listOf("path")
-        ),
-        FeatureTools.decl(
-            "code_write_file",
-            "Creates or overwrites a source file in the Coding Agent workspace with complete, working code.",
-            mapOf(
-                "path" to p("STRING", "Relative path, e.g. calc/index.js."),
-                "content" to p("STRING", "The full file content.")
-            ),
-            listOf("path", "content")
-        ),
-        FeatureTools.decl(
-            "code_edit_file",
-            "Edits an existing workspace file by replacing exactly one occurrence of old_text with new_text.",
-            mapOf(
-                "path" to p("STRING", "Relative path."),
-                "old_text" to p("STRING", "Exact existing text (must appear once)."),
-                "new_text" to p("STRING", "Replacement text.")
-            ),
-            listOf("path", "old_text", "new_text")
-        ),
-        FeatureTools.decl(
-            "code_delete_file",
-            "Deletes a workspace file. The user is asked to allow it first.",
-            mapOf("path" to p("STRING", "Relative path.")),
-            listOf("path")
-        ),
-        FeatureTools.decl(
-            "code_run_js",
-            "Runs JavaScript in a safe offline sandbox and returns console output; use it to test functions with assert(cond, msg).",
-            mapOf("code" to p("STRING", "JavaScript code. Use console.log for output and assert() for tests.")),
-            listOf("code")
-        ),
         FeatureTools.decl("plugin_list", "Lists the installed user plugins (extra tools) and what each one does."),
-        FeatureTools.decl("qox_open_terminal", "Open the separate Sovereign trading terminal only when the user explicitly asks to OPEN or SHOW the trading terminal/dashboard/screen. Never call automatically after analysis. ULTRON Pro only."),
-        FeatureTools.decl("qox_record_research", "Record a concise market research note in the local terminal journal after the user explicitly requests stock or crypto analysis. Do not open the screen. Label uncertain or unavailable data; do not store secrets or raw conversation.", mapOf("market" to p("STRING", "NSE, BSE or CRYPTO"), "symbol" to p("STRING", "Asset ticker"), "note" to p("STRING", "Concise research, source/time, conditions and uncertainty; not a verified signal")), listOf("market", "symbol", "note")),
-        FeatureTools.decl("qox_track_levels", "Save hypothetical price levels ONLY when the user explicitly requests tracking specified levels. Does not place orders or open screen. No automatic alerts. Do not invent missing levels.", mapOf("market" to p("STRING","NSE, BSE or CRYPTO"), "symbol" to p("STRING","Ticker"), "direction" to p("STRING","LONG or SHORT"), "entry" to p("NUMBER","Explicit entry level"), "target" to p("NUMBER","Explicit target level"), "stop" to p("NUMBER","Explicit stop level")), listOf("market","symbol","direction","entry","target","stop")),
-        FeatureTools.decl("qox_backend_report","Fetch keyless research evidence for an explicit request. Crypto uses public closed candles and local cache; NSE/BSE use imported authorized historical datasets; NFT uses public Solana collection snapshots or authorized historical imports. No data credentials or server. Never claim live stock or NFT data. Does not open terminal.",mapOf("market" to p("STRING","NSE, BSE, CRYPTO or NFT; use NIFTY50 or BANKNIFTY for NSE index"),"symbol" to p("STRING","Asset ticker, Solana collection slug or imported NFT collection identifier")),listOf("market","symbol"))
     )
 
     suspend fun execute(context: Context, name: String, args: JSONObject, result: JSONObject): Boolean {
@@ -181,22 +125,6 @@ object ProTools {
                     result.put("message", run.text.take(3500))
                 }
             }
-            "war_room" -> {
-                val obj = args.optString("objective", "").trim()
-                if (obj.isEmpty()) FeatureTools.fail(result, "Provide an objective for war_room.")
-                else {
-                    val report = com.jarvis.assistant.ai.AgentWarRoom.convene(context, obj, fastMode = true)
-                    result.put("success", report.success).put("message", report.finalAnswer.take(3500))
-                }
-            }
-            "synthesize_tool" -> {
-                val req = args.optString("request", "").trim()
-                if (req.isEmpty()) FeatureTools.fail(result, "Describe what tool or skill to synthesize.")
-                else {
-                    val install = SelfToolArchitect.install(context, req, fastMode = true)
-                    result.put("success", install.ok).put("message", install.message.take(3500))
-                }
-            }
             "knowledge_graph" -> {
                 val action = args.optString("action", "query").lowercase(Locale.ROOT).trim()
                 if (action == "add") {
@@ -216,29 +144,7 @@ object ProTools {
             "schedule_task" -> schedule(context, "task", args, result)
             "list_scheduled" -> listScheduled(context, result)
             "cancel_scheduled" -> cancelScheduled(context, args, result)
-            "code_list_files" -> codeList(context, result)
-            "code_read_file" -> codeRead(context, args, result)
-            "code_write_file" -> codeWrite(context, args, result)
-            "code_edit_file" -> codeEdit(context, args, result)
-            "code_delete_file" -> codeDelete(context, args, result)
-            "code_run_js" -> codeRunJs(context, args, result)
             "plugin_list" -> pluginList(context, result)
-            "qox_open_terminal" -> FeatureTools.fail(result,"Use an explicit voice request in the foreground: Open Trading Terminal.")
-            "qox_backend_report" -> {
-                val evidence = QuantBackendClient.analyzeEvidence(context,args.optString("market").uppercase(Locale.ROOT),args.optString("symbol").uppercase(Locale.ROOT))
-                if (evidence == null) FeatureTools.fail(result,"No valid research evidence available. Check market, symbol or imported historical data.")
-                else if (evidence.optString("status") == "research_unavailable") FeatureTools.fail(result,evidence.toString())
-                else FeatureTools.ok(result,evidence.toString())
-            }
-            "qox_track_levels" -> {
-                if (QuantJournal.trackLevels(context,args.optString("market"),args.optString("symbol"),args.optString("direction"),args.optDouble("entry"),args.optDouble("target"),args.optDouble("stop"))) FeatureTools.ok(result,"Hypothetical levels saved. No orders or automatic alerts.")
-                else FeatureTools.fail(result,"Invalid market, ticker or level ordering.")
-            }
-            "qox_record_research" -> {
-                if (QuantJournal.recordResearch(context, args.optString("market"), args.optString("symbol"), args.optString("note"))) {
-                    FeatureTools.ok(result, "Research note saved locally. Terminal remains closed.")
-                } else FeatureTools.fail(result, "Missing or invalid market research fields.")
-            }
         }
         return true
     }
@@ -384,79 +290,6 @@ object ProTools {
         ScheduleManager.cancel(context, items[number - 1].id)
         FeatureTools.ok(result, "Cancelled.")
     }
-
-    // ------------------------------------------------------------------ coding agent
-
-    private fun codeList(context: Context, result: JSONObject) {
-        val files = CodeWorkspace.list(context)
-        result.put("success", true)
-        result.put("files", if (files.isEmpty()) "(the workspace is empty)" else files.joinToString("\n"))
-    }
-
-    private fun codeRead(context: Context, args: JSONObject, result: JSONObject) {
-        val text = CodeWorkspace.read(context, args.optString("path", ""))
-        if (text == null) {
-            FeatureTools.fail(result, "File not found or path not allowed.")
-        } else {
-            result.put("success", true)
-            result.put("content", text)
-        }
-    }
-
-    private suspend fun codeWrite(context: Context, args: JSONObject, result: JSONObject) {
-        val path = args.optString("path", "").trim()
-        val content = args.optString("content", "")
-        if (path.isEmpty()) {
-            FeatureTools.fail(result, "Which file?")
-            return
-        }
-        if (CodeWorkspace.exists(context, path)) {
-            val ok = SecurityGate.approve(context, "Overwrite a file in the coding workspace", path, false)
-            if (!ok) {
-                FeatureTools.fail(result, "The user did not allow overwriting this file.")
-                return
-            }
-        }
-        val error = CodeWorkspace.write(context, path, content)
-        if (error != null) FeatureTools.fail(result, error)
-        else FeatureTools.ok(result, "Saved " + path + " (" + content.length + " characters).")
-    }
-
-    private suspend fun codeEdit(context: Context, args: JSONObject, result: JSONObject) {
-        val path = args.optString("path", "").trim()
-        val ok = SecurityGate.approve(context, "Edit a file in the coding workspace", path, false)
-        if (!ok) {
-            FeatureTools.fail(result, "The user did not allow this edit.")
-            return
-        }
-        val error = CodeWorkspace.edit(context, path, args.optString("old_text", ""), args.optString("new_text", ""))
-        if (error != null) FeatureTools.fail(result, error) else FeatureTools.ok(result, "Edited " + path + ".")
-    }
-
-    private suspend fun codeDelete(context: Context, args: JSONObject, result: JSONObject) {
-        val path = args.optString("path", "").trim()
-        val ok = SecurityGate.approve(context, "DELETE a file in the coding workspace", path, true)
-        if (!ok) {
-            FeatureTools.fail(result, "The user did not allow deleting this file.")
-            return
-        }
-        if (CodeWorkspace.delete(context, path)) FeatureTools.ok(result, "Deleted " + path + ".")
-        else FeatureTools.fail(result, "File not found.")
-    }
-
-    private suspend fun codeRunJs(context: Context, args: JSONObject, result: JSONObject) {
-        val code = args.optString("code", "")
-        if (code.isBlank()) {
-            FeatureTools.fail(result, "No code to run.")
-            return
-        }
-        val output = JsSandbox.run(context, code)
-        result.put("success", !output.startsWith("ERROR"))
-        result.put("output", output.ifBlank { "(no output)" })
-        result.put("message", "Ran in an offline JavaScript sandbox. Tell the user whether the tests passed.")
-    }
-
-    // ------------------------------------------------------------------ plugins
 
     private fun pluginList(context: Context, result: JSONObject) {
         val packages = JvaPlugins.list(context).filter { QuantProAccess.allowsPlugin(context, it.id) }

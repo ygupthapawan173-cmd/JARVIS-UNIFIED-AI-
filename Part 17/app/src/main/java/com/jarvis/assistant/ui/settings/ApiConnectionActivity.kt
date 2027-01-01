@@ -154,7 +154,6 @@ class ApiConnectionActivity : AppCompatActivity() {
         }
 
         com.jarvis.assistant.ai.AiSettings.setKey(this, com.jarvis.assistant.ai.AiProvider.GEMINI, key)
-        preferences.apiKey = key
         preferences.aiModel = selectedModel
         preferences.customEndpoint = customEp
         com.jarvis.assistant.background.JarvisConversationService.clearLiveError()

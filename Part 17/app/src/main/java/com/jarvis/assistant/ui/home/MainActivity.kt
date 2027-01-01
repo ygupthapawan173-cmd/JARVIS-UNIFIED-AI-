@@ -181,7 +181,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         com.jarvis.assistant.util.ThemeManager.applyDynamicBackground(binding.rootMainLayout)
-        com.jarvis.assistant.ui.part12.LoadingOverlay.show(this)
         if (!com.jarvis.assistant.ui.part12.OnboardingActivity.isDone(this)) {
             startActivity(android.content.Intent(this, com.jarvis.assistant.ui.part12.OnboardingActivity::class.java))
         }

@@ -64,7 +64,7 @@ object GoogleTools {
     private fun connect(context: Context, result: JSONObject) {
         val intent = Intent(context, GoogleConnectActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (runCatching { context.startActivity(intent) }.isFailure) {
-            FeatureTools.fail(result, "Could not open Google sign-in. Open AI Providers and tap Connect Google.")
+            FeatureTools.fail(result, "Could not open Google sign-in. Open Google & Chat and tap Connect Google.")
             return
         }
         result.put("success", false)

@@ -183,23 +183,11 @@ class OnboardingActivity : AppCompatActivity() {
 
     private fun apiCard(): View {
         val (scroll, col) = page()
-        heading(col, "Connect an AI", "An API key is needed. Paste one from any provider; you can add more later in Settings > AI Providers.")
-        val chipScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        val row1 = LinearLayout(this)
-        chipScroll.addView(row1)
+        heading(col, "Connect Gemini", "One Gemini API key connects voice, chat and research.")
         val box = UiKit.card(this)
         val keyInput: EditText = UiKit.input(this, provider.keyHint, AiSettings.key(this, provider), secret = true)
-        fun chips() {
-            row1.removeAllViews()
-            AiProvider.values().forEach { p ->
-                row1.addView(UiKit.chip(this, p.label.substringBefore(" ("), p == provider) { provider = p; keyInput.setText(AiSettings.key(this, p)); keyInput.hint = p.keyHint; chips() })
-            }
-        }
-        chips()
-        col.addView(chipScroll)
         box.addView(keyInput)
         col.addView(box)
-        col.addView(UiKit.label(this, "Live voice conversation runs on Gemini, so a Gemini key unlocks it. Chat and research work with any provider.", 11f, muted = true))
         val msg = UiKit.label(this, "", 12f, muted = true)
         col.addView(msg)
         var saved = false

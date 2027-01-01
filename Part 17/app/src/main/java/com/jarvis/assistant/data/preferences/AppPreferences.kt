@@ -44,7 +44,6 @@ class AppPreferences(context: Context) {
         private const val KEY_LANGUAGE = "key_language"
         private const val KEY_SILENT_EXECUTION_MODE = "key_silent_execution_mode"
         private const val KEY_TASK_OVERLAY_ENABLED = "key_task_overlay_enabled"
-        private const val KEY_TASK_OVERLAY_AVATAR = "key_task_overlay_avatar"
         private const val KEY_TASK_OVERLAY_MODE = "key_task_overlay_mode"
         private const val KEY_TASK_OVERLAY_EDGE = "key_task_overlay_edge"
         private const val KEY_TASK_OVERLAY_FREE_POSITION = "key_task_overlay_free_position"
@@ -311,12 +310,6 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_TASK_OVERLAY_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_TASK_OVERLAY_ENABLED, value).apply()
 
-    var taskOverlayAvatar: String
-        get() = prefs.getString(KEY_TASK_OVERLAY_AVATAR, "ghost") ?: "ghost"
-        set(value) {
-            val available = listOf("alien", "blob", "cat", "circle", "cloud", "droid", "drop", "flower", "ghost", "hexagon", "mech", "pebble", "pill", "puddle", "square", "star", "triangle")
-            prefs.edit().putString(KEY_TASK_OVERLAY_AVATAR, value.takeIf { it in available } ?: "ghost").apply()
-        }
 
     /** always keeps the avatar visible while the service is alive; working limits it to active tasks. */
     var taskOverlayMode: String
