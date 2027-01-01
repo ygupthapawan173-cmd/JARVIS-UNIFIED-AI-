@@ -39,12 +39,12 @@ object JvaPlugins {
         enabled && allowed && !RetiredPlugins.isRetired(id)
 
     fun isEnabled(context: Context, id: String): Boolean =
-        ID_RE.matches(id) && active(id, switches(context).getBoolean(id, true), QuantProAccess.allowsPlugin(context, id))
+        ID_RE.matches(id) && active(id, switches(context).getBoolean(id, true), PluginAccess.allowsPlugin(context, id))
 
     @Synchronized
     fun setEnabled(context: Context, id: String, enabled: Boolean): String? {
         if (!ID_RE.matches(id) || RetiredPlugins.isRetired(id)) return "Invalid plugin."
-        if (enabled && !QuantProAccess.allowsPlugin(context, id)) return QuantProAccess.REQUIRED_MESSAGE
+        if (enabled && !PluginAccess.allowsPlugin(context, id)) return PluginAccess.REQUIRED_MESSAGE
         val installed = list(context).firstOrNull { it.id == id } ?: return "Plugin is not installed."
         if (enabled && installed.toolNames.isNotEmpty()) {
             val names = PluginManager.list(context).map { it.name }.toSet()
@@ -64,7 +64,7 @@ object JvaPlugins {
     @Synchronized
     fun repairTools(context: Context, id: String): String? {
         if (!ID_RE.matches(id) || RetiredPlugins.isRetired(id)) return "Invalid plugin."
-        if (!QuantProAccess.allowsPlugin(context, id)) return QuantProAccess.REQUIRED_MESSAGE
+        if (!PluginAccess.allowsPlugin(context, id)) return PluginAccess.REQUIRED_MESSAGE
         return try {
             val local = rawText(context, id) ?: return "Plugin is not installed."
             val others = list(context).filter { it.id != id }.flatMap { it.toolNames }.toSet()
@@ -96,7 +96,7 @@ object JvaPlugins {
         val id = o.optString("id", "").trim().lowercase()
         if (!ID_RE.matches(id)) return "\"id\" must be 2-40 characters: a-z, 0-9, _ or -."
         if (RetiredPlugins.isRetired(id)) return RetiredPlugins.MESSAGE
-        if (!QuantProAccess.allowsPlugin(context, id)) return QuantProAccess.REQUIRED_MESSAGE
+        if (!PluginAccess.allowsPlugin(context, id)) return PluginAccess.REQUIRED_MESSAGE
         if (o.optString("name", "").isBlank()) return "\"name\" is required."
         if (o.optString("html", "").length > 1_500_000) return "The html part is too big (limit about 1.5 MB)."
         val tools = o.optJSONArray("tools") ?: JSONArray()
@@ -137,9 +137,9 @@ object JvaPlugins {
         return null
     }
 
-    // A generated network plugin is a draft, never an executable installation.
+    // Validate the network tool schema before accepting imported definitions.
     // Keep this separate from the existing offline local-revision policy.
-    internal fun validateGeneratedToolDraft(text: String): String? = try {
+    internal fun validateToolSchema(text: String): String? = try {
         require(text.toByteArray(Charsets.UTF_8).size <= 1_048_576) { "Plugin draft exceeds 1 MiB." }
         val tokener = org.json.JSONTokener(text)
         val o = tokener.nextValue() as? JSONObject ?: error("Expected a JVA object.")
@@ -179,7 +179,7 @@ object JvaPlugins {
             require(tool.optBoolean("confirm", false)) { "Generated executable tools require explicit execution review." }
         }
         null
-    } catch (e: Exception) { e.message ?: "Invalid generated plugin draft." }
+    } catch (e: Exception) { e.message ?: "Invalid plugin schema." }
 
     // Imported and hybrid public tool packages may contain an offline HTML editor.
     // Preserve that HTML exactly during tool revisions; do not send it to the coding provider.
@@ -213,7 +213,7 @@ object JvaPlugins {
         val validation = JSONObject(projected.toString())
         val checks = validation.getJSONArray("tools")
         for (i in 0 until checks.length()) checks.getJSONObject(i).put("confirm", true)
-        validateGeneratedToolDraft(validation.toString())?.let { error(it) }
+        validateToolSchema(validation.toString())?.let { error(it) }
         return projected.toString()
     }
 
@@ -231,9 +231,6 @@ object JvaPlugins {
             tool.getString("name") to tool.toString()
         }
     }
-
-    internal fun validateToolRevision(previous: String, next: String): String? =
-        validateToolRevision(previous, next, false)
 
     private fun validateToolRevision(previous: String, next: String, restore: Boolean): String? = try {
         val before = toolDefinitions(previous)
@@ -274,27 +271,6 @@ object JvaPlugins {
         null
     } catch (e: Exception) { e.message ?: "Invalid offline HTML revision." }
 
-    internal fun mergeHybridHtmlRevision(previous: String, generated: String): String {
-        val tokener = org.json.JSONTokener(generated)
-        val result = tokener.nextValue() as? JSONObject ?: error("Expected an HTML revision object.")
-        require(tokener.nextClean() == '\u0000' && result.keys().asSequence().toSet() == setOf("html")) {
-            "Only the HTML field may be generated."
-        }
-        require(result.opt("html") is String) { "HTML must be a string." }
-        val html = result.getString("html").trim()
-        require(html.length in 1..1_000_000 &&
-            Regex("(?is)<html(?:\\s|>)").containsMatchIn(html) &&
-            Regex("(?i)</html\\s*>").containsMatchIn(html)) {
-            "Return a complete offline HTML document."
-        }
-        val merged = JSONObject(previous).put("html", html).toString(2)
-        validateHybridHtmlRevision(previous, merged)?.let { error(it) }
-        return merged
-    }
-
-    internal fun validateReviewedToolRevision(previous: String, next: String): String? =
-        validateReviewedToolRevision(previous, next, false)
-
     private fun validateReviewedToolRevision(previous: String, next: String, restore: Boolean): String? {
         return try {
             val before = JSONObject(previous)
@@ -305,26 +281,6 @@ object JvaPlugins {
         } catch (e: Exception) { e.message ?: "Invalid plugin revision." }
     }
 
-    internal fun mergeToolRevision(previous: String, generated: String): String {
-        val before = toolDefinitions(previous)
-        validateGeneratedToolDraft(generated)?.let { error(it) }
-        val next = JSONObject(generated)
-        val tools = next.getJSONArray("tools")
-        for (i in 0 until tools.length()) {
-            val tool = tools.getJSONObject(i)
-            val original = before[tool.getString("name")] ?: continue
-            val prior = JSONObject(original)
-            val normalized = JSONObject(original).put("confirm", true)
-            // Compare JSON values structurally rather than relying on the model's field ordering.
-            if (canonicalToolJson(normalized) == canonicalToolJson(tool)) tools.put(i, prior)
-        }
-        val old = JSONObject(previous)
-        if (old.has("html")) next.put("html", old.getString("html"))
-        val merged = next.toString(2)
-        validateToolRevision(previous, merged)?.let { error(it) }
-        return merged
-    }
-
     private fun canonicalToolJson(value: Any?): String = when (value) {
         is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") {
             JSONObject.quote(it) + ":" + canonicalToolJson(value.get(it))
@@ -333,10 +289,6 @@ object JvaPlugins {
         is String -> JSONObject.quote(value)
         else -> value?.toString() ?: "null"
     }
-
-    @Synchronized
-    fun installReviewedToolRevision(context: Context, expectedPrevious: String, next: String): String? =
-        installReviewedToolRevision(context, expectedPrevious, next, false)
 
     private fun installReviewedToolRevision(context: Context, expectedPrevious: String, next: String, restore: Boolean): String? {
         return try {

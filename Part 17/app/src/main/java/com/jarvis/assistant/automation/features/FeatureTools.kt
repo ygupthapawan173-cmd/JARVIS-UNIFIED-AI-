@@ -73,7 +73,7 @@ object FeatureTools {
     fun declarations(): List<JSONObject> =
         baseDeclarations() + MoreTools.declarations() + BotFeatures.declarations() + TaskTools.declarations() +
             com.jarvis.assistant.google.GoogleTools.declarations() + com.jarvis.assistant.pro.ProTools.declarations().filter {
-            com.jarvis.assistant.pro.QuantProAccess.allowsTool(com.jarvis.assistant.JarvisApp.instance, it.optString("name"))
+            com.jarvis.assistant.pro.PluginAccess.allowsTool(com.jarvis.assistant.JarvisApp.instance, it.optString("name"))
         } +
             com.jarvis.assistant.pro.PluginManager.declarations(com.jarvis.assistant.JarvisApp.instance)
 

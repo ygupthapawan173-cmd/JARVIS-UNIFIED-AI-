@@ -289,7 +289,7 @@ object PluginManager {
     // Keep list() complete for updates and ownership checks. Runtime callers use this filtered view.
     internal fun active(context: Context): List<Plugin> = synchronized(JvaPlugins) {
         val blocked = JvaPlugins.disabledTools(JvaPlugins.list(context)) { JvaPlugins.isEnabled(context, it) }
-        list(context).filter { it.name !in blocked && QuantProAccess.allowsTool(context, it.name) }
+        list(context).filter { it.name !in blocked && PluginAccess.allowsTool(context, it.name) }
     }
 
     fun declarations(context: Context): List<JSONObject> {
@@ -376,8 +376,8 @@ object PluginManager {
     }
 
     suspend fun execute(context: Context, toolName: String, args: JSONObject, result: JSONObject) {
-        if (!QuantProAccess.allowsTool(context, toolName)) {
-            FeatureTools.fail(result, QuantProAccess.REQUIRED_MESSAGE)
+        if (!PluginAccess.allowsTool(context, toolName)) {
+            FeatureTools.fail(result, PluginAccess.REQUIRED_MESSAGE)
             return
         }
         val plugin = active(context).firstOrNull { "plugin_" + it.name == toolName }

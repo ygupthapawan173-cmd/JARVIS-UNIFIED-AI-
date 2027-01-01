@@ -94,7 +94,7 @@ object ProTools {
         FeatureTools.decl("list_scheduled", "Lists all scheduled reminders and tasks with their numbers."),
         FeatureTools.decl(
             "cancel_scheduled",
-            "Cancels a scheduled reminder or task by its number from list_scheduled.",
+            "Call list_scheduled first. Cancel the selected number. Cancelling a recurring reminder removes the whole series, so verify that intent.",
             mapOf("number" to p("INTEGER", "1-based number shown by list_scheduled.")),
             listOf("number")
         ),
@@ -103,8 +103,8 @@ object ProTools {
 
     suspend fun execute(context: Context, name: String, args: JSONObject, result: JSONObject): Boolean {
         if (!handles(name)) return false
-        if (!QuantProAccess.allowsTool(context, name)) {
-            FeatureTools.fail(result, QuantProAccess.REQUIRED_MESSAGE)
+        if (!PluginAccess.allowsTool(context, name)) {
+            FeatureTools.fail(result, PluginAccess.REQUIRED_MESSAGE)
             return true
         }
         when (name) {
@@ -266,7 +266,7 @@ object ProTools {
     }
 
     private fun listScheduled(context: Context, result: JSONObject) {
-        val items = ScheduleStore.load(context)
+        val items = ScheduleDirectory.voiceList(context).map { it.item }
         if (items.isEmpty()) {
             FeatureTools.ok(result, "Nothing is scheduled.")
             return
@@ -282,17 +282,12 @@ object ProTools {
 
     private fun cancelScheduled(context: Context, args: JSONObject, result: JSONObject) {
         val number = args.optInt("number", 0)
-        val items = ScheduleStore.load(context)
-        if (number < 1 || number > items.size) {
-            FeatureTools.fail(result, "There is no scheduled item with that number.")
-            return
-        }
-        ScheduleManager.cancel(context, items[number - 1].id)
-        FeatureTools.ok(result, "Cancelled.")
+        if (ScheduleDirectory.cancelNumber(context, number)) FeatureTools.ok(result, "Cancelled.")
+        else FeatureTools.fail(result, "No matching current entry. List schedules again before cancelling.")
     }
 
     private fun pluginList(context: Context, result: JSONObject) {
-        val packages = JvaPlugins.list(context).filter { QuantProAccess.allowsPlugin(context, it.id) }
+        val packages = JvaPlugins.list(context).filter { PluginAccess.allowsPlugin(context, it.id) }
         val plugins = packages.map {
             it.name + (if (JvaPlugins.isEnabled(context, it.id)) " [ON]" else " [OFF]")
         } + PluginManager.active(context).map { "plugin_" + it.name + ": " + it.description }

@@ -12,9 +12,9 @@ android {
         applicationId = "com.jarvis.assistant"
         minSdk = 26
         targetSdk = 34
-        // 388 is reserved for recovery from 9.1.9.
-        versionCode = 389
-        versionName = "9.1.10"
+        // 390 is reserved for recovery from 9.1.10.
+        versionCode = 391
+        versionName = "9.1.11"
 
         // Keep x86 emulator coverage on debug builds. Publish one ARM64 APK.
         if (project.findProperty("ultronArm64") == "true") {

@@ -9,7 +9,7 @@ import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.jarvis.assistant.pro.ScheduleManager
-import com.jarvis.assistant.pro.ScheduleStore
+import com.jarvis.assistant.pro.ScheduleDirectory
 import com.jarvis.assistant.pro.ScheduledTaskLauncher
 import com.jarvis.assistant.util.ThemeManager
 import java.text.SimpleDateFormat
@@ -39,15 +39,16 @@ class ScheduledTasksActivity : AppCompatActivity() {
         })
         tabs.addView(UiKit.chip(this, "Task library", false) { taskLibrary() })
         col.addView(android.widget.HorizontalScrollView(this).apply { addView(tabs) })
-        col.addView(UiKit.label(this, "Some tasks need an unlocked screen. Tasks from the retired bridge are now reminders.",12f, muted = true))
+        col.addView(UiKit.label(this, "Some tasks need an unlocked screen. Repeating reminders are listed by their next occurrence. Deleting one removes the series.",12f, muted = true))
         col.addView(UiKit.button(this, "+ Schedule a task") { edit() })
         val fmt = SimpleDateFormat("EEE, d MMM yyyy  HH:mm", Locale.getDefault())
-        val items = ScheduleStore.load(this).sortedBy { it.atMillis }
+        val items = ScheduleDirectory.list(this)
         if (items.isEmpty()) col.addView(UiKit.label(this, "Nothing scheduled.", 13f, muted = true))
-        for (it in items) {
+        for (entry in items) {
+            val it = entry.item
             val c = UiKit.card(this)
             c.addView(UiKit.label(this, (if (it.type == "task") "\u25B6 " else "\u23F0 ") + it.text, 15f, bold = true))
-            c.addView(UiKit.label(this, fmt.format(Date(it.atMillis)) + (if (it.repeat != "none") "  \u00B7  repeats " + it.repeat else "") + "  \u00B7  " + (if (it.type == "task") "ULTRON does it" else "reminder"), 12f, muted = true))
+            c.addView(UiKit.label(this, fmt.format(Date(it.atMillis)) + (if (it.repeat != "none") "  \u00B7  repeats " + it.repeat else "") + "  \u00B7  " + (if (it.type == "task") "Scheduled task" else "reminder"), 12f, muted = true))
             val row = LinearLayout(this)
             if (it.type == "task") {
                 val item = it
@@ -55,7 +56,7 @@ class ScheduledTasksActivity : AppCompatActivity() {
                     ScheduledTaskLauncher.launch(this,item.text)
                 })
             }
-            row.addView(UiKit.chip(this, "Delete", false) { ScheduleManager.cancel(this, it.id); render() })
+            row.addView(UiKit.chip(this, "Delete", false) { ScheduleDirectory.cancel(this, entry); render() })
             c.addView(row)
             col.addView(c)
         }
@@ -104,7 +105,7 @@ class ScheduledTasksActivity : AppCompatActivity() {
         fun redraw() {
             box.removeAllViews(); box.addView(what)
             val k = LinearLayout(this)
-            k.addView(UiKit.chip(this, "ULTRON does it", kind == "task") { kind = "task"; redraw() })
+            k.addView(UiKit.chip(this, "Scheduled task", kind == "task") { kind = "task"; redraw() })
             k.addView(UiKit.chip(this, "Reminder only", kind == "reminder") { kind = "reminder"; redraw() })
             box.addView(k)
             box.addView(UiKit.button(this, "Date and time: " + fmt.format(cal.time)) {

@@ -99,7 +99,7 @@ class PluginsActivity : AppCompatActivity() {
         val items = JvaPlugins.list(this)
         val registered = com.jarvis.assistant.pro.PluginManager.list(this).map { it.name }.toSet()
         val health = items.associate { p ->
-            val allowed = com.jarvis.assistant.pro.QuantProAccess.allowsPlugin(this, p.id)
+            val allowed = com.jarvis.assistant.pro.PluginAccess.allowsPlugin(this, p.id)
             p.id to PluginHealth.inspect(p.toolNames, registered, JvaPlugins.isEnabled(this, p.id), allowed)
         }
         if (items.isEmpty()) col.addView(UiKit.label(this, "No plugins yet.", 13f, muted = true))

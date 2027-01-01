@@ -29,7 +29,7 @@ class LocalRevisionTest {
     @Test fun officialRawCatalogProducesSafePluginUrls() {
         val source = PluginStoreActivity.DEFAULT_SOURCE
         val listing = PluginStoreActivity.rawIndexListing(source,
-            """{"schemaVersion":1,"files":["veela_emotional_core.jva","universal_tool_studio_rw.jva"]}""")
+            """{"schemaVersion":1,"files":["veela_emotional_core.jva","daily_planner.jva"]}""")
         assertEquals(2, listing.length())
         assertEquals("file", listing.getJSONObject(0).getString("type"))
         assertEquals("https://raw.githubusercontent.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/main/plugin-store/veela_emotional_core.jva",

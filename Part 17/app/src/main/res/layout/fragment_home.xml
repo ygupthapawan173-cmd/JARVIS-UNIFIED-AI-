@@ -97,7 +97,7 @@
         </LinearLayout>
 
 
-        <LinearLayout android:id="@+id/btnMathQuick" android:layout_width="0dp" android:layout_height="76dp" android:layout_weight="1" android:layout_marginStart="3dp" android:layout_marginEnd="0dp" android:background="@drawable/bg_jarvis_action_card" android:orientation="vertical" android:gravity="center" android:paddingStart="4dp" android:paddingEnd="4dp" android:clickable="true" android:focusable="true">
+        <LinearLayout android:id="@+id/btnAutomationQuick" android:layout_width="0dp" android:layout_height="76dp" android:layout_weight="1" android:layout_marginStart="3dp" android:layout_marginEnd="0dp" android:background="@drawable/bg_jarvis_action_card" android:orientation="vertical" android:gravity="center" android:paddingStart="4dp" android:paddingEnd="4dp" android:clickable="true" android:focusable="true">
 
             <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_pro_bolt" app:tint="?attr/themeAccent" android:importantForAccessibility="no"/>
 

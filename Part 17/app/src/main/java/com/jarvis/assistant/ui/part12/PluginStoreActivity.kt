@@ -15,7 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.jarvis.assistant.pro.JvaPlugins
 import com.jarvis.assistant.pro.PluginImporter
-import com.jarvis.assistant.pro.QuantProAccess
+import com.jarvis.assistant.pro.PluginAccess
 import com.jarvis.assistant.pro.RetiredPlugins
 import com.jarvis.assistant.util.ThemeManager
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +35,7 @@ class PluginStoreActivity : AppCompatActivity() {
 
     companion object {
         internal const val DEFAULT_SOURCE = "ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/plugin-store"
-        internal const val FEATURED_FILE = "universal_tool_studio_rw.jva"
+        internal const val FEATURED_FILE = "daily_planner.jva"
         internal const val RAW_INDEX_FILE = "index.json"
         private const val DEFAULT_RAW_BASE = "https://raw.githubusercontent.com/ygupthapawan173-cmd/JARVIS-UNIFIED-AI-/main/plugin-store/"
         internal fun rawIndexUrl(source: String): String? =
@@ -344,7 +344,7 @@ class PluginStoreActivity : AppCompatActivity() {
     }
 
     private fun eligible(id: String, category: String) =
-        !RetiredPlugins.isStoreRetired(id, category) && QuantProAccess.allowsPlugin(this, id)
+        !RetiredPlugins.isStoreRetired(id, category) && PluginAccess.allowsPlugin(this, id)
 
     private fun newer(p: Item) = local[p.id]?.let {
         com.jarvis.assistant.pro.PluginReleasePolicy.newer(p.version, it.version)

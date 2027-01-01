@@ -1,20 +1,13 @@
 {
   "schemaVersion": 1,
   "files": [
-    "bug_hunter.jva",
     "daily_planner.jva",
     "jarvis_ayurveda_intelligence.jva",
-    "jarvis_development_studio.jva",
-    "jarvis_feature_discovery.jva",
     "jarvis_knowledge_discovery.jva",
     "jarvis_plugin_update_manager.jva",
     "jarvis_proactive_advisor.jva",
-    "jarvis_quant_omega_x.jva",
-    "jarvis_source_reader.jva",
     "jarvis_voice_interruption.jva",
-    "pro_coder.jva",
     "study_buddy.jva",
-    "universal_intelligence_keyless.jva",
-    "universal_tool_studio_rw.jva"
+    "universal_intelligence_keyless.jva"
   ]
 }

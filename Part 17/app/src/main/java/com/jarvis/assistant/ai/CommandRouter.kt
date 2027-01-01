@@ -8,7 +8,6 @@ import com.jarvis.assistant.JarvisApp
 import com.jarvis.assistant.automation.appfunctions.AppFunctionsStatus
 import com.jarvis.assistant.call.CallAssistantStore
 import com.jarvis.assistant.pro.JvaPlugins
-import com.jarvis.assistant.routine.Routine
 import com.jarvis.assistant.routine.RoutineStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -36,7 +35,7 @@ Commands (type them in chat):
 /memory <word>        search what I remember
 /status <option|off>  set "Now I am ..." (e.g. /status Sleeping)
 /remind HH:mm <text>  one-time reminder today/tomorrow
-/schedule HH:mm <task>  ULTRON DOES the task at that time (add 'daily' at the end to repeat)
+/schedule HH:mm <task>  request a task at that time (add 'daily' at the end to repeat)
 /note <text>   /notes   /notes clear
 /todo add <task>   /todo   /todo done <number>
 /weather <city>
@@ -141,7 +140,8 @@ Commands (type them in chat):
         if (h > 23 || min > 59) return "That is not a time."
         val cal = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, min); set(Calendar.SECOND, 0) }
         if (cal.timeInMillis <= System.currentTimeMillis()) cal.add(Calendar.DAY_OF_YEAR, 1)
-        RoutineStore.put(c, Routine("once_" + RoutineStore.newId(), "reminder", "Reminder", setOf(cal.get(Calendar.DAY_OF_WEEK)), h * 60 + min, 0, "", m.groupValues[3], 0, true))
+        val item = com.jarvis.assistant.pro.ScheduleManager.create(c, "reminder", m.groupValues[3], cal.timeInMillis, "none")
+        if (com.jarvis.assistant.pro.ScheduleStore.find(c, item.id) != item) return "Could not verify the reminder."
         return "Reminder set for " + RoutineStore.fmt(h * 60 + min) + (if (cal.get(Calendar.DAY_OF_YEAR) != Calendar.getInstance().get(Calendar.DAY_OF_YEAR)) " tomorrow" else " today") + ": " + m.groupValues[3]
     }
 
@@ -153,8 +153,10 @@ Commands (type them in chat):
         if (text.endsWith(" daily", true)) { repeat = "daily"; text = text.dropLast(6).trim() } else if (text.endsWith(" weekly", true)) { repeat = "weekly"; text = text.dropLast(7).trim() }
         val cal = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, min); set(Calendar.SECOND, 0) }
         if (cal.timeInMillis <= System.currentTimeMillis()) cal.add(Calendar.DAY_OF_YEAR, 1)
-        com.jarvis.assistant.pro.ScheduleManager.create(c, "task", text, cal.timeInMillis, repeat)
-        return "Scheduled for " + java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault()).format(cal.time) + (if (repeat != "none") " ($repeat)" else "") + ": " + text
+        if (text.isBlank()) return "Enter a task to schedule."
+        val item = com.jarvis.assistant.pro.ScheduleManager.create(c, "task", text, cal.timeInMillis, repeat)
+        if (com.jarvis.assistant.pro.ScheduleStore.find(c, item.id) != item) return "Could not verify the task."
+        return "Scheduled for " + java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault()).format(cal.time) + (if (repeat != "none") " ($repeat)" else "") + ": " + text + ". Some actions require an unlocked screen."
     }
 
     private fun todo(c: Context, arg: String): String {

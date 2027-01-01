@@ -119,7 +119,7 @@ class HomeFragment : Fragment() {
             startActivity(Intent(requireContext(), com.jarvis.assistant.ui.currency.CurrencyActivity::class.java))
         }
 
-        binding.btnMathQuick.setOnClickListener {
+        binding.btnAutomationQuick.setOnClickListener {
             startActivity(Intent(requireContext(), com.jarvis.assistant.ui.part12.ScheduledTasksActivity::class.java))
         }
 

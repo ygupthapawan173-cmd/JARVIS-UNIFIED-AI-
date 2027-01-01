@@ -26,7 +26,7 @@ class PluginActivationTest {
 
     @Test fun retiredPackagesAndPersonaRulesStillWin() {
         assertFalse(JvaPlugins.active("veela", true, true))
-        assertFalse(JvaPlugins.active(QuantProAccess.PLUGIN_ID, true, false))
+        assertFalse(JvaPlugins.active(PluginAccess.PLUGIN_ID, true, false))
         assertFalse(JvaPlugins.active("alpha", false, true))
         assertTrue(JvaPlugins.active("alpha", true, true))
     }
