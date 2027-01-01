@@ -3,17 +3,17 @@ package com.jarvis.assistant.evolution
 import android.content.Context
 import java.util.Locale
 
-internal enum class Area(val title: String, val target: String) {
-    VOICE("Voice", "JarvisConversationService.kt"),
-    DEVICE("Device commands", "device command"),
-    SEARCH("Web search", "web search"),
-    CHAT("Chat", "chat"),
-    PLUGIN("Plugin", "PluginsActivity.kt"),
-    VISION("Screen", "screen detection"),
-    PLAN("Planner", "planner"),
-    MATH("Math", "calculator"),
-    MONEY("Currency", "currency"),
-    WEATHER("Weather", "WeatherTool.kt");
+internal enum class Area(val title: String) {
+    VOICE("Voice"),
+    DEVICE("Device commands"),
+    SEARCH("Web search"),
+    CHAT("Chat"),
+    PLUGIN("Plugin"),
+    VISION("Screen"),
+    PLAN("Planner"),
+    MATH("Math"),
+    MONEY("Currency"),
+    WEATHER("Weather");
 
     companion object {
         fun topic(input: String): Area {
@@ -69,10 +69,7 @@ internal class Summary(events: List<Signal>) {
     val report = if (events.isEmpty()) "ఇంకా డేటా లేదు." else buildString {
         append("Top area · ${top?.title} (${top?.let { counts[it] }})\nErrors · $errors    Unanswered · $missed")
         if (issues != null) append("\n${focus?.title} · $kind × $repeats")
-        if (actionable) append("\n${focus?.title}లో సమస్య మళ్లీ వచ్చింది. కారణం పరిశీలించండి.")
     }
-    val request get() = "Investigate ${focus?.target}: observed $kind $repeats times. " +
-        "Check existing behavior first. Reproduce before changing anything. If confirmed, make a minimal fix and add a regression test. Preserve existing controls."
 }
 
 internal object Evolution {

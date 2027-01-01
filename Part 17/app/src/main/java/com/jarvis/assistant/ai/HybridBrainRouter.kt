@@ -1,7 +1,5 @@
 package com.jarvis.assistant.ai
 
-import android.content.Context
-import java.util.Locale
 
 object HybridBrainRouter {
 
@@ -9,7 +7,6 @@ object HybridBrainRouter {
 
     data class RoutePlan(
         val complexity: Complexity,
-        val orderedProviders: List<AiProvider>,
         val strongModel: Boolean
     )
 
@@ -33,9 +30,7 @@ object HybridBrainRouter {
 
 
     fun plan(
-        context: Context,
         prompt: String,
-        primary: AiProvider,
         hasMedia: Boolean,
         hasPdf: Boolean,
         strongRequested: Boolean,
@@ -44,7 +39,6 @@ object HybridBrainRouter {
         val complexity = if (forceFast && !hasMedia && !hasPdf) Complexity.SIMPLE else classifyComplexity(prompt, hasMedia || hasPdf)
         return RoutePlan(
             complexity = complexity,
-            orderedProviders = listOf(primary),
             strongModel = (hasPdf || hasMedia || !forceFast) && (strongRequested || complexity == Complexity.DEEP_REASONING)
         )
     }

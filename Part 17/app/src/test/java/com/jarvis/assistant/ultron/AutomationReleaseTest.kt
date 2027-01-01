@@ -1,7 +1,6 @@
 package com.jarvis.assistant.ultron
 
-import com.jarvis.assistant.ai.AiProvider
-import com.jarvis.assistant.ai.ProviderHealth
+import com.jarvis.assistant.ai.HybridBrainRouter
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -25,12 +24,10 @@ class AutomationReleaseTest {
         assertFalse(UltronPolicy.canRetry("POST",503,1))
         assertFalse(UltronPolicy.canRetry("GET",429,1))
     }
-    @Test fun singleProviderRemainsAvailableDuringCooldown() {
-        val routing = ProviderHealth()
-        val chain = listOf(AiProvider.GEMINI)
-        routing.quota(chain.first(),100)
-        assertEquals(chain,routing.order(chain,false,60099))
-        assertEquals(chain,routing.order(chain,false,60100))
+    @Test fun geminiKeepsFastAndMediaModesSeparate() {
+        assertFalse(HybridBrainRouter.plan("Hi", false, false, true, true).strongModel)
+        assertTrue(HybridBrainRouter.plan("Hi", true, false, false, true).strongModel)
+        assertTrue(HybridBrainRouter.plan("Hi", false, true, false, true).strongModel)
     }
     @Test fun latencyUsesNearestRank() {
         assertNull(UltronPolicy.percentile(emptyList(),95))

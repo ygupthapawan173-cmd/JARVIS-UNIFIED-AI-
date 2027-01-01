@@ -1,20 +1,13 @@
 package com.jarvis.assistant.ai
 
 import android.content.Context
-import android.os.SystemClock
-import kotlinx.coroutines.ensureActive
 import android.util.Base64
 import com.jarvis.assistant.util.GeminiRest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 
 /** One chat message. role is "user" or "assistant". An optional picture is sent as base64 JPEG/PNG. */
 class AiMessage(
@@ -29,13 +22,6 @@ class AiResult(val text: String?, val error: String?) {
 
 object AiClient {
 
-    private val health = ProviderHealth()
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .build()
-    private val JSON = "application/json".toMediaType()
-
     fun toBase64(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
     suspend fun chat(
@@ -44,50 +30,28 @@ object AiClient {
         messages: List<AiMessage>,
         provider: AiProvider = AiSettings.active(context),
         strong: Boolean = true,
-        forceFast: Boolean = false,
-        testOnly: Boolean = false
+        forceFast: Boolean = false
     ): AiResult = withContext(Dispatchers.IO) {
         val lastUserText = messages.lastOrNull { it.role == "user" }?.text.orEmpty()
         val hasMedia = messages.any { it.imageBase64 != null || it.audioBase64 != null }
         val hasPdf = messages.any { it.docBase64 != null }
-        val plan = HybridBrainRouter.plan(context, lastUserText, provider, hasMedia, hasPdf, strong, forceFast)
+        val plan = HybridBrainRouter.plan(lastUserText, hasMedia, hasPdf, strong, forceFast)
+        val timeout = ProviderHealth.budget(forceFast, plan.strongModel, hasMedia || hasPdf)
+        request(context, provider, AiSettings.key(context, provider), system, messages, plan.strongModel, timeout)
+    }
 
-        var firstError: AiResult? = null
-        val allowed = listOf(provider)
-        val started = SystemClock.elapsedRealtime()
-        val fast = forceFast && !hasMedia && !hasPdf
-        val chain = if (testOnly) allowed else health.order(allowed, fast, started)
-        val budget = ProviderHealth.budget(forceFast || testOnly, plan.strongModel, hasMedia || hasPdf)
-        for ((index, candidate) in chain.withIndex()) {
-            coroutineContext.ensureActive()
-            val begin = SystemClock.elapsedRealtime()
-            val remaining = budget - (begin - started)
-            if (remaining < 1000) break
-            val timeout = ProviderHealth.slice(remaining, index < chain.lastIndex)
-            val key = AiSettings.key(context, candidate)
-            val attempt = if (key.isEmpty()) {
-                AiResult(null, "No " + candidate.label + " API key yet. Open Settings > Gemini and paste one.")
-            } else {
-                try {
-                    when (candidate) {
-                        AiProvider.GEMINI -> gemini(key, system, messages, plan.strongModel, AiSettings.model(context, candidate), timeout)
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    AiResult(null, e.javaClass.simpleName + ": " + (e.message ?: "").take(160))
-                }
-            }
-            coroutineContext.ensureActive()
-            val end = SystemClock.elapsedRealtime()
-            if (key.isNotEmpty())
-                health.record(candidate, end - begin, attempt.ok, end)
-            if (!attempt.ok && Regex("(?i)429|quota|resource_exhausted").containsMatchIn(attempt.error.orEmpty()))
-                health.quota(candidate,end)
-            if (attempt.ok) return@withContext attempt
-            if (firstError == null) firstError = attempt
+    private suspend fun request(
+        context: Context, provider: AiProvider, key: String, system: String,
+        messages: List<AiMessage>, strong: Boolean, timeout: Long
+    ): AiResult {
+        if (key.isBlank()) return AiResult(null, "Add a Gemini API key in Settings.")
+        return try {
+            gemini(key, system, messages, strong, AiSettings.model(context, provider), timeout)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AiResult(null, e.javaClass.simpleName + ": " + (e.message ?: "").take(160))
         }
-        return@withContext firstError ?: AiResult(null, "No configured AI provider succeeded.")
     }
 
     // ------------------------------------------------------------------ Gemini
@@ -119,19 +83,10 @@ object AiClient {
         return if (text.isBlank()) AiResult(null, "Gemini returned an empty answer") else AiResult(text, null)
     }
 
-    private fun errorText(raw: String): String = try {
-        val o = JSONObject(raw)
-        val e = o.opt("error")
-        when (e) {
-            is JSONObject -> e.optString("message", raw)
-            is String -> e
-            else -> raw
-        }.take(200)
-    } catch (e: Exception) {
-        raw.take(200)
+    /** Validate the candidate without replacing the installed key. */
+    suspend fun test(context: Context, candidateKey: String): AiResult = withContext(Dispatchers.IO) {
+        request(context, AiProvider.GEMINI, candidateKey, "",
+            listOf(AiMessage("user", "Reply with the single word: ready")),
+            false, ProviderHealth.budget(true, false, false))
     }
-
-    /** Quick key check used by the settings screen. */
-    suspend fun test(context: Context, provider: AiProvider): AiResult =
-        chat(context, "", listOf(AiMessage("user", "Reply with the single word: ready")), provider, strong = false, testOnly = true)
 }

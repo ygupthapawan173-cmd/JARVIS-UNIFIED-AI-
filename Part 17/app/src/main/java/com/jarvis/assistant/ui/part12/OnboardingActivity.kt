@@ -46,7 +46,7 @@ class OnboardingActivity : AppCompatActivity() {
     private val mic = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     private var current: View? = null
     private var chosenPersona: String = GeminiConstants.PERSONALITY_ASSISTANT
-    private var provider = AiProvider.GEMINI
+    private val provider = AiProvider.GEMINI
     private val accent get() = UiKit.attr(this, R.attr.themeAccent, Color.parseColor("#4DA3FF"))
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -190,28 +190,38 @@ class OnboardingActivity : AppCompatActivity() {
         col.addView(box)
         val msg = UiKit.label(this, "", 12f, muted = true)
         col.addView(msg)
-        var saved = false
-        var addedFallback = false
-        fun accept() {
-            AiSettings.setKey(this, provider, keyInput.text.toString().trim()); AiSettings.setActive(this, provider)
-            saved = true; show(3, true)
+        var checking = false
+        var failedKey: String? = null
+        fun accept(key: String) {
+            if (current !== scroll || checking || key != keyInput.text.toString().trim()) return
+            if (AiSettings.setKey(this, provider, key)) show(3, true)
+            else msg.text = "Could not save the key securely."
         }
+        val fallback = UiKit.chip(this, "Use it anyway", false) {
+            failedKey?.let { accept(it) }
+        }
+        fallback.visibility = View.GONE
         col.addView(primaryButton("Check key and continue") {
-            val k = keyInput.text.toString().trim()
-            if (k.isEmpty()) { msg.text = "An API key is required."; return@primaryButton }
-            AiSettings.setKey(this, provider, k)
+            if (checking) return@primaryButton
+            val key = keyInput.text.toString().trim()
+            if (key.isBlank()) { msg.text = "An API key is required."; return@primaryButton }
+            checking = true
+            keyInput.isEnabled = false
+            failedKey = null
+            fallback.visibility = View.GONE
             msg.text = "Checking the key ..."
             lifecycleScope.launch {
-                val r = com.jarvis.assistant.ai.AiClient.test(this@OnboardingActivity, provider)
-                if (r.ok) accept() else {
-                    msg.text = "That key did not work: " + (r.error ?: "unknown error")
-                    if (!saved && !addedFallback) {
-                        addedFallback = true
-                        col.addView(UiKit.chip(this@OnboardingActivity, "Use it anyway", false) { accept() })
-                    }
+                val result = try { com.jarvis.assistant.ai.AiClient.test(this@OnboardingActivity, key) }
+                    finally { checking = false; keyInput.isEnabled = true }
+                if (current !== scroll) return@launch
+                if (result.ok) accept(key) else {
+                    msg.text = "Key check failed. Check the key or your connection."
+                    failedKey = key
+                    fallback.visibility = View.VISIBLE
                 }
             }
         })
+        col.addView(fallback)
         return scroll
     }
 

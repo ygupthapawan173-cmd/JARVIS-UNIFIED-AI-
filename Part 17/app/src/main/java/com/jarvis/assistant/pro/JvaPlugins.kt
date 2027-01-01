@@ -181,48 +181,6 @@ object JvaPlugins {
         null
     } catch (e: Exception) { e.message ?: "Invalid generated plugin draft." }
 
-    internal fun generatedToolNames(text: String): List<String> {
-        validateGeneratedToolDraft(text)?.let { error(it) }
-        val tools = JSONObject(text).getJSONArray("tools")
-        return (0 until tools.length()).map { tools.getJSONObject(it).getString("name") }
-    }
-
-    internal fun requireNewToolIdentity(id: String, names: List<String>, installedIds: Set<String>, installedTools: Set<String>) {
-        require(id !in installedIds) { "Plugin ID already exists. No existing plugin was replaced." }
-        require(names.none { it in installedTools }) { "A tool name already exists. No existing tool was replaced." }
-    }
-
-    @Synchronized
-    fun installReviewedGeneratedToolDraft(context: Context, text: String): String? {
-        return try {
-            val names = generatedToolNames(text)
-            val o = JSONObject(text)
-            val id = o.getString("id")
-            val existing = list(context)
-            requireNewToolIdentity(id, names, existing.map { it.id }.toSet(),
-                (existing.flatMap { it.toolNames } + PluginManager.list(context).map { it.name }).toSet())
-            val target = File(dir(context), id + ".jva")
-            require(!target.exists() && !File(target.path + ".bak").exists() && !File(target.path + ".new").exists()) {
-                "Plugin ID already exists."
-            }
-            val tools = o.getJSONArray("tools")
-            val definitions = (0 until tools.length()).map { tools.getJSONObject(it).toString() }
-            PluginManager.installNewReviewedBatch(context, definitions) {
-                try {
-                    atomicWrite(target, text)
-                    check(target.readText(Charsets.UTF_8) == text) { "Plugin write verification failed." }
-                } catch (e: Exception) {
-                    android.util.AtomicFile(target).delete()
-                    throw e
-                }
-            }
-            changed()
-            null
-        } catch (e: Exception) {
-            e.message ?: "Could not install reviewed plugin."
-        }
-    }
-
     // Imported and hybrid public tool packages may contain an offline HTML editor.
     // Preserve that HTML exactly during tool revisions; do not send it to the coding provider.
     internal fun toolRevisionSource(text: String): String {
@@ -427,30 +385,6 @@ object JvaPlugins {
             require(record.getString("currentHash") == digest(current)) { "Plugin changed since revision; restore stopped." }
             installReviewedToolRevision(context, current, record.getString("previous"), true)
         } catch (e: Exception) { e.message ?: "Tool restore failed." }
-    }
-
-    fun latestGeneratedToolDraft(context: Context, revisionId: String? = null): File? =
-        File(context.applicationContext.filesDir, "jva_drafts").listFiles()
-            ?.filter { it.isFile && Regex("[a-z0-9_-]{2,40}-[0-9a-f]{12}\\.jva").matches(it.name) && it.length() in 1L..1_048_576L }
-            ?.filter { file ->
-                runCatching {
-                    val text = file.readText(Charsets.UTF_8)
-                    if (revisionId == null) validateGeneratedToolDraft(text) == null
-                    else JSONObject(text).optString("id") == revisionId && validateExistingToolPackage(text) == null
-                }.getOrDefault(false)
-            }
-            ?.maxByOrNull { it.lastModified() }
-
-    fun saveGeneratedToolDraft(context: Context, text: String, expectedPrevious: String? = null): File {
-        val validation = if (expectedPrevious == null) validateGeneratedToolDraft(text)
-            else validateReviewedToolRevision(expectedPrevious, text)
-        validation?.let { error(it) }
-        val id = JSONObject(text).getString("id")
-        val folder = File(context.applicationContext.filesDir, "jva_drafts")
-        check(folder.isDirectory || folder.mkdirs()) { "Could not create draft storage." }
-        val target = File(folder, id + "-" + digest(text).take(12) + ".jva")
-        atomicWrite(target, text)
-        return target
     }
 
     private fun revisionHistory(context: Context) = context.applicationContext

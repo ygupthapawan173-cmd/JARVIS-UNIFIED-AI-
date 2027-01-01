@@ -15,18 +15,14 @@ enum class AiProvider(
     }
 }
 
-/** Saved provider settings (one key / model / base URL per provider, plus the active one). */
+/** Gemini settings and compatibility with existing installs. */
 object AiSettings {
     private const val PREFS = "jarvis_ai_providers"
 
     private fun p(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun active(context: Context): AiProvider = AiProvider.fromId(p(context).getString("active", null))
-
-    fun setActive(context: Context, provider: AiProvider) {
-        p(context).edit().putString("active", provider.id).apply()
-    }
+    fun active(context: Context): AiProvider = AiProvider.GEMINI
 
     fun key(context: Context, provider: AiProvider): String {
         // Part 15: keys are stored encrypted. Keys saved by older versions are moved over once.
@@ -43,7 +39,7 @@ object AiSettings {
                 }
             }
         }
-        if (own.isNotEmpty() || provider != AiProvider.GEMINI) return own
+        if (own.isNotEmpty()) return own
         // The Gemini key that older versions saved in Settings still works.
         return try {
             com.jarvis.assistant.JarvisApp.instance.preferences.apiKey
@@ -52,11 +48,11 @@ object AiSettings {
         }
     }
 
-    fun setKey(context: Context, provider: AiProvider, key: String) {
-        SecureStore.put(context, "key_" + provider.id, key.trim())
-        if (provider == AiProvider.GEMINI) {
-            try { com.jarvis.assistant.JarvisApp.instance.preferences.apiKey = key.trim() } catch (e: Exception) {}
-        }
+    fun setKey(context: Context, provider: AiProvider, key: String): Boolean {
+        val value = key.trim()
+        if (!SecureStore.put(context, "key_" + provider.id, value)) return false
+        com.jarvis.assistant.JarvisApp.instance.preferences.apiKey = value
+        return true
     }
 
     fun model(context: Context, provider: AiProvider): String =

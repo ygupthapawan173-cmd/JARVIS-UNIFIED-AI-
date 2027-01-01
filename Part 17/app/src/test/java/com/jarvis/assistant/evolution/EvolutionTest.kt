@@ -27,7 +27,7 @@ class EvolutionTest {
         assertEquals(4, s.errors)
         assertEquals(1, s.missed)
         assertEquals(Area.SEARCH, s.focus)
-        assertTrue(s.request.contains("web search"))
+        assertEquals(3, s.repeats)
     }
     @Test fun successfulUsageDoesNotSuggestRepair() {
         assertNull(Summary(emptyList()).focus)

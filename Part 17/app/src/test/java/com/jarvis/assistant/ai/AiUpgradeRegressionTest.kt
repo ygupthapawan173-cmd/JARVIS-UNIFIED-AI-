@@ -117,16 +117,11 @@ class AiUpgradeRegressionTest {
         assertFalse(ReplayScreen.risky("Read next page"))
     }
 
-    @Test fun routingHonorsHealthCooldownAndTimeBudget() {
-        val health = ProviderHealth()
-        val chain = listOf(AiProvider.GEMINI)
-        health.record(chain[0],2000,true,0)
-        assertEquals(chain[0],health.order(chain,false,500).first())
-        health.record(chain[0],100,false,1000)
-        assertEquals(chain,health.order(chain,false,8000))
-        assertEquals(chain,health.order(chain,true,1100))
-        assertEquals(8000L,ProviderHealth.slice(12000,true))
-        assertTrue(ProviderHealth.budget(true,false,false) < ProviderHealth.budget(false,true,true))
+    @Test fun geminiRequestBudgets() {
+        assertEquals(12000L, ProviderHealth.budget(true, false, false))
+        assertEquals(18000L, ProviderHealth.budget(true, false, true))
+        assertEquals(30000L, ProviderHealth.budget(false, false, false))
+        assertEquals(65000L, ProviderHealth.budget(false, true, false))
     }
 
     @Test fun readAccessAndAuthAreDifferentFromDispatchRights() {
