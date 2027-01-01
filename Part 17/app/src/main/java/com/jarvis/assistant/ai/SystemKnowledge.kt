@@ -40,7 +40,7 @@ Where things are (bottom tabs: Home, Chat, Updates, Settings):
 - Settings > Gemini API key & Live model: one key for voice and chat. Settings > Google & Chat: text model and Google connections.
 - Home > Automation > Routines: silent times (school, office, sleep) and reminders (meals, water). Settings > Live Translator. Settings > Security & Backup (app lock, privacy mode, emergency stop, history, encrypted vault backup).
 - Chat: type /help for commands; the + button adds photos, PDFs, files, Deep thinking and Deep research.
-- Home: Screen share, Memories, Language, Currency (live crypto + fiat), Automation (schedule tasks, Pinky setup and results, recorded and manual task library), ULTRON Eyes (front or back camera, automatic).
+- Home: Screen share, Memories, Language, Currency (live crypto + fiat), Automation (schedule tasks, recorded and manual task library), ULTRON Eyes (front or back camera, automatic).
 Current setup state:
 $state
 When the user asks how to set something up, read this state, say what is missing and give the exact tap path. Never invent settings that are not in this map.

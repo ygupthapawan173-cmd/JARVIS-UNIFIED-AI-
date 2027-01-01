@@ -60,7 +60,7 @@ class VerifyRelease {
     assert int(re.search(r"sdkVersion:'(\d+)'",info)[1]) == old["minSdk"]
     with apk.open("rb") as stream:
         digest = hashlib.file_digest(stream,"sha256").hexdigest()
-    asset = dict(manifest["assets"][0],url=manifest["assets"][0]["url"].rsplit("/",1)[0]+"/"+apk.name,
+    asset = dict(manifest["assets"][0],abi=old["assets"][0]["abi"],url=manifest["assets"][0]["url"].rsplit("/",1)[0]+"/"+apk.name,
                  size=apk.stat().st_size,sha256=digest)
     manifest["recoveryReserved"] = True
     recovery = dict(manifest,versionCode=code,fromCode=manifest["versionCode"],purpose="recovery",

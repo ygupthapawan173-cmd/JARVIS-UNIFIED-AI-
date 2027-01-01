@@ -23,3 +23,20 @@
 -keep class androidx.room.** { *; }
 -keep class * extends androidx.room.RoomDatabase
 -keep class com.jarvis.assistant.data.memory.** { *; }
+
+# Preserve generic type information for persisted chat and command preferences.
+-keep,allowobfuscation class com.google.gson.reflect.TypeToken
+-keep,allowobfuscation class * extends com.google.gson.reflect.TypeToken
+-keepattributes InnerClasses,EnclosingMethod
+-keep class com.jarvis.assistant.ai.GoalWorker { *; }
+-keep class com.jarvis.assistant.audio.** { *; }
+-keep class com.jarvis.assistant.network.** { *; }
+-keep class com.jarvis.assistant.background.JarvisConversationService { *; }
+-keep class com.jarvis.assistant.automation.accessibility.JarvisAccessibilityService { *; }
+-keep class * implements com.sun.jna.Library { *; }
+# JNA desktop-only APIs are unavailable on Android.
+-dontwarn java.awt.**
+-dontwarn javax.swing.**
+-dontwarn java.beans.**
+-dontwarn javax.sound.sampled.**
+-dontwarn java.lang.management.**

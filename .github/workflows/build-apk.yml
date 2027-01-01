@@ -64,7 +64,7 @@ jobs:
       - name: Verify release variant before signing
         run: |
           set -euo pipefail
-          ./gradlew :app:testReleaseUnitTest :app:lintVitalRelease --no-daemon --stacktrace
+          ./gradlew -PultronArm64=true :app:testReleaseUnitTest :app:lintVitalRelease --no-daemon --stacktrace
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           for variant in ("Debug", "Release"):
@@ -148,7 +148,7 @@ jobs:
           export JARVIS_KEYSTORE_PATH="$RUNNER_TEMP/jarvis-release.jks"
           trap 'rm -f "$JARVIS_KEYSTORE_PATH"' EXIT
           printf '%s' "$JARVIS_KEYSTORE_B64" | base64 --decode > "$JARVIS_KEYSTORE_PATH"
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          ./gradlew -PultronArm64=true :app:assembleRelease --no-daemon --stacktrace
           apk="JARVIS-UNIFIED-${RELEASE_TAG}-signed.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
@@ -189,11 +189,23 @@ jobs:
           sdk = re.search(r"(?m)^sdkVersion:'(\d+)'", badging)
           assert sdk and int(sdk.group(1)) == minimum, "APK minSdk mismatch"
           apk = pathlib.Path("JARVIS-UNIFIED-" + tag + "-signed.apk")
+          import zipfile
+          with zipfile.ZipFile(apk) as archive:
+              entries = archive.infolist()
+              libs = [entry for entry in entries if entry.filename.startswith("lib/") and entry.filename.endswith(".so")]
+              assert {entry.filename.split("/")[1] for entry in libs} == {"arm64-v8a"}, "Unexpected APK architecture"
+              names = {entry.filename for entry in entries}
+              for model in ("assets/model-en-us/am/final.mdl", "assets/model-spk/final.ext.raw", "assets/wake/ultron.oww.onnx"):
+                  assert model in names, "Missing speech asset " + model
+              assert "assets/jarvis-psi-symbols.json" not in names
+              print("ARM64 libraries:", sorted(entry.filename for entry in libs))
+              for group, subset in [("native", libs), ("assets", [e for e in entries if e.filename.startswith("assets/")]), ("dex", [e for e in entries if e.filename.endswith(".dex")])]:
+                  print("APK bytes", group, sum(e.compress_size for e in subset), "unpacked", sum(e.file_size for e in subset))
           with apk.open("rb") as f:
               digest = hashlib.file_digest(f, "sha256").hexdigest()
           signer = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "jarvis-signer-sha256").read_text()
           assert re.fullmatch(r"[0-9a-f]{64}", signer)
-          asset = {"abi": "universal", "url": "https://github.com/" + os.environ["GITHUB_REPOSITORY"] + "/releases/download/" + tag + "/" + apk.name, "size": apk.stat().st_size, "sha256": digest}
+          asset = {"abi": "arm64-v8a", "url": "https://github.com/" + os.environ["GITHUB_REPOSITORY"] + "/releases/download/" + tag + "/" + apk.name, "size": apk.stat().st_size, "sha256": digest}
           manifest = {"schemaVersion": 1, "versionName": version, "versionCode": code, "packageId": package, "channel": "stable", "minSdk": minimum, "title": "ULTRON AI " + version, "features": [], "fixes": [], "assets": [asset], "signerSha256": signer}
           pathlib.Path("update-manifest.json").write_text(json.dumps(manifest, indent=2))
           PY

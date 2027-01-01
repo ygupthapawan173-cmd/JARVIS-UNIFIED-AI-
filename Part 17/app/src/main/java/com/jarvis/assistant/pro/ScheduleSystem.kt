@@ -1,7 +1,6 @@
 package com.jarvis.assistant.pro
 
 import android.app.AlarmManager
-import com.jarvis.assistant.pinky.PinkyWork
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -30,11 +29,34 @@ data class ScheduledItem(
     val type: String,
     val text: String,
     val atMillis: Long,
-    val repeat: String, // none, daily or weekly
-    val route: String = ""
+    val repeat: String // none, daily or weekly
 )
 
 object ScheduleStore {
+    // Old route grants were app-scoped and could be read-only. Never silently
+    // transfer them to the general task launcher, including during boot/restore.
+    internal fun decode(o: JSONObject): ScheduledItem = ScheduledItem(
+        o.getString("id"),
+        if (o.optString("route").isNotBlank()) "reminder" else o.optString("type", "reminder"),
+        o.optString("text", ""), o.optLong("at", 0L), o.optString("repeat", "none")
+    )
+
+    @Synchronized
+    internal fun retireRoutes(context: Context) {
+        val store = prefs(context)
+        val items = JSONArray(store.getString(KEY, "[]"))
+        var changed = false
+        for (i in 0 until items.length()) {
+            val obj = items.getJSONObject(i)
+            if (obj.has("route")) {
+                obj.put("type", decode(obj).type)
+                obj.remove("route")
+                changed = true
+            }
+        }
+        if (changed) check(store.edit().putString(KEY, items.toString()).commit())
+    }
+
     private const val PREFS = "jarvis_schedule"
     private const val KEY = "items"
 
@@ -48,12 +70,7 @@ object ScheduleStore {
             val arr = JSONArray(prefs(context).getString(KEY, "[]"))
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                out.add(
-                    ScheduledItem(
-                        o.getString("id"), o.optString("type", "reminder"), o.optString("text", ""),
-                        o.optLong("at", 0L), o.optString("repeat", "none"), o.optString("route")
-                    )
-                )
+                out.add(decode(o))
             }
         } catch (e: Exception) {
             Log.w("ScheduleStore", "load failed: " + e.message)
@@ -67,7 +84,7 @@ object ScheduleStore {
         for (it in items) {
             arr.put(
                 JSONObject().put("id", it.id).put("type", it.type).put("text", it.text)
-                    .put("at", it.atMillis).put("repeat", it.repeat).put("route",it.route)
+                    .put("at", it.atMillis).put("repeat", it.repeat)
             )
         }
         prefs(context).edit().putString(KEY, arr.toString()).apply()
@@ -100,8 +117,7 @@ object ScheduleManager {
 
     fun create(context: Context, type: String, text: String, atMillis: Long, repeat: String): ScheduledItem {
         val cleanRepeat = if (repeat == "daily" || repeat == "weekly") repeat else "none"
-        val item = ScheduledItem(UUID.randomUUID().toString().take(8), type, text, atMillis, cleanRepeat,
-            if (type=="task") PinkyWork.bind(context,text) else "")
+        val item = ScheduledItem(UUID.randomUUID().toString().take(8), type, text, atMillis, cleanRepeat)
         ScheduleStore.put(context, item)
         schedule(context, item)
         return item
@@ -133,7 +149,6 @@ object ScheduleManager {
     fun cancel(context: Context, id: String) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         am.cancel(pendingIntent(context, id))
-        androidx.work.WorkManager.getInstance(context).cancelAllWorkByTag("pinky_item_"+id)
         ScheduleStore.remove(context, id)
     }
 
@@ -199,15 +214,7 @@ object ScheduleRunner {
     suspend fun run(context: Context, id: String) {
         val item = ScheduleStore.find(context, id) ?: return
         if (item.type == "task") {
-            if (item.route.isNotBlank()) {
-                if (item.atMillis > System.currentTimeMillis()+30000L) return
-                try { PinkyWork.enqueue(context,item) }
-                catch (_: Exception) {
-                    PinkyWork.record(context,"Queue unavailable. Check scheduled tasks.")
-                    ScheduleManager.notify(context,"ULTRON · Pinky","Could not queue the task.",id.hashCode())
-                    return
-                }
-            } else ScheduledTaskLauncher.launch(context, item.text)       // Part 16: Jarvis really does the task (calls, messages, music ...)
+            ScheduledTaskLauncher.launch(context, item.text)
         } else {
             ScheduleManager.notify(context, "Reminder", item.text, item.id.hashCode())
         }

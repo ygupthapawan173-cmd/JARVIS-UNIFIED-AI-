@@ -3,10 +3,6 @@ package com.jarvis.assistant.ui.part12
 import android.app.DatePickerDialog
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import com.jarvis.assistant.pinky.PinkyActivity
-import com.jarvis.assistant.pinky.PinkyWork
 import android.app.TimePickerDialog
 import android.os.Bundle
 import android.widget.LinearLayout
@@ -43,10 +39,7 @@ class ScheduledTasksActivity : AppCompatActivity() {
         })
         tabs.addView(UiKit.chip(this, "Task library", false) { taskLibrary() })
         col.addView(android.widget.HorizontalScrollView(this).apply { addView(tabs) })
-        col.addView(UiKit.button(this,"Pinky · Setup and results") {
-            startActivity(android.content.Intent(this,PinkyActivity::class.java))
-        })
-        col.addView(UiKit.label(this, "Name the app in your task. A Pinky label means the task uses your selected apps. Reminders and existing schedules keep their original route.",12f, muted = true))
+        col.addView(UiKit.label(this, "Some tasks need an unlocked screen. Tasks from the retired bridge are now reminders.",12f, muted = true))
         col.addView(UiKit.button(this, "+ Schedule a task") { edit() })
         val fmt = SimpleDateFormat("EEE, d MMM yyyy  HH:mm", Locale.getDefault())
         val items = ScheduleStore.load(this).sortedBy { it.atMillis }
@@ -54,24 +47,15 @@ class ScheduledTasksActivity : AppCompatActivity() {
         for (it in items) {
             val c = UiKit.card(this)
             c.addView(UiKit.label(this, (if (it.type == "task") "\u25B6 " else "\u23F0 ") + it.text, 15f, bold = true))
-            c.addView(UiKit.label(this, fmt.format(Date(it.atMillis)) + (if (it.repeat != "none") "  \u00B7  repeats " + it.repeat else "") + "  \u00B7  " + (if (it.route.isNotBlank()) "Pinky" else if (it.type == "task") "ULTRON does it" else "reminder"), 12f, muted = true))
+            c.addView(UiKit.label(this, fmt.format(Date(it.atMillis)) + (if (it.repeat != "none") "  \u00B7  repeats " + it.repeat else "") + "  \u00B7  " + (if (it.type == "task") "ULTRON does it" else "reminder"), 12f, muted = true))
             val row = LinearLayout(this)
             if (it.type == "task") {
                 val item = it
                 row.addView(UiKit.chip(this,"Run now",true) {
-                    if (item.route.isBlank()) ScheduledTaskLauncher.launch(this,item.text)
-                    else lifecycleScope.launch {
-                        val message = withContext(Dispatchers.IO) {
-                            try {
-                                PinkyWork.enqueue(applicationContext,item,true)
-                                "Queued a separate run. Schedule unchanged."
-                            } catch (_: Exception) { "Could not queue task." }
-                        }
-                        android.widget.Toast.makeText(this@ScheduledTasksActivity,message,android.widget.Toast.LENGTH_SHORT).show()
-                    }
+                    ScheduledTaskLauncher.launch(this,item.text)
                 })
             }
-            row.addView(UiKit.chip(this, "Delete", false) { ScheduleManager.cancel(this, it.id); ScheduleStore.remove(this, it.id); render() })
+            row.addView(UiKit.chip(this, "Delete", false) { ScheduleManager.cancel(this, it.id); render() })
             c.addView(row)
             col.addView(c)
         }

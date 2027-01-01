@@ -67,6 +67,16 @@ class JarvisApp : Application() {
         preferences = AppPreferences(this)
         // Only retire jobs and credentials belonging to modules removed in 9.1.8.
         val cleanup = getSharedPreferences("retired_modules", MODE_PRIVATE)
+        if (!cleanup.getBoolean("v9110", false)) appScope.launch(Dispatchers.IO) {
+            val ctx = this@JarvisApp
+            runCatching {
+                com.jarvis.assistant.pro.ScheduleStore.retireRoutes(ctx)
+                com.jarvis.assistant.ai.SecureStore.removeRetiredBridge(ctx)
+                check(ctx.deleteSharedPreferences("ultron_task_receipts"))
+                androidx.work.WorkManager.getInstance(ctx).cancelAllWorkByTag("ultron-pinky").result.get()
+                cleanup.edit().putBoolean("v9110", true).apply()
+            }.onFailure { android.util.Log.w("Ultron", "Bridge cleanup will retry on next launch") }
+        }
         if (!cleanup.getBoolean("v918", false)) appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 val ctx = this@JarvisApp

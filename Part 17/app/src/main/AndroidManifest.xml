@@ -231,7 +231,6 @@
         <activity android:name=".ui.part12.OnboardingActivity" android:exported="false" />
         <activity android:name=".ui.part12.SecurityActivity" android:exported="false" />
         
-        <activity android:name=".pinky.PinkyActivity" android:exported="false" />
         <activity android:name=".ui.part12.ScheduledTasksActivity" android:exported="false" />
         <activity android:name=".ui.part12.OwnerVoicesActivity" android:exported="false" />
         <activity android:name=".ui.part12.AiProvidersActivity" android:exported="false" />

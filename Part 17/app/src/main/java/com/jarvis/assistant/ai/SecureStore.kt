@@ -50,6 +50,14 @@ object SecureStore {
         return encrypted
     }
 
+    internal fun removeRetiredBridge(c: Context) {
+        val store = prefs(c)
+        val edit = store.edit()
+        store.all.keys.filter { it == "pinky_local_v1" || it == "pinky_history_v1" ||
+            it.startsWith("pinky_job_") }.forEach { edit.remove(it) }
+        check(edit.commit())
+    }
+
     fun forgetRetiredProviders(c: Context) {
         val old = listOf("openai","anthropic","openrouter","groq","deepseek","mistral","perplexity","custom")
         val legacy = c.getSharedPreferences("jarvis_ai_providers", Context.MODE_PRIVATE).edit()
