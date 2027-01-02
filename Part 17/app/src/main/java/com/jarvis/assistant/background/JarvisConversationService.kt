@@ -34,6 +34,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.jarvis.assistant.JarvisApp
+import com.jarvis.assistant.automation.UiAvailability
 import com.jarvis.assistant.audio.VoskModelManager
 import org.json.JSONObject
 import org.vosk.Recognizer
@@ -265,7 +266,7 @@ class JarvisConversationService : Service() {
                 instance.beginOwnerTurn(trustedInput = true, inheritLease = false)
                 synchronized(instance.currentTurnUserText) { instance.currentTurnUserText.clear() }
             }
-            socket.sendClientContent(text)
+            if (!socket.sendClientContent(text)) return false
             JarvisApp.instance.chatRepository.addTurn(text, "")
             return true
         }
@@ -289,7 +290,7 @@ class JarvisConversationService : Service() {
     private val voiceTurnGate = VoiceTurnGate()
     @Volatile private var loopSuppressed = false
     private val headsetOnset = java.util.ArrayDeque<ByteArray>()
-    private var audioPlayer: AudioPlayer? = null
+    @Volatile private var audioPlayer: AudioPlayer? = null
     @Volatile private var liveWebSocket: GeminiLiveWebSocket? = null
     private var inactivityJob: Job? = null
     private val currentTurnAssistantText = StringBuilder()
@@ -575,12 +576,10 @@ class JarvisConversationService : Service() {
     private var isPendingWakeGreeting = false
     private var headsetAudioRouter: com.jarvis.assistant.audio.HeadsetAudioRouter? = null
 
-    private val displayAwake = java.util.concurrent.atomic.AtomicBoolean(true)
     private val screenGate = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val off = intent?.action == Intent.ACTION_SCREEN_OFF
             val unlocked = !off && com.jarvis.assistant.automation.UiAvailability.ready(this@JarvisConversationService)
-            displayAwake.set(unlocked)
             if (!unlocked) com.jarvis.assistant.automation.features.TaskTools.suspendForScreen(applicationContext)
             else com.jarvis.assistant.automation.features.TaskTools.resumeFromScreen(applicationContext)
         }
@@ -602,9 +601,8 @@ class JarvisConversationService : Service() {
         }
     }
 
-    override fun onCreate() {
-        super.onCreate()
-        displayAwake.set(com.jarvis.assistant.automation.UiAvailability.ready(this))
+    // Do not publish the service or open any resources until Android accepts it.
+    private fun initializeService() {
         val screenFilter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
@@ -617,8 +615,6 @@ class JarvisConversationService : Service() {
             registerReceiver(screenGate, screenFilter)
         }
         runCatching { getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(defaultNetwork) }
-        activeInstance = this
-        createChannel()
         initTts()
         headsetAudioRouter = com.jarvis.assistant.audio.HeadsetAudioRouter(applicationContext)
         taskProgressOverlay = com.jarvis.assistant.ui.agent.TaskProgressOverlay(this)
@@ -713,36 +709,33 @@ class JarvisConversationService : Service() {
         // Robotic system announcements disabled; all speech is handled via natural Gemini Live neural audio.
     }
 
-    private fun ensureMicrophoneForegroundService() {
-        val notification = buildNotification()
-        var combinedTypes = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-        } else {
-            0
-        }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
-            com.jarvis.assistant.vision.ScreenCaptureManager.getInstance().isSharing.value) {
-            combinedTypes = combinedTypes or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-        }
-
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            try {
-                startForeground(NOTIFICATION_ID, notification, combinedTypes)
-                Log.d("JarvisService", "startForeground elevated to types=$combinedTypes")
-            } catch (e: Exception) {
-                Log.w("JarvisService", "startForeground with combined types failed: ${e.message}")
-                try {
-                    startForeground(NOTIFICATION_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-                } catch (_: Exception) {
-                    try {
-                        startForeground(NOTIFICATION_ID, notification)
-                    } catch (_: Exception) {}
-                }
+    private fun ensureMicrophoneForegroundService(): Boolean {
+        if (com.jarvis.assistant.updates.StartupGuard.recovering) return false
+        return try {
+            if (activeInstance !== this) createChannel()
+            val notification = buildNotification()
+            val mic = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            var types = mic or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            if (Build.VERSION.SDK_INT >= 29 &&
+                com.jarvis.assistant.vision.ScreenCaptureManager.getInstance().isSharing.value) {
+                types = types or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             }
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+            ForegroundStart.promote(
+                typed = Build.VERSION.SDK_INT >= 29,
+                combined = { startForeground(NOTIFICATION_ID, notification, types) },
+                microphone = { startForeground(NOTIFICATION_ID, notification, mic) },
+                standard = { startForeground(NOTIFICATION_ID, notification) }
+            )
+        } catch (e: Exception) {
+            Log.e("JarvisService", "Could not prepare foreground notification", e)
+            false
         }
+    }
+
+    private fun stopAfterDeniedStart() {
+        Log.w("JarvisService", "Foreground start unavailable. Stopping voice service.")
+        _events.tryEmit("Voice paused. Open ULTRON and check microphone permissions.")
+        if (activeInstance === this) fullStop(userPowerOff = false) else stopSelf()
     }
 
     fun elevateToMediaProjection(): Boolean {
@@ -778,7 +771,14 @@ class JarvisConversationService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        ensureMicrophoneForegroundService()
+        if (!ensureMicrophoneForegroundService()) {
+            stopAfterDeniedStart()
+            return START_NOT_STICKY
+        }
+        if (activeInstance !== this) {
+            activeInstance = this
+            initializeService()
+        }
         acquireWakeLock()
 
         when (intent?.action) {
@@ -1311,7 +1311,7 @@ class JarvisConversationService : Service() {
                                 totalVoicedFramesInCurrentUtterance = 0
                                 had
                             }
-                            if (_conversationState.value == ConversationState.THINKING && (audioPlayer == null || !audioPlayer!!.isPlaying())) {
+                            if (_conversationState.value == ConversationState.THINKING && audioPlayer?.isPlaying() != true) {
                                 setConversationState(ConversationState.IDLE)
                             }
                             lastResponseTimedOut = false
@@ -1456,15 +1456,11 @@ class JarvisConversationService : Service() {
                                             pendingToolCalls.isEmpty() && lastUserSpeechDetectedTime <= speechAtTurnEnd &&
                                             liveWebSocket?.isSessionReady() == true) {
                                             val backgroundStep = com.jarvis.assistant.automation.features.TaskTools.backgroundStep(applicationContext)
-                                            val screenWaitStarted = System.currentTimeMillis()
-                                            while (!backgroundStep && isActive && isAutonomousTaskRunning && !displayAwake.get()) {
-                                                if (System.currentTimeMillis() - screenWaitStarted > 10 * 60_000L) {
-                                                    Log.i("JarvisService", "Screen stayed off. The saved plan is paused and was not continued.")
-                                                    return@launch
-                                                }
-                                                kotlinx.coroutines.delay(500L)
-                                            }
-                                            if (!isActive || !isAutonomousTaskRunning || (!backgroundStep && !displayAwake.get())) return@launch
+                                            if (!backgroundStep && !UiAvailability.await(applicationContext) {
+                                                    isAutonomousTaskRunning && lastUserSpeechDetectedTime <= speechAtTurnEnd &&
+                                                        liveWebSocket?.isSessionReady() == true
+                                                }) return@launch
+                                            if (!isActive || !isAutonomousTaskRunning || lastUserSpeechDetectedTime > speechAtTurnEnd) return@launch
                                             var uiWait: com.jarvis.assistant.vision.UiWaitResult? = null
                                             val uiWaitDeadline = System.currentTimeMillis() + 45_000L
                                             while (!backgroundStep && isActive && isAutonomousTaskRunning && System.currentTimeMillis() < uiWaitDeadline &&
@@ -1890,7 +1886,7 @@ class JarvisConversationService : Service() {
                                     thinkingTimeoutJob = serviceScope.launch {
                                         delay(15000)
                                         if (isCurrentAudioSession() && voiceTurnGate.isCurrent(verificationTurn) &&
-                                            _conversationState.value == ConversationState.THINKING && (audioPlayer == null || !audioPlayer!!.isPlaying())) {
+                                            _conversationState.value == ConversationState.THINKING && audioPlayer?.isPlaying() != true) {
                                             Log.i("JarvisService", "Thinking timeout safety; returning to IDLE")
                                             setConversationState(ConversationState.IDLE)
                                             lastResponseTimedOut = true
@@ -1956,6 +1952,28 @@ class JarvisConversationService : Service() {
             val thisJob = coroutineContext[Job]
             if (thisJob != null) activeToolJobs.add(thisJob)
             try {
+                val gesture = name in setOf("click_ui_element", "type_text", "scroll_screen", "press_key")
+                val isAutomationTool = gesture || name in setOf("open_app", "open_website", "search_in_chrome")
+                val replay = name in setOf("macro_manage", "smart_automation") &&
+                    args.optString("action").trim().lowercase(Locale.ROOT) in setOf("run", "replay")
+                val needsScreen = isAutomationTool || replay
+                val deferred = needsScreen && !UiAvailability.ready(applicationContext)
+                // Do not hold the tool mutex or spend the execution budget waiting for unlock.
+                if (deferred) {
+                    val generation = com.jarvis.assistant.automation.accessibility.TeachTask.current()
+                    val valid = UiAvailability.await(applicationContext) {
+                        isActive && !autonomousHardStop && liveWebSocket === originatingSocket &&
+                            (!replay || generation == com.jarvis.assistant.automation.accessibility.TeachTask.current()) &&
+                            voiceTurnGate.authorized(turnId, ownerCheckRequired()) &&
+                            originatingSocket.isToolCallCurrent(callId, name)
+                    }
+                    if (!valid) {
+                        if (liveWebSocket === originatingSocket && originatingSocket.isToolCallCurrent(callId, name))
+                            originatingSocket.sendToolResponse(callId, name, JSONObject().put("success", false)
+                                .put("message", "The paused request is no longer current. No action performed."))
+                        return@launch
+                    }
+                }
                 toolExecutionMutex.withLock {
                     if (!isActive || liveWebSocket !== originatingSocket ||
                         !voiceTurnGate.authorized(turnId, ownerCheckRequired()) ||
@@ -1968,30 +1986,17 @@ class JarvisConversationService : Service() {
                             name == "run_goal" || name == "connector_status" || name.startsWith("plugin_")
                         val toolTimeoutMs = when (name) {
                             "macro_manage", "smart_automation" -> 780_000L
-                            "click_ui_element", "type_text", "scroll_screen", "press_key", "open_app", "open_website", "search_in_chrome" ->
-                                if (displayAwake.get()) automationToolTimeoutMs() else 640_000L
                             "run_goal", "synthesize_tool" -> 95_000L
                             else -> if (needsLongTimeout) 50_000L else automationToolTimeoutMs()
                         }
                         withTimeout(toolTimeoutMs) {
                             val app = application as? JarvisApp ?: return@withTimeout
 
-                val isAutomationTool = name in setOf(
-                    "open_app", "open_website", "search_in_chrome",
-                    "click_ui_element", "type_text", "scroll_screen", "press_key"
-                )
-                if (isAutomationTool && !com.jarvis.assistant.automation.UiAvailability.ready(this@JarvisConversationService)) {
-                    // The old target may have moved. Wait for a real unlock, never tap stale coordinates.
-                    val ready = com.jarvis.assistant.automation.UiAvailability.await(this@JarvisConversationService)
-                    if (!ready || !isActive || autonomousHardStop || liveWebSocket !== originatingSocket ||
-                        !voiceTurnGate.authorized(turnId, ownerCheckRequired()) ||
-                        !originatingSocket.isToolCallCurrent(callId, name)) return@withTimeout
-                    if (name in setOf("click_ui_element","type_text","scroll_screen","press_key")) {
-                        originatingSocket.sendToolResponse(callId, name, JSONObject().put("success",false)
-                            .put("message","Unlocked. No action performed. Inspect the current screen and continue the same goal."))
-                        return@withTimeout
-                    }
-                }
+                            if (needsScreen && (!UiAvailability.ready(app) || (deferred && gesture))) {
+                                originatingSocket.sendToolResponse(callId, name, JSONObject().put("success", false)
+                                    .put("message", "Screen changed. No action performed. Inspect the unlocked screen before continuing."))
+                                return@withTimeout
+                            }
                 if (isAutomationTool && autonomousHardStop) {
                     Log.w("JarvisService", "Automation tool '$name' refused: hard stop is active.")
                     originatingSocket.sendToolResponse(callId, name, JSONObject().apply {
@@ -3160,9 +3165,10 @@ class JarvisConversationService : Service() {
         headsetOnset.clear()
         synchronized(preSpeechRingBuffer) { preSpeechRingBuffer.clear() }
 
-        audioPlayer?.flush()
-        audioPlayer?.release()
+        val retiringPlayer = audioPlayer
         audioPlayer = null
+        retiringPlayer?.flush()
+        retiringPlayer?.release()
 
         liveWebSocket?.disconnect()
         liveWebSocket = null
@@ -3630,6 +3636,11 @@ class JarvisConversationService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeInstance !== this) {
+            serviceScope.cancel()
+            super.onDestroy()
+            return
+        }
         runCatching { unregisterReceiver(screenGate) }
         runCatching { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(defaultNetwork) }
         taskProgressOverlayJob?.cancel()
@@ -3726,8 +3737,12 @@ class JarvisConversationService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         Log.i("JarvisService", "onTaskRemoved: App removed from recents. Keeping service alive in foreground.")
+        if (activeInstance !== this) return
+        if (!ensureMicrophoneForegroundService()) {
+            stopAfterDeniedStart()
+            return
+        }
         acquireWakeLock()
-        ensureMicrophoneForegroundService()
         updateNotification()
         if (!_isSessionOn.value && !_isStandby.value) {
             enterStandby(announce = false)
@@ -3743,8 +3758,13 @@ class JarvisConversationService : Service() {
     }
 
     private fun updateNotification() {
-        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
-            .notify(NOTIFICATION_ID, buildNotification())
+        if (activeInstance !== this) return
+        try {
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager)
+                .notify(NOTIFICATION_ID, buildNotification())
+        } catch (e: SecurityException) {
+            Log.w("JarvisService", "Notification permission unavailable", e)
+        }
     }
 
     private fun buildNotification(): android.app.Notification {

@@ -23,7 +23,8 @@ abstract class MemoryDatabase : RoomDatabase() {
                     MemoryDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .fallbackToDestructiveMigration()
+                    // Keep the existing file if a future version lacks a migration.
+                    // Register migrations here before changing the schema version.
                     .build()
                     .also { instance = it }
             }

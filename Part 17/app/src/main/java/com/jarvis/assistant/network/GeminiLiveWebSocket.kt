@@ -1106,8 +1106,8 @@ class GeminiLiveWebSocket(
     /**
      * Sends a text prompt to Gemini Live using the client_content turn protocol.
      */
-    @Synchronized fun sendClientContent(text: String) {
-        if (!isSessionReady() || text.isBlank()) return
+    @Synchronized fun sendClientContent(text: String): Boolean {
+        if (!isSessionReady() || text.isBlank()) return false
         try {
             val msg = JSONObject().apply {
                 put("client_content", JSONObject().apply {
@@ -1122,8 +1122,10 @@ class GeminiLiveWebSocket(
             }
             val sent = webSocket?.send(msg.toString()) == true
             Log.d(TAG, "client_content queued=$sent")
+            return sent
         } catch (e: Exception) {
             Log.e(TAG, "sendClientContent failed: ${e.message}", e)
+            return false
         }
     }
 

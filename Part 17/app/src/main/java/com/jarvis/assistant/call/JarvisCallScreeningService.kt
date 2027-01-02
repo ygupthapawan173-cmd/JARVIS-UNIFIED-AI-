@@ -16,7 +16,7 @@ class JarvisCallScreeningService : CallScreeningService() {
     override fun onScreenCall(details: Call.Details) {
         val c = applicationContext
         val allow = CallResponse.Builder().build()
-        if (details.callDirection != Call.Details.DIRECTION_INCOMING) { respondToCall(details, allow); return }
+        if (com.jarvis.assistant.updates.StartupGuard.recovering || details.callDirection != Call.Details.DIRECTION_INCOMING) { respondToCall(details, allow); return }
         val number = details.handle?.schemeSpecificPart.orEmpty()
         val shown = number.ifBlank { "hidden number" }
         val sel = CallAssistantStore.selected(c)

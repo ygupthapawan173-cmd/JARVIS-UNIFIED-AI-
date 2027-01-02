@@ -122,6 +122,7 @@ class JarvisApp : Application() {
 
         VoskModelManager.init(this, CoroutineScope(Dispatchers.Default))
         com.jarvis.assistant.ai.ChatNotifier.ensureChannel(this)
+        com.jarvis.assistant.pro.ScheduledTaskLauncher.watchUnlock(this)
         com.jarvis.assistant.routine.RoutineScheduler.rescheduleAll(this)
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

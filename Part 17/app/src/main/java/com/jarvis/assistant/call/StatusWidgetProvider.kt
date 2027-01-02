@@ -53,6 +53,7 @@ class StatusWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (com.jarvis.assistant.updates.StartupGuard.recovering) return
         super.onReceive(context, intent)
         if (intent.action == ACTION_TOGGLE) {
             val name = intent.getStringExtra(EXTRA_NAME) ?: return

@@ -94,6 +94,7 @@ internal object GoalWork {
 
 class GoalWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        if (com.jarvis.assistant.updates.StartupGuard.recovering) return@withContext Result.retry()
         try {
             val row = GoalWork.read(applicationContext) ?: return@withContext Result.success()
             if (row.optString("id") != id.toString() || !GoalWork.active(row,System.currentTimeMillis()))

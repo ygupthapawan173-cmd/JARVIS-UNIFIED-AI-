@@ -31,6 +31,7 @@ internal object TeachTask {
     fun current() = generation.get()
     fun stopAll() {
         generation.incrementAndGet()
+        UiAvailability.signalChange()
         handler.post { close("Lesson cancelled") }
     }
     private val handler by lazy { Handler(Looper.getMainLooper()) }
@@ -174,7 +175,7 @@ internal object TeachTask {
             val app = saved.getString("pkg")
             val actions = saved.getJSONArray("steps")
             if (ReplayScreen.restrictedPackage(app) || actions.length() !in 1..MAX) return stop("Invalid task.")
-            if (!UiAvailability.await(c) || !SecurityGate.approve(c, "Run $raw", "$app · ${actions.length()} steps", true))
+            if (!UiAvailability.await(c) { ticket == current() } || !SecurityGate.approve(c, "Run $raw", "$app · ${actions.length()} steps", true))
                 return stop("Task cancelled.")
             val intent = c.packageManager.getLaunchIntentForPackage(app) ?: return stop("App unavailable.")
             if (ticket != current()) return stop("Cancelled.")
@@ -185,7 +186,7 @@ internal object TeachTask {
             delay(850)
             for (i in 0 until actions.length()) {
                 val step = actions.getJSONObject(i)
-                if (!UiAvailability.await(c)) return stop("Unlock timed out.")
+                if (!UiAvailability.await(c) { ticket == current() }) return stop("Replay cancelled.")
                 val before = ReplayScreen.capture(svc,engine)
                 if (before == null || before.pkg != app) return stop("Step ${i+1}: check the target app.")
                 val action = step.getString("action")
@@ -212,7 +213,7 @@ internal object TeachTask {
                 var changed = false
                 for (check in 1..8) {
                     delay(250)
-                    if (!UiAvailability.await(c)) return stop("Unlock timed out.")
+                    if (!UiAvailability.await(c) { ticket == current() }) return stop("Replay cancelled.")
                     val now = ReplayScreen.capture(svc,engine)
                     if (now != null && now.pkg == app && now != before) { changed = true; break }
                 }

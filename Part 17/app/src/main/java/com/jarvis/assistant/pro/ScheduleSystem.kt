@@ -14,7 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.jarvis.assistant.R
 import com.jarvis.assistant.ui.home.MainActivity
-import com.jarvis.assistant.util.WebSearchEngine
+import com.jarvis.assistant.ai.ActivityLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,7 +23,7 @@ import org.json.JSONObject
 import java.util.Calendar
 import java.util.UUID
 
-/** One reminder or scheduled task. type = "reminder" (notification) or "task" (Jarvis answers a question). */
+/** One reminder or scheduled task. type = "reminder" (notification) or "task"; "pending" holds a fired task awaiting dispatch. */
 data class ScheduledItem(
     val id: String,
     val type: String,
@@ -79,7 +79,7 @@ object ScheduleStore {
     }
 
     @Synchronized
-    private fun save(context: Context, items: List<ScheduledItem>) {
+    private fun save(context: Context, items: List<ScheduledItem>, durable: Boolean = false) {
         val arr = JSONArray()
         for (it in items) {
             arr.put(
@@ -87,7 +87,45 @@ object ScheduleStore {
                     .put("at", it.atMillis).put("repeat", it.repeat)
             )
         }
-        prefs(context).edit().putString(KEY, arr.toString()).apply()
+        val edit = prefs(context).edit().putString(KEY, arr.toString())
+        if (durable) check(edit.commit()) { "Unable to persist schedule change" } else edit.apply()
+    }
+
+    // Commit the pending ticket and advance/remove the alarm together before dispatch.
+    @Synchronized
+    internal fun fire(context: Context, id: String, expected: Long?): ScheduledItem? {
+        val items = load(context)
+        val fire = ScheduleDelivery.fire(items, id, expected, System.currentTimeMillis()) ?: return null
+        save(context, items, durable = true)
+        fire.next?.let {
+            try {
+                ScheduleManager.schedule(context, it)
+            } catch (e: RuntimeException) {
+                Log.w("ScheduleStore", "Could not rearm repeat", e)
+                ActivityLog.add(context, "Repeat saved but alarm could not be set. Check scheduled tasks.")
+            }
+        }
+        return fire.due
+    }
+
+    @Synchronized
+    internal fun claim(context: Context, id: String): ScheduledItem? {
+        val items = load(context)
+        val task = ScheduleDelivery.claim(items, id) ?: return null
+        save(context, items, durable = true)
+        return task
+    }
+
+    @Synchronized
+    internal fun runNow(context: Context, item: ScheduledItem): ScheduledItem? {
+        val items = load(context)
+        if (item !in items) return null
+        if (item.type == ScheduleDelivery.PENDING) return item
+        if (item.type != "task") return null
+        val pending = ScheduleDelivery.ticket(item.copy(atMillis = System.currentTimeMillis()))
+        items.add(pending)
+        save(context, items, durable = true)
+        return pending
     }
 
     @Synchronized
@@ -95,15 +133,19 @@ object ScheduleStore {
         val items = load(context)
         items.removeAll { it.id == item.id }
         items.add(item)
-        save(context, items)
+        save(context, items, durable = item.type == ScheduleDelivery.PENDING)
     }
 
     @Synchronized
     fun remove(context: Context, id: String): Boolean {
         val items = load(context)
-        val changed = items.removeAll { it.id == id }
-        if (changed) save(context, items)
-        return changed
+        val removed = items.filter { it.id == id || ScheduleDelivery.belongsTo(it, id) }
+        if (removed.isEmpty()) return false
+        items.removeAll(removed.toSet())
+        save(context, items)
+        for (item in removed) if (item.type == ScheduleDelivery.PENDING)
+            ScheduledTaskLauncher.dismiss(context, item.id)
+        return true
     }
 
     @Synchronized
@@ -113,43 +155,58 @@ object ScheduleStore {
 object ScheduleManager {
     const val ACTION_FIRE = "com.jarvis.assistant.SCHEDULE_FIRE"
     const val EXTRA_ID = "schedule_id"
+    const val EXTRA_AT = "schedule_at"
     private const val CHANNEL_ID = "jarvis_reminders"
 
     fun create(context: Context, type: String, text: String, atMillis: Long, repeat: String): ScheduledItem {
         val cleanRepeat = if (repeat == "daily" || repeat == "weekly") repeat else "none"
         val item = ScheduledItem(UUID.randomUUID().toString().take(8), type, text, atMillis, cleanRepeat)
-        ScheduleStore.put(context, item)
-        schedule(context, item)
+        synchronized(ScheduleStore) {
+            ScheduleStore.put(context, item)
+            try {
+                schedule(context, item)
+            } catch (e: RuntimeException) {
+                ScheduleStore.remove(context, item.id)
+                throw e
+            }
+        }
         return item
     }
 
-    private fun pendingIntent(context: Context, id: String): PendingIntent {
+    private fun pendingIntent(context: Context, id: String, at: Long? = null): PendingIntent {
         val intent = Intent(context, ScheduleReceiver::class.java).apply {
             action = ACTION_FIRE
             data = Uri.parse("jarvis://schedule/" + id)
             putExtra(EXTRA_ID, id)
+            if (at != null) putExtra(EXTRA_AT, at)
         }
         return PendingIntent.getBroadcast(
             context, id.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
 
-    fun schedule(context: Context, item: ScheduledItem) {
+    fun schedule(context: Context, item: ScheduledItem, triggerAt: Long = item.atMillis) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = pendingIntent(context, item.id)
+        val pi = pendingIntent(context, item.id, item.atMillis)
         val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
         try {
-            if (canExact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.atMillis, pi)
-            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.atMillis, pi)
+            if (canExact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
         } catch (e: SecurityException) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, item.atMillis, pi)
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
         }
     }
 
     fun cancel(context: Context, id: String) {
-        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        am.cancel(pendingIntent(context, id))
         ScheduleStore.remove(context, id)
+        if (id.startsWith("due.")) return
+        // Even if Android cannot cancel the alarm, the receiver will find no matching row.
+        try {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.cancel(pendingIntent(context, id))
+        } catch (e: RuntimeException) {
+            Log.w("ScheduleManager", "Alarm cancellation unavailable", e)
+        }
     }
 
     /** Next time a repeating item should fire after "after". */
@@ -163,10 +220,12 @@ object ScheduleManager {
     }
 
     /** After a reboot or an app update every saved item must be armed again. */
-    fun rescheduleAll(context: Context) {
+    fun rescheduleAll(context: Context) = synchronized(ScheduleStore) {
         val now = System.currentTimeMillis()
         for (item in ScheduleStore.load(context)) {
-            if (item.atMillis > now) {
+            if (item.type == ScheduleDelivery.PENDING) {
+                ScheduledTaskLauncher.notifyPending(context, item)
+            } else if (item.atMillis > now) {
                 schedule(context, item)
             } else if (item.repeat != "none") {
                 val next = item.copy(atMillis = nextOccurrence(item, now))
@@ -174,7 +233,7 @@ object ScheduleManager {
                 schedule(context, next)
             } else {
                 // Missed while the phone was off: fire shortly instead of silently dropping it.
-                schedule(context, item.copy(atMillis = now + 4000L))
+                schedule(context, item, triggerAt = now + 4000L)
             }
         }
     }
@@ -211,31 +270,26 @@ object ScheduleManager {
 }
 
 object ScheduleRunner {
-    suspend fun run(context: Context, id: String) {
-        val item = ScheduleStore.find(context, id) ?: return
-        if (item.type == "task") {
-            ScheduledTaskLauncher.launch(context, item.text)
+    fun run(context: Context, id: String, expected: Long?) {
+        val item = ScheduleStore.fire(context, id, expected) ?: return
+        if (item.type == ScheduleDelivery.PENDING) {
+            ScheduledTaskLauncher.offer(context, item)
         } else {
             ScheduleManager.notify(context, "Reminder", item.text, item.id.hashCode())
-        }
-        if (item.repeat != "none") {
-            val next = item.copy(atMillis = ScheduleManager.nextOccurrence(item, System.currentTimeMillis()))
-            ScheduleStore.put(context, next)
-            ScheduleManager.schedule(context, next)
-        } else {
-            ScheduleStore.remove(context, item.id)
         }
     }
 }
 
 class ScheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ScheduleManager.ACTION_FIRE) return
+        val expected = if (intent.hasExtra(ScheduleManager.EXTRA_AT)) intent.getLongExtra(ScheduleManager.EXTRA_AT, -1L) else null
         val id = intent.getStringExtra(ScheduleManager.EXTRA_ID) ?: return
         val pending = goAsync()
         val app = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                ScheduleRunner.run(app, id)
+                ScheduleRunner.run(app, id, expected)
             } catch (e: Exception) {
                 Log.w("ScheduleReceiver", "run failed: " + e.message)
             } finally {
@@ -249,8 +303,18 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            ScheduleManager.rescheduleAll(context.applicationContext)
-            com.jarvis.assistant.routine.RoutineScheduler.rescheduleAll(context.applicationContext)
+            val app = context.applicationContext
+            val pending = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    ScheduleManager.rescheduleAll(app)
+                    com.jarvis.assistant.routine.RoutineScheduler.rescheduleAll(app)
+                } catch (e: Exception) {
+                    Log.w("BootReceiver", "Could not restore alarms", e)
+                } finally {
+                    pending.finish()
+                }
+            }
         }
     }
 }

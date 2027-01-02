@@ -11,7 +11,7 @@ import android.widget.TextView
 import kotlinx.coroutines.*
 
 internal object StartupGuard {
-    var recovering = false
+    @Volatile var recovering = false
         private set
 
     @Suppress("DEPRECATION")

@@ -47,6 +47,12 @@ class ShareAskActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (com.jarvis.assistant.updates.StartupGuard.recovering) {
+            super.onCreate(null)
+            startActivity(Intent(this, com.jarvis.assistant.updates.RecoveryActivity::class.java))
+            finish()
+            return
+        }
         ThemeManager.applyTheme(this)
         super.onCreate(savedInstanceState)
         val col = UiKit.page(this, "Ask ULTRON")

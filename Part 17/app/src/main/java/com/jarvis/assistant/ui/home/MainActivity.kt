@@ -140,17 +140,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun handleScheduledIntent(i: android.content.Intent?) {
-        val task = i?.getStringExtra(com.jarvis.assistant.pro.ScheduledTaskLauncher.EXTRA_TASK) ?: return
-        i.removeExtra(com.jarvis.assistant.pro.ScheduledTaskLauncher.EXTRA_TASK)
-        if (android.os.Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
-        com.jarvis.assistant.pro.ScheduledTaskLauncher.run(this, task)
-    }
-
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleScheduledIntent(intent)
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        com.jarvis.assistant.pro.ScheduledTaskLauncher.onResumed(this)
     }
 
     override fun onStart() {
@@ -185,7 +182,6 @@ class MainActivity : AppCompatActivity() {
             startActivity(android.content.Intent(this, com.jarvis.assistant.ui.part12.OnboardingActivity::class.java))
         }
         com.jarvis.assistant.call.CallAssistantService.startWatch(this)
-        handleScheduledIntent(intent)
 
         currentTab = savedInstanceState?.getInt("CURRENT_TAB", TAB_HOME) ?: TAB_HOME
 

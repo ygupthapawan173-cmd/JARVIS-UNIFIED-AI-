@@ -9,6 +9,10 @@ import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.jarvis.assistant.pro.ScheduleManager
+import com.jarvis.assistant.pro.ScheduleStore
+import com.jarvis.assistant.pro.ScheduleDelivery
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.jarvis.assistant.pro.ScheduleDirectory
 import com.jarvis.assistant.pro.ScheduledTaskLauncher
 import com.jarvis.assistant.util.ThemeManager
@@ -39,21 +43,37 @@ class ScheduledTasksActivity : AppCompatActivity() {
         })
         tabs.addView(UiKit.chip(this, "Task library", false) { taskLibrary() })
         col.addView(android.widget.HorizontalScrollView(this).apply { addView(tabs) })
-        col.addView(UiKit.label(this, "Some tasks need an unlocked screen. Repeating reminders are listed by their next occurrence. Deleting one removes the series.",12f, muted = true))
+        col.addView(UiKit.label(this, "Tasks waiting for unlock stay here. Tap Run to resume. Deleting a repeating schedule also removes its pending tasks.",12f, muted = true))
         col.addView(UiKit.button(this, "+ Schedule a task") { edit() })
         val fmt = SimpleDateFormat("EEE, d MMM yyyy  HH:mm", Locale.getDefault())
         val items = ScheduleDirectory.list(this)
         if (items.isEmpty()) col.addView(UiKit.label(this, "Nothing scheduled.", 13f, muted = true))
         for (entry in items) {
             val it = entry.item
+            val pending = it.type == ScheduleDelivery.PENDING
             val c = UiKit.card(this)
-            c.addView(UiKit.label(this, (if (it.type == "task") "\u25B6 " else "\u23F0 ") + it.text, 15f, bold = true))
-            c.addView(UiKit.label(this, fmt.format(Date(it.atMillis)) + (if (it.repeat != "none") "  \u00B7  repeats " + it.repeat else "") + "  \u00B7  " + (if (it.type == "task") "Scheduled task" else "reminder"), 12f, muted = true))
+            c.addView(UiKit.label(this, (if (pending || it.type == "task") "\u25B6 " else "\u23F0 ") + it.text, 15f, bold = true))
+            c.addView(UiKit.label(this, fmt.format(Date(it.atMillis)) + (if (it.repeat != "none") "  \u00B7  repeats " + it.repeat else "") + "  \u00B7  " + (if (pending) "Pending" else if (it.type == "task") "Scheduled task" else "reminder"), 12f, muted = true))
             val row = LinearLayout(this)
-            if (it.type == "task") {
+            if (pending || it.type == "task") {
                 val item = it
-                row.addView(UiKit.chip(this,"Run now",true) {
-                    ScheduledTaskLauncher.launch(this,item.text)
+                row.addView(UiKit.chip(this, if (pending) "Run" else "Run now", true) {
+                    if (launching) return@chip
+                    launching = true
+                    lifecycleScope.launch {
+                        try {
+                            val app = applicationContext
+                            withContext(Dispatchers.IO) {
+                                ScheduleStore.runNow(app, item)?.let { ScheduledTaskLauncher.offer(app, it) }
+                            }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            android.widget.Toast.makeText(this@ScheduledTasksActivity, "Could not launch task.", android.widget.Toast.LENGTH_SHORT).show()
+                        } finally {
+                            launching = false
+                        }
+                    }
                 })
             }
             row.addView(UiKit.chip(this, "Delete", false) { ScheduleDirectory.cancel(this, entry); render() })
@@ -62,6 +82,7 @@ class ScheduledTasksActivity : AppCompatActivity() {
         }
     }
 
+    private var launching = false
     private var replaying = false
 
     private fun taskLibrary() {
@@ -124,8 +145,12 @@ class ScheduledTasksActivity : AppCompatActivity() {
                 val text = what.text.toString().trim()
                 if (text.isEmpty()) return@setPositiveButton
                 if (cal.timeInMillis <= System.currentTimeMillis()) cal.add(Calendar.DAY_OF_YEAR, 1)
-                ScheduleManager.create(this, kind, text, cal.timeInMillis, repeat)
-                com.jarvis.assistant.ai.ActivityLog.add(this, "Scheduled: " + text.take(60))
+                try {
+                    ScheduleManager.create(this, kind, text, cal.timeInMillis, repeat)
+                    com.jarvis.assistant.ai.ActivityLog.add(this, "Scheduled: " + text.take(60))
+                } catch (e: RuntimeException) {
+                    android.widget.Toast.makeText(this, "Alarm unavailable. Task was not scheduled.", android.widget.Toast.LENGTH_LONG).show()
+                }
                 render()
             }.setNegativeButton("Cancel", null).show()
     }

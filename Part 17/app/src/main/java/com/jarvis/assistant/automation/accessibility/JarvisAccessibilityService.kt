@@ -212,6 +212,7 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        if (com.jarvis.assistant.updates.StartupGuard.recovering) return
         instance = this
         Log.i(TAG, "ULTRONAccessibilityService connected and active")
         ensureJarvisServiceActive()
@@ -235,6 +236,7 @@ class JarvisAccessibilityService : AccessibilityService() {
     internal val windowScroll = WindowScroll(this)
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (com.jarvis.assistant.updates.StartupGuard.recovering) return
         event ?: return
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             TeachTask.note(this, event)

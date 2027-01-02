@@ -68,6 +68,7 @@ class CallAssistantService : Service() {
 
         /** Call this while the app is on screen (Settings screen / app start). */
         fun startWatch(context: Context) {
+            if (com.jarvis.assistant.updates.StartupGuard.recovering) return
             if (!CallAssistantStore.isEnabled(context) || !hasCallPermissions(context)) return
             val i = Intent(context.applicationContext, CallAssistantService::class.java).setAction(ACTION_WATCH)
             try { ContextCompat.startForegroundService(context.applicationContext, i) } catch (e: Exception) { CallAssistantStore.trace(context, "cannot start watcher: " + e.message) }
@@ -75,6 +76,7 @@ class CallAssistantService : Service() {
 
         /** Makes (or loads) the opening-question audio ahead of time, so the first words come out the instant a call is answered. */
         fun prewarm(context: Context) {
+            if (com.jarvis.assistant.updates.StartupGuard.recovering) return
             val app = context.applicationContext
             if (!CallAssistantStore.isEnabled(app)) return
             JarvisApp.instance.appScope.launch {
@@ -89,6 +91,7 @@ class CallAssistantService : Service() {
         fun stopWatch(context: Context) { context.applicationContext.stopService(Intent(context.applicationContext, CallAssistantService::class.java)) }
 
         fun start(context: Context, number: String, test: Boolean) {
+            if (com.jarvis.assistant.updates.StartupGuard.recovering) return
             val i = Intent(context.applicationContext, CallAssistantService::class.java).putExtra(EXTRA_NUMBER, number).putExtra(EXTRA_TEST, test)
             try { ContextCompat.startForegroundService(context.applicationContext, i) } catch (e: Exception) { CallAssistantStore.trace(context, "cannot start service: " + e.message) }
         }
@@ -121,6 +124,10 @@ class CallAssistantService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (com.jarvis.assistant.updates.StartupGuard.recovering) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent == null || intent.action == ACTION_WATCH) {
             if (!CallAssistantStore.isEnabled(this) || !hasCallPermissions(this)) { stopSelf(); return START_NOT_STICKY }
             if (!foreground(if (CallAssistantStore.selected(this) == null) "On. No option selected: calls ring you." else "On. Now I am: " + CallAssistantStore.selected(this))) {

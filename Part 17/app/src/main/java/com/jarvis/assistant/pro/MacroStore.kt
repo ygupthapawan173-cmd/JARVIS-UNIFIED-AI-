@@ -112,7 +112,7 @@ object MacroStore {
         val stepsArr = routine.optJSONArray("steps") ?: JSONArray()
         val steps = (0 until stepsArr.length()).mapNotNull { stepsArr.optString(it).takeIf(String::isNotBlank) }
         if (steps.isEmpty() || steps.size > MAX_STEPS) return fail(result, "Routine is empty or exceeds its safety limit.")
-        if (!com.jarvis.assistant.automation.UiAvailability.await(c)) return fail(result,"Unlock timed out.")
+        if (!com.jarvis.assistant.automation.UiAvailability.await(c) { ticket == TeachTask.current() }) return fail(result,"Replay cancelled.")
         val approved = SecurityGate.approve(c, "Replay Smart Automation routine: $name", steps.joinToString(" -> ").take(300), true)
         if (!approved) return fail(result, "Routine replay was not approved.")
 
@@ -121,8 +121,8 @@ object MacroStore {
         for ((index, step) in steps.withIndex()) {
             val kind = step.substringBefore(":").lowercase(Locale.ROOT).trim()
             val arg = step.substringAfter(":", "").trim()
-            if (kind != "wait" && !com.jarvis.assistant.automation.UiAvailability.await(c))
-                return fail(result,"Unlock timed out before step ${index+1}.")
+            if (kind != "wait" && !com.jarvis.assistant.automation.UiAvailability.await(c) { ticket == TeachTask.current() })
+                return fail(result,"Replay cancelled before step ${index+1}.")
             if (kind !in setOf("wait","open") && expectedApp != null) {
                 val root = JarvisAccessibilityService.instance?.getAppRootNode()
                 val active = root?.packageName?.toString()
@@ -206,7 +206,7 @@ object MacroStore {
                 for (attempt in 1..8) {
                     delay(250)
                     if (ticket != TeachTask.current()) return fail(result,"Cancelled.")
-                    if (!com.jarvis.assistant.automation.UiAvailability.await(c)) return fail(result,"Unlock timed out.")
+                    if (!com.jarvis.assistant.automation.UiAvailability.await(c) { ticket == TeachTask.current() }) return fail(result,"Replay cancelled.")
                     val after = JarvisAccessibilityService.instance?.let { ReplayScreen.capture(it,engine) } ?: continue
                     verified = if (kind == "type_text") after.pkg == before.pkg &&
                         after.elements.any { it.isEditable && it.text.contains(arg) } && after != before

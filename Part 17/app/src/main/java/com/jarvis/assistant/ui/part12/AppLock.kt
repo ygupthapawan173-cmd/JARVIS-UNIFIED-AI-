@@ -26,12 +26,25 @@ object AppLock {
     fun privacyMode(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("privacy", false)
     fun setPrivacyMode(c: Context, v: Boolean) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("privacy", v).apply()
 
+    private class LockCover(activity: Activity) : FrameLayout(activity) {
+        val onUnlock = mutableListOf<() -> Unit>()
+    }
+
+    internal fun afterUnlock(activity: Activity, action: () -> Unit) {
+        val current = cover(activity)
+        if (current is LockCover) current.onUnlock.add(action)
+        else if (current == null) action()
+    }
+
+    internal fun cover(activity: Activity): FrameLayout? =
+        activity.findViewById<ViewGroup>(android.R.id.content)?.findViewWithTag<FrameLayout>(COVER_TAG)
+
     /** Call from onStart: shows a cover and the system unlock prompt when the lock is on and the app was away for more than a minute. */
     fun guard(activity: Activity) {
         if (!enabled(activity) || System.currentTimeMillis() - unlockedAt < 60_000L) return
         val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         if (root.findViewWithTag<FrameLayout>(COVER_TAG) != null) return
-        val cover = FrameLayout(activity).apply { tag = COVER_TAG; isClickable = true; elevation = 500f }
+        val cover = LockCover(activity).apply { tag = COVER_TAG; isClickable = true; elevation = 500f }
         ThemeManager.applyDynamicBackground(cover)
         val status = TextView(activity).apply {
             textSize = 13f
@@ -52,6 +65,11 @@ object AppLock {
         unlockedAt = System.currentTimeMillis()
         root.removeView(cover)
         pendingCover = null
+        if (cover is LockCover) {
+            val callbacks = cover.onUnlock.toList()
+            cover.onUnlock.clear()
+            callbacks.forEach { it() }
+        }
     }
 
     @Suppress("DEPRECATION")

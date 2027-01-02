@@ -11,6 +11,7 @@ import android.service.notification.StatusBarNotification
 class JarvisNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (com.jarvis.assistant.updates.StartupGuard.recovering) return
         val n = sbn ?: return
         if (n.packageName == packageName) return
         val notification = n.notification ?: return
